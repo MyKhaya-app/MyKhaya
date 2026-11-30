@@ -214,6 +214,9 @@ class FeatureKey(StrEnum):
     budget = "budget"
     support = "support"
     driveway = "driveway"
+    # Personal app themes: a per-person capability gated globally only (see
+    # module_registry and mykhaya.themes), never by a Home override.
+    app_themes = "app_themes"
 
 
 class SupportTicketType(StrEnum):
@@ -1472,6 +1475,78 @@ class PlatformSetting(UuidTimeMixin, Base):
     __tablename__ = "platform_settings"
     key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     value: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("platform_administrators.id", ondelete="SET NULL")
+    )
+
+
+# Personal app themes — environment-local platform configuration. Theme
+# implementations live in code (mykhaya.themes.THEMES); these rows only say
+# whether a registered seasonal theme is switched on and when it is offered.
+# Classic is built in and never stored. See docs/architecture/app-themes.md.
+APP_THEME_KEYS_SQL = "('christmas')"
+
+
+class PlatformTheme(UuidTimeMixin, Base):
+    __tablename__ = "platform_themes"
+    __table_args__ = (
+        CheckConstraint(f"theme_key IN {APP_THEME_KEYS_SQL}", name="ck_platform_themes_key"),
+    )
+    theme_key: Mapped[str] = mapped_column(String(40), unique=True)
+    # Per-theme kill switch, seeded off. Classic has no row and cannot be
+    # switched off.
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # When set, selections made at or before this instant stop applying, so a
+    # theme switched off and on again never silently reactivates for people
+    # who chose it earlier.
+    selections_reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("platform_administrators.id", ondelete="SET NULL")
+    )
+
+
+class PlatformThemeWindow(UuidTimeMixin, Base):
+    __tablename__ = "platform_theme_windows"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('annual', 'single_day', 'one_off', 'permanent')",
+            name="ck_platform_theme_windows_kind",
+        ),
+        CheckConstraint(
+            "(kind = 'annual' AND start_month IS NOT NULL AND start_day IS NOT NULL "
+            "AND end_month IS NOT NULL AND end_day IS NOT NULL "
+            "AND start_date IS NULL AND end_date IS NULL) "
+            "OR (kind = 'single_day' AND start_date IS NOT NULL AND end_date IS NULL "
+            "AND start_month IS NULL AND start_day IS NULL "
+            "AND end_month IS NULL AND end_day IS NULL) "
+            "OR (kind = 'one_off' AND start_date IS NOT NULL AND end_date IS NOT NULL "
+            "AND end_date > start_date AND start_month IS NULL AND start_day IS NULL "
+            "AND end_month IS NULL AND end_day IS NULL) "
+            "OR (kind = 'permanent' AND start_date IS NULL AND end_date IS NULL "
+            "AND start_month IS NULL AND start_day IS NULL "
+            "AND end_month IS NULL AND end_day IS NULL)",
+            name="ck_platform_theme_windows_shape",
+        ),
+        CheckConstraint(
+            "(start_month IS NULL OR start_month BETWEEN 1 AND 12) "
+            "AND (end_month IS NULL OR end_month BETWEEN 1 AND 12) "
+            "AND (start_day IS NULL OR start_day BETWEEN 1 AND 31) "
+            "AND (end_day IS NULL OR end_day BETWEEN 1 AND 31) "
+            "AND NOT (start_month = 2 AND start_day = 29) "
+            "AND NOT (end_month = 2 AND end_day = 29)",
+            name="ck_platform_theme_windows_month_day",
+        ),
+    )
+    theme_key: Mapped[str] = mapped_column(
+        ForeignKey("platform_themes.theme_key", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(20))
+    start_month: Mapped[int | None] = mapped_column(Integer)
+    start_day: Mapped[int | None] = mapped_column(Integer)
+    end_month: Mapped[int | None] = mapped_column(Integer)
+    end_day: Mapped[int | None] = mapped_column(Integer)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("platform_administrators.id", ondelete="SET NULL")
     )
@@ -2826,6 +2901,49 @@ class NotificationDelivery(Base):
     provider_message_id: Mapped[str | None] = mapped_column(String(255))
     used_template_default: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
+    )
+
+
+class UserThemePreference(UuidTimeMixin, Base):
+    """One person's own app-theme choice — personal, never Home-owned.
+
+    No row means Classic with seasonal themes off. A selection records the
+    occurrence of the theme it was made in (selection_starts_on inclusive,
+    selection_ends_on exclusive), so it lapses with that occurrence and is
+    never revived in a later season. See mykhaya.themes.apply_change."""
+
+    __tablename__ = "user_theme_preferences"
+    __table_args__ = (
+        CheckConstraint(
+            "selected_theme IS NULL OR seasonal_themes_enabled",
+            name="ck_user_theme_selection_requires_seasonal",
+        ),
+        CheckConstraint(
+            "(selected_theme IS NULL AND selected_at IS NULL "
+            "AND selection_starts_on IS NULL AND selection_ends_on IS NULL) "
+            "OR (selected_theme IS NOT NULL AND selected_at IS NOT NULL "
+            "AND selection_starts_on IS NOT NULL)",
+            name="ck_user_theme_selection_complete",
+        ),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    seasonal_themes_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    selected_theme: Mapped[str | None] = mapped_column(String(40))
+    selected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    selection_starts_on: Mapped[date | None] = mapped_column(Date)
+    selection_ends_on: Mapped[date | None] = mapped_column(Date)
+    # The Home whose seasonal-themes entitlement authorised the selection.
+    # The choice applies in any Home where the person is currently entitled;
+    # this column only identifies a genuine loss of entitlement in the
+    # authorising Home (which clears the choice) as opposed to viewing an
+    # ineligible Home (which shows Classic and keeps it). SET NULL on Home
+    # deletion.
+    selection_home_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="SET NULL"), index=True
     )
 
 

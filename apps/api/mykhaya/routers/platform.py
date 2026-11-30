@@ -396,6 +396,7 @@ from mykhaya.syslog_forwarding import (
     current_dispatcher,
     syslog_config_from_platform_value,
 )
+from mykhaya.themes import clear_user_theme_preferences
 from mykhaya.tools.home_migration import (
     LEDGER,
     MAX_FILE_BYTES,
@@ -3922,6 +3923,9 @@ async def _apply_user_anonymise(db: AsyncSession, user: User) -> tuple[str, int,
     # second one.
     await _cleanup_terminal_user_auth(db, user.id, now)
 
+    # Personal preferences with no historical value: removed outright.
+    await clear_user_theme_preferences(db, user.id)
+
     # PII — overwritten, never fabricated; the tombstone email format
     # mirrors the existing mykhaya.routers.children.anonymise_child
     # convention exactly.
@@ -5648,8 +5652,16 @@ async def update_home_feature_flag(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     require_recent_auth(context, settings)
-    if module_definition(key.value).release_state == ReleaseState.hidden:
+    definition = module_definition(key.value)
+    if definition.release_state == ReleaseState.hidden:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    if not definition.home_override_allowed:
+        # A per-person capability (e.g. app themes, ADR 0015) is controlled
+        # only by its global switch; a Home override would be meaningless.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{definition.name} is controlled platform-wide and cannot be set per Home.",
+        )
     if await db.get(Group, group_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That Home could not be found.")
     row = await db.scalar(

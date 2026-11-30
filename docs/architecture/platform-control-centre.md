@@ -29,6 +29,10 @@ Exceptional future content access requires a separate design: record scope, elev
 - Job manual retry and independent status hosting remain separate future work. A
   password-only production administration mode is not approved.
 
+## Personal app themes
+
+Modules & Features shows **App themes** (`app_themes`) as a global switch only: it is a per-person capability, so PCC's per-Home feature control refuses it (409) and no Home override can exist ([ADR 0015](adr/0015-personal-app-themes.md)). Per-theme kill switches and availability windows are stored in `platform_themes` / `platform_theme_windows`; their PCC → Platform → Themes screen is a later phase and must use operator roles, recent authentication, a reason, `platform_audit`, `mykhaya.themes.validate_window`, and set `selections_reset_at` whenever it disables a theme. See [Personal app themes](app-themes.md).
+
 ## SMTP configuration precedence
 
 Outbound email transport has one authoritative operational source: the enabled

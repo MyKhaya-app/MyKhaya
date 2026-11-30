@@ -79,6 +79,19 @@ operator and reason.
 
 Adding a new entitlement is "add a key to `PLAN_DEFINITIONS`" — never `if home.plan == "family"` scattered through routers. See [Calendar as proof of architecture](#calendar-as-proof-of-architecture) for why nothing calls `require_within_limit` against a real endpoint yet.
 
+### Seasonal app themes (`seasonal_themes.enabled`)
+
+`False` on Free, `True` on Family and Ultimate. It is one key for every
+seasonal app theme; Classic MyKhaya never needs an entitlement. It is
+resolved per `(person, Home)` through `explain_user_entitlement` in the
+person's active Home (own Home, legacy member, or explicit Family
+sponsorship), never by plan comparison in the theme code. A managed child is
+therefore entitled only when sponsored. `known_entitlement_end` reports a
+scheduled cancellation or complimentary expiry, so the theme API can bound
+how long a client may rely on its answer. The key is not shown in the
+consumer plan comparison. See
+[Personal app themes](app-themes.md#entitlement).
+
 ## Calendar as proof of architecture
 
 Phase 1 defined `calendar.max_calendars` (`1` for Free, unlimited for Family) as plan data only — `require_within_limit` had no live caller, because no endpoint could create a second calendar. **Phase 6 is where this becomes real enforcement** — see "Phase 6: feature entitlement enforcement and safe downgrades" below for the full implementation.

@@ -1,0 +1,393 @@
+# Personal app themes
+
+- **Status:** Phase 1 (backend foundation) implemented on `dev`. There is no
+  consumer UI yet. Everything is seeded **disabled** in every environment.
+- **Decision record:** [ADR 0015](adr/0015-personal-app-themes.md)
+- **Code:** `apps/api/mykhaya/themes.py`, `GET`/`PUT /api/v1/users/me/appearance`
+  in `apps/api/mykhaya/routers/users.py`
+
+## What this is
+
+Classic MyKhaya is the permanent default and fallback. A person may opt in
+to seasonal themes and then explicitly choose an eligible seasonal theme, such
+as Christmas. A theme is a decorative skin applied through existing asset
+slots. It never changes layout, geometry, typography, functional colours,
+navigation or behaviour. The visual rules are owned by the frontend phases
+and `docs/design/`; this document covers the backend contract.
+
+Themes are **chosen by people, not Homes**: a choice never changes anyone
+else's theme, grants nothing and is visible only to that person. Seasonal
+themes are a premium personalisation for **Family and Ultimate**. Classic
+never needs an entitlement (see [Entitlement](#entitlement)).
+
+## Registry: themes live in code
+
+`mykhaya.themes.THEMES` is the only source of themes:
+
+| Key | Name | Seasonal | Permitted range |
+| --- | --- | --- | --- |
+| `classic` | Classic MyKhaya | no | always available, never stored |
+| `christmas` | Christmas | yes | 1 December inclusive to 1 January exclusive |
+
+Adding a theme is a code, asset and release change. It needs a registry
+entry and a migration that widens `ck_platform_themes_key`. Operators
+schedule registered themes. They cannot create themes or supply CSS, HTML,
+scripts, URLs or artwork, which is consistent with
+[ADR 0005](adr/0005-no-user-file-storage.md). Every seasonal theme must
+declare a permitted range, and no window can make it available outside that
+range.
+
+## Data model
+
+| Table | Owner | Purpose | Home Migration |
+| --- | --- | --- | --- |
+| `platform_themes` | platform | One row per registered seasonal theme: `enabled` kill switch (seeded false) and `selections_reset_at` | `ENVIRONMENT_LOCAL`, never transferred |
+| `platform_theme_windows` | platform | Availability windows for a theme | `ENVIRONMENT_LOCAL`, never transferred |
+| `user_theme_preferences` | person | `seasonal_themes_enabled`, `selected_theme`, `selected_at`, `selection_starts_on`, `selection_ends_on`, `selection_home_id` (the Home whose entitlement authorised the choice; `SET NULL` on Home deletion) | `MIGRATE` with its user, opt-in only (see below) |
+
+If a person has no `user_theme_preferences` row, they get Classic with
+seasonal themes off. Reading never creates a row. Database `CHECK`
+constraints enforce the window shape for each kind, the theme-key
+allow-list, the rule against 29 February boundaries, and the rule that a
+selection is complete and only exists while seasonal themes are on.
+
+Migrations `0133_app_themes_feature_key` (enum value) and `0134_app_themes`
+(tables and seeds) create all of this and have a full downgrade.
+
+## Availability windows
+
+Windows are **whole local dates, start inclusive, end exclusive**:
+
+| Kind | Fields | Meaning |
+| --- | --- | --- |
+| `annual` | start/end month and day | Every year, and may wrap the year end (12-01 to 01-01) |
+| `single_day` | `start_date` | One specific date |
+| `one_off` | `start_date`, `end_date` | One specific run of dates |
+| `permanent` | none | Always. Not allowed for a seasonal theme. |
+
+`validate_window` rejects malformed windows, impossible month/days, annual
+windows with no length, and any window outside the theme's permitted range.
+As defence in depth, the evaluator ignores invalid stored rows and clips every
+window to the permitted range, so even a bad row cannot show Christmas
+outside December. Where several windows contain a date, their union is used.
+
+The seeded Christmas configuration is one annual window from 12-01 to 01-01,
+with the theme disabled.
+
+## Eligibility timezone
+
+Eligibility is judged on the person's **effective timezone**:
+`effective_timezone(user.timezone, settings.default_timezone)`. This is the
+same resolution notifications, briefings and birthdays use, and it falls back
+to UTC for an invalid stored name. The response reports the zone used.
+
+This can differ from the device: the Home date in the header is formatted on
+the device, but theme eligibility is always the server's decision in the
+person's effective timezone. If someone travels without changing their
+profile timezone, their theme still follows their profile timezone. If their
+effective timezone changes, the next evaluation follows the new zone
+immediately.
+
+Boundary instants are computed with `local_midnight`, which resolves a
+skipped or repeated local midnight to the **earlier** instant. A boundary is
+therefore never reported later than it really is. Tests check this for every
+day of 2026 in several zones whose DST changes happen at midnight.
+
+## Entitlement
+
+Seasonal themes require the plan boolean `seasonal_themes.enabled`, which
+follows existing commercial entitlement policy:
+
+| Plan | Value |
+| --- | --- |
+| Free | false |
+| Family | true |
+| Ultimate | true |
+
+It is defined in `PLAN_DEFINITIONS` (`mykhaya.entitlements`) and is one key
+for every current and future seasonal theme. PCC has no per-theme
+subscription rules (Owner decision).
+
+**Operators cannot enable it on Free (decision 1.5).**
+
+- `PLAN_DEFINITIONS` is code. PCC only *displays* it (the subscription
+  detail view's entitlement viewer), and there is no write path. PCC theme
+  switches and windows also never bypass the entitlement check.
+- The only operator route to the entitlement is the existing per-Home
+  complimentary Family or Ultimate grant. That is standard commercial policy,
+  not a theme-specific bypass.
+- The safeguard is a test pinning Free off and Family/Ultimate on
+  (`test_the_entitlement_is_family_and_ultimate_only_and_reusable`). Changing
+  the policy is a reviewed code change.
+
+**Resolution reuses the existing service only.** The decision is made by
+`mykhaya.entitlements.explain_user_entitlement(user, home,
+"seasonal_themes.enabled")`, the same `(person, Home)` resolver Family
+features use:
+
+- **Who qualifies:**
+  - the person's own Home (`personal`);
+  - a pre-sponsorship legacy member of a paid Home (`legacy_home_member`);
+  - an explicit Family sponsorship from that Home (`home_sponsored`).
+- **Plan states:** these all flow from `resolve_effective_plan` unchanged:
+  - trials (`trialing`);
+  - the `past_due` grace period;
+  - a scheduled cancellation, honoured until `current_period_end`;
+  - complimentary access, including Founding Beta's lifetime complimentary
+    Ultimate (`complimentary_source = founding_beta_lifetime`), until any
+    `complimentary_expires_at`.
+- **What this does not involve:** no Stripe product or price, no new billing
+  dependency, and no client-side decision.
+
+**Multiple Homes.** Existing policy resolves entitlement per `(person, Home)`
+and states that "access in one Home does not spill into another" and that
+there is no global `is_family_user`. The appearance endpoints therefore take
+the client's **active Home** (`home_id`):
+
+Approved behaviour (Owner, Phase 1 review, decision 1.2):
+
+- Seasonal themes are locked unless the person is entitled **in the active
+  Home**. Entitlement from one Home never carries into another.
+- The choice is personal. It applies in any Home where the person is
+  currently entitled.
+- Switching to an ineligible or Free Home shows Classic and **never clears**
+  the choice.
+- Returning to an eligible Home restores it, within its season.
+- A selection records the Home that authorised it (`selection_home_id`) only
+  to tell a **genuine loss** of entitlement there (which clears the choice)
+  from simply viewing another Home.
+- Switching Homes never changes a native iOS icon.
+- With no `home_id`, or a Home the person does not belong to, the result is
+  "not entitled", identical to Free, so nothing is disclosed.
+
+**Managed children.** No new rule. A child membership is created with
+`family_sponsorship_decided = false`, so a child is entitled in a paid Home
+only after a Home Admin grants it Family sponsorship there.
+
+**Losing the entitlement:**
+
+- Downgrade, cancellation at period end, complimentary expiry and sponsorship
+  revocation all resolve through the same service on the next evaluation.
+- Classic is restored immediately.
+- Turning seasonal themes on and selecting a seasonal theme are refused (403,
+  `plan_feature_unavailable`, `entitlement: "seasonal_themes.enabled"`).
+- The first evaluation in the selection's authorising Home that finds the
+  entitlement gone **clears the selection**. A later upgrade then only
+  unlocks themes for explicit selection; it does not reactivate one. The one
+  exception is the accepted limitation below.
+- Upgrading without a valid current-season choice never activates anything.
+- `valid_until` is never later than a known entitlement end (Stripe
+  `current_period_end` of a scheduled cancellation, or
+  `complimentary_expires_at`; `known_entitlement_end` in
+  `mykhaya.entitlements`).
+- Immediate, unscheduled changes (cancellation, revocation, downgrade) are
+  observed on the next evaluation, within the same `MAX_EVALUATION_TTL`
+  (15 minutes) and on resume.
+
+**Accepted limitation (Owner decision 1.3).** If the entitlement lapses and
+is regained with no evaluation in the authorising Home in between, the choice
+was never cleared, so it applies again **within the same season only**:
+
+- the occurrence bound still ends it on 1 January;
+- an ineligible state always shows Classic;
+- an ineligible person can never make a new choice.
+
+No billing or sponsorship lifecycle hooks are added to close this. It is
+pinned by `test_accepted_limitation_lapse_and_regain_unobserved_within_the_season`.
+
+## Preference state machine
+
+The effective theme is Classic unless **all** of the following hold:
+
+1. The global `app_themes` feature flag is on. If it is off, the endpoints
+   return 404.
+2. `seasonal_themes_enabled` is true.
+3. `selected_theme` is a registered seasonal theme.
+4. That theme's `platform_themes.enabled` is true.
+5. A valid window contains today, in the person's effective timezone.
+6. Today falls within the occurrence the selection was made in
+   (`selection_starts_on` inclusive, `selection_ends_on` exclusive).
+7. `selected_at` is later than the theme's `selections_reset_at`, if that is set.
+8. The person currently holds `seasonal_themes.enabled` in the active Home.
+9. The client has the theme's assets (a client rule: an unknown key renders
+   Classic, which is binding on Phase 2).
+
+Transitions (`mykhaya.themes.apply_change`):
+
+| Action | Result |
+| --- | --- |
+| Turn seasonal themes on without the entitlement | 403 `plan_feature_unavailable` |
+| Turn seasonal themes on | On; nothing selected. Christmas is **not** activated. |
+| Select a seasonal theme without the entitlement | 403 `plan_feature_unavailable` |
+| Turn seasonal themes off | Off **and the selection is cleared**, so turning them back on never revives an old choice. |
+| Select `classic` or `null` | Selection cleared; switch unchanged. |
+| Select a seasonal theme while off (and not turned on in the same request) | 409 "Turn on seasonal themes…" |
+| Select a seasonal theme that is not available today | 409 "…not available right now." |
+| Select an available seasonal theme | Records the theme, `selected_at`, and the current occurrence (Christmas 2026: 2026-12-01 to 2027-01-01). |
+
+Outcomes over time:
+
+- **Selected theme expires** (for example, 1 January local): the effective
+  theme is Classic, and `selected_theme` is reported as null. No write is
+  needed.
+- **Next December:** Christmas is offered again but is **not** reactivated.
+  The stored occurrence has ended, so the person must choose it again.
+- **Platform kill switch turned off:** the person gets Classic on their next
+  evaluation.
+- **Kill switch turned back on in the same season:**
+  - If `selections_reset_at` is unchanged, a person's explicit choice for
+    this season applies again.
+  - If `selections_reset_at` was set after their choice, it does not apply,
+    and they must choose again.
+  - **Phase 4 requirement:** PCC must set `selections_reset_at` whenever it
+    disables a theme, so a disabled theme never quietly comes back.
+- **Global flag turned off:** the capability disappears (404). Preferences are
+  kept but have no effect. When the flag comes back on, rules 1–7 apply
+  again unchanged.
+
+## API
+
+Both endpoints act only on the signed-in person and take no user identifier.
+They work for adults and managed children alike, through cookie (CSRF
+required) or native bearer sessions. They return 404 while `app_themes` is
+off, and they send `Cache-Control: no-store`.
+
+`GET /api/v1/users/me/appearance?home_id=<active Home>` returns
+`AppearanceResponse`. It may also clear a selection whose entitlement has
+lapsed:
+
+```json
+{
+  "seasonal_themes_enabled": true,
+  "seasonal_themes_entitled": true,
+  "selected_theme": "christmas",
+  "effective_theme": "christmas",
+  "themes": [
+    {"key": "classic", "name": "Classic MyKhaya", "seasonal": false, "available": true, "available_until": null, "locked": false},
+    {"key": "christmas", "name": "Christmas", "seasonal": true, "available": true, "available_until": "2027-01-01T00:00:00Z", "locked": false}
+  ],
+  "evaluated_at": "2026-12-10T09:00:00Z",
+  "valid_until": "2026-12-10T09:15:00Z",
+  "timezone": "Europe/London"
+}
+```
+
+`PUT /api/v1/users/me/appearance` takes `{"seasonal_themes_enabled"?: bool,
+"selected_theme"?: "classic" | "christmas" | null, "home_id"?: uuid}` and
+returns the same shape:
+
+- `home_id` is context only and is never a change target.
+- Unknown fields, an empty body (or `home_id` alone), unknown keys or a null
+  switch return 422.
+- A missing entitlement returns 403 with the standard commercial-restriction
+  shape.
+- Any other refused transition returns 409.
+- Rate limit: 30 per minute per client.
+
+A locked seasonal theme is still listed (with `locked: true`), so the
+App Themes page can preview it and offer the existing upgrade flow
+(Phase 3).
+
+## Caching and propagation
+
+- **No server-side cache.** Each evaluation reads the authoritative rows: two
+  tiny platform tables and one row per person, by unique key. A per-process
+  cache would let API processes disagree after a kill switch, and invalidating
+  one process does not invalidate the others. The read cost is negligible, so
+  no Redis, worker, scheduler or polling service is involved.
+- **Client validity:** `valid_until = min(next local midnight,
+  evaluated_at + 15 minutes)` (`MAX_EVALUATION_TTL`). Availability and
+  selection expiry only change at a local midnight, so a client can never
+  hold a seasonal theme past a known boundary.
+- **Maximum propagation for an emergency disable:**
+  - Immediate for the next request.
+  - At most 15 minutes for an open, online client that stays in the
+    foreground.
+  - Clients also re-evaluate on resume and foreground (frontend phases).
+  - **Limits (Owner decision 1.6):**
+    - An emergency disable cannot reach a disconnected client until it
+      reconnects. Until then the client only falls back to Classic once its
+      current answer expires, which is at most 15 minutes or the next
+      boundary.
+    - An emergency disable cannot restore a native iOS icon the person has
+      already applied: iOS controls that, and only a user-initiated
+      restoration can change it.
+- **Client rules** (binding on Phase 2):
+  - Measure validity as `valid_until − evaluated_at` from the time of
+    receipt, not against the device clock, so clock skew cannot extend it.
+  - Show Classic when there is no current evaluation (offline, error, 404,
+    expired).
+  - Drop all theme state on sign-out or account switch, and discard
+    responses from a previous session.
+  - Never persist another account's theme state.
+
+## Feature gating
+
+`FeatureKey.app_themes` is a platform-level flag with release state
+`internal`, `home_admin_manageable=False` and `home_override_allowed=False`.
+It is evaluated with `features.platform_feature_enabled`. This is the
+approved exception to per-Home gating, recorded in
+[ADR 0015](adr/0015-personal-app-themes.md).
+
+No Home override can be written:
+
+- The Home Admin path returns 404.
+- PCC's per-Home path returns 409.
+
+It appears in PCC's existing **Modules & Features** catalogue as the global
+switch. Per-theme switches and windows (`platform_themes`,
+`platform_theme_windows`) get their own PCC → Platform → Themes screen in
+Phase 4, which must require operator roles, recent authentication, a reason
+and a `platform_audit` entry, and must use `validate_window`.
+
+## Security and privacy
+
+- **No new trust boundary or exposure.** No new host, port, secret, service
+  privilege or dependency.
+- **No cross-person access.** The endpoints are self-scoped, and their
+  request models forbid extra fields such as `user_id`.
+- **Allow-listed keys.** Theme keys are checked against the code registry in
+  the API, the database and the evaluator. A stored value can never become
+  markup, CSS or a URL.
+- **Children.** A managed child may choose a cosmetic theme. This changes no
+  capability, permission or parental control.
+- **Personal data.** Minimal: a switch, a theme key and dates.
+  - User anonymisation (`_apply_user_anonymise`) and child anonymisation
+    (`anonymise_child`) delete the row.
+  - Account deletion cascades (`ON DELETE CASCADE`).
+  - No separate retention period: the row lives exactly as long as the
+    account.
+  - Personal-data export is a designed, not yet implemented, capability
+    (see `docs/security/data-subject-rights.md`). When it is built, it must
+    include this row.
+- **Logging.** Preference changes log only the resulting state, never
+  another person's data.
+
+## Home Migration
+
+- `platform_themes` and `platform_theme_windows` are `ENVIRONMENT_LOCAL`:
+  DEV's theme switches and schedules never reach PROD.
+- `user_theme_preferences` is `MIGRATE` and is listed in
+  `PERSONAL_PREFERENCE_TABLES` with `notification_preferences`:
+  - A person **matched** to an existing PROD account keeps PROD's own row.
+  - A person **created** by the import receives the migrated row.
+- The export drops the selection columns (`THEME_SELECTION_COLUMNS`), so
+  only the opt-in switch travels. A selection is short-lived, references the
+  Home whose entitlement authorised it (possibly not the migrated Home, which
+  would otherwise be an unresolvable cross-Home reference), and is re-chosen
+  in the target.
+- The schema-coverage check (`validate_schema_coverage`) covers all three
+  tables.
+
+## Not in Phase 1
+
+- Any consumer UI: the provider, the More → You → App Themes page, and the
+  Profile switch.
+- The PCC Themes screen.
+- Christmas artwork and the iOS alternate icon. The installation-specific
+  native icon state is deliberately **not** part of this data model (Owner
+  decision). Phase 6 must only offer to apply a seasonal icon when the
+  current evaluation has `seasonal_themes_entitled` and an effective seasonal
+  theme. After entitlement loss it may only offer user-initiated restoration.
+- Regeneration of `@mykhaya/shared-types`, done when the frontend first uses
+  the endpoint.

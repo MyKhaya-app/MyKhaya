@@ -24,4 +24,6 @@ Home changes require the `features.manage` capability, an explicit confirmation 
 
 Normal users may read evaluated availability for their own Home. Only permitted Control Centre operators can change global values; Home Admins change their own Home's override. Mutations require recent authentication, explicit confirmation and a reason, and every change is written to the dedicated administrative audit trail.
 
+Personal app themes (`app_themes`) are the approved exception to per-Home gating ([ADR 0015](adr/0015-personal-app-themes.md)): a theme belongs to a person, not a Home, so the key is evaluated with `platform_feature_enabled` alone, seeded disabled, `internal`, `home_admin_manageable=False` and `home_override_allowed=False`. Neither per-Home override path accepts it (Home Admin 404, PCC 409). Each seasonal theme also has its own kill switch in `platform_themes` — see [Personal app themes](app-themes.md).
+
 Every future module must call the central server-side evaluator at its API boundary. Client navigation is only a secondary presentation control.

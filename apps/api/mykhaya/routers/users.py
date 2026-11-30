@@ -2,7 +2,17 @@ import uuid
 from datetime import UTC, datetime
 
 import structlog
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,11 +26,27 @@ from mykhaya.avatars.storage import get_avatar_storage
 from mykhaya.config import Settings, get_settings
 from mykhaya.db import get_db
 from mykhaya.dependencies import AuthContext, auth_context
+from mykhaya.entitlements import CommercialRestrictionCode, commercial_restriction_error
+from mykhaya.features import platform_feature_enabled
 from mykhaya.household_permissions import Capability, capabilities_for
-from mykhaya.models import Membership, User
+from mykhaya.models import FeatureKey, Membership, User
+from mykhaya.notifications.quiet_hours import effective_timezone
 from mykhaya.rate_limit import enforce_rate_limit
 from mykhaya.routers.auth import user_response
-from mykhaya.schemas import UserBirthdayUpdate, UserResponse
+from mykhaya.schemas import (
+    AppearanceResponse,
+    AppearanceThemeOption,
+    AppearanceUpdate,
+    UserBirthdayUpdate,
+    UserResponse,
+)
+from mykhaya.themes import (
+    SEASONAL_THEMES_ENTITLEMENT,
+    Appearance,
+    ThemeSelectionError,
+    appearance_for_user,
+    update_user_preferences,
+)
 
 router = APIRouter(prefix="/users", tags=["users"])
 log = structlog.get_logger()
@@ -84,6 +110,102 @@ async def update_my_birthday(
     db.add(auth.user)
     await db.commit()
     return user_response(auth.user, auth.session)
+
+
+async def _require_app_themes(db: AsyncSession) -> None:
+    # A per-person capability gated by its global switch only (ADR 0015) —
+    # deliberately not require_feature(...), which would consult a Home
+    # override. Unavailable looks exactly like a route that does not exist.
+    if not await platform_feature_enabled(db, FeatureKey.app_themes):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+
+
+def _appearance_response(value: Appearance) -> AppearanceResponse:
+    return AppearanceResponse(
+        seasonal_themes_enabled=value.seasonal_themes_enabled,
+        seasonal_themes_entitled=value.seasonal_themes_entitled,
+        selected_theme=value.selected_theme,
+        effective_theme=value.effective_theme,
+        themes=[
+            AppearanceThemeOption(
+                key=option.key,
+                name=option.name,
+                seasonal=option.seasonal,
+                available=option.available,
+                available_until=option.available_until,
+                locked=option.locked,
+            )
+            for option in value.themes
+        ],
+        evaluated_at=value.evaluated_at,
+        valid_until=value.valid_until,
+        timezone=value.timezone,
+    )
+
+
+@router.get("/me/appearance", response_model=AppearanceResponse)
+async def my_appearance(
+    response: Response,
+    home_id: uuid.UUID | None = Query(default=None),
+    auth: AuthContext = Depends(auth_context),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AppearanceResponse:
+    """The signed-in person's own app theme, evaluated in the active Home
+    (`home_id`), whose seasonal-themes entitlement decides eligibility.
+    Adults and managed children alike: a theme is cosmetic and grants nothing.
+    Without `home_id`, or for a Home the person is not entitled in, every
+    seasonal theme is locked and the effective theme is Classic."""
+    await _require_app_themes(db)
+    # Personal, time-bounded state: never stored by a shared cache.
+    response.headers["Cache-Control"] = "no-store"
+    zone = effective_timezone(auth.user.timezone, settings.default_timezone)
+    value = await appearance_for_user(db, auth.user.id, zone, home_id)
+    # Persists a selection cleared because the entitlement was lost.
+    await db.commit()
+    return _appearance_response(value)
+
+
+@router.put("/me/appearance", response_model=AppearanceResponse)
+async def update_my_appearance(
+    body: AppearanceUpdate,
+    request: Request,
+    response: Response,
+    auth: AuthContext = Depends(auth_context),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AppearanceResponse:
+    await _require_app_themes(db)
+    await enforce_rate_limit(request, settings, "appearance-update", 30, 60)
+    response.headers["Cache-Control"] = "no-store"
+    zone = effective_timezone(auth.user.timezone, settings.default_timezone)
+    try:
+        value = await update_user_preferences(
+            db,
+            auth.user.id,
+            zone,
+            seasonal_themes_enabled=body.seasonal_themes_enabled,
+            selected_theme=body.selected_theme,
+            selected_theme_given="selected_theme" in body.model_fields_set,
+            home_id=body.home_id,
+        )
+    except ThemeSelectionError as exc:
+        await db.rollback()
+        if exc.code == "not_entitled":
+            # The one standard commercial-restriction shape.
+            raise commercial_restriction_error(
+                CommercialRestrictionCode.plan_feature_unavailable,
+                str(exc),
+                entitlement=SEASONAL_THEMES_ENTITLEMENT,
+            ) from exc
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    await db.commit()
+    log.info(
+        "appearance_preferences_updated",
+        seasonal_themes_enabled=value.seasonal_themes_enabled,
+        effective_theme=value.effective_theme.value,
+    )
+    return _appearance_response(value)
 
 
 @router.post("/me/avatar", response_model=UserResponse)

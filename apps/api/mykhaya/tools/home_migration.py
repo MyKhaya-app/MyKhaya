@@ -117,6 +117,7 @@ TABLE_ORDER = (
     "budget_spending_entries",
     "budget_partner_shares",
     "notification_preferences",
+    "user_theme_preferences",
     "feature_overrides",
     "home_calendar_highlight_settings",
     "home_holiday_subscriptions",
@@ -206,6 +207,10 @@ ENVIRONMENT_LOCAL_TABLES = {
     "stripe_webhook_ip_security_settings",
     "subprocessors",
     "home_migration_ledger",
+    # App themes platform configuration is environment-specific: DEV's theme
+    # switches and schedules must never be carried into PROD.
+    "platform_themes",
+    "platform_theme_windows",
 }
 FORBIDDEN_TABLES = EXCLUDED_TABLES | {"wishlist_guest_sessions"}
 TABLE_CLASSIFICATIONS: dict[str, CoverageClass] = {
@@ -214,6 +219,27 @@ TABLE_CLASSIFICATIONS: dict[str, CoverageClass] = {
     **{name: "FORBIDDEN" for name in FORBIDDEN_TABLES},
     **{name: "ENVIRONMENT_LOCAL" for name in ENVIRONMENT_LOCAL_TABLES},
 }
+
+# Personal, one-row-per-user settings. A person who already exists in the
+# target keeps the target's own row (it is theirs there, and may be newer);
+# a person created by the import receives the migrated values.
+PERSONAL_PREFERENCE_TABLES = frozenset({"notification_preferences", "user_theme_preferences"})
+
+# A seasonal-theme selection is short-lived (it lapses with the season), is
+# tied to the Home whose entitlement authorised it (possibly not the Home
+# being migrated) and is re-chosen in the target. Only the opt-in migrates.
+THEME_SELECTION_COLUMNS = (
+    "selected_theme",
+    "selected_at",
+    "selection_starts_on",
+    "selection_ends_on",
+    "selection_home_id",
+)
+
+
+def _without_theme_selection(row: dict[str, Any]) -> dict[str, Any]:
+    return {**row, **{column: None for column in THEME_SELECTION_COLUMNS if column in row}}
+
 
 # These tables represent access granted to people outside the Home.  Their
 # rows contain recipient identity and token/lifecycle state, so copying them
@@ -804,6 +830,8 @@ async def export_home(home_id: uuid.UUID, output: Path, settings: Settings) -> d
                 if _row_matches_home_hierarchy(name, dict(row), home_id, member_ids, selected_ids)
                 and _is_migratable_home_row(name, dict(row))
             ]
+            if name == "user_theme_preferences":
+                selected = [_without_theme_selection(row) for row in selected]
             if selected:
                 package["data"][name] = selected
                 selected_ids[name].update(
@@ -1388,7 +1416,7 @@ async def import_home(
                 for source in package["data"].get(name, []):
                     old_id = source.get("id")
                     if old_id is not None:
-                        if name == "notification_preferences":
+                        if name in PERSONAL_PREFERENCE_TABLES:
                             source_user = maps["users"].get(str(source.get("user_id")))
                             if source_user in matched_user_ids:
                                 expected_exclusions[name].add(str(old_id))

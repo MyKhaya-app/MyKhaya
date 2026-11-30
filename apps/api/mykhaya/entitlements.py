@@ -139,6 +139,9 @@ PLAN_DEFINITIONS: dict[SubscriptionPlan, PlanDefinition] = {
             # mykhaya.routers.budget/driveway, which require both.
             "budget.enabled": False,
             "driveway.enabled": False,
+            # Personal seasonal app themes (mykhaya.themes) — Family and
+            # Ultimate only. Classic never needs an entitlement.
+            "seasonal_themes.enabled": False,
         },
         limits={
             # User-created Calendar Tags; the primary Home calendar is a
@@ -189,6 +192,7 @@ PLAN_DEFINITIONS: dict[SubscriptionPlan, PlanDefinition] = {
             # Family does not include the Ultimate-only premium modules.
             "budget.enabled": False,
             "driveway.enabled": False,
+            "seasonal_themes.enabled": True,
         },
         limits={
             "calendar.max_tags": None,
@@ -217,6 +221,7 @@ PLAN_DEFINITIONS: dict[SubscriptionPlan, PlanDefinition] = {
             # ...and adds the premium modules Family does not include.
             "budget.enabled": True,
             "driveway.enabled": True,
+            "seasonal_themes.enabled": True,
         },
         limits={
             # Same unlimited limits as Family — Ultimate never restricts
@@ -436,6 +441,29 @@ def _stripe_entitlement_expired(subscription: HomeSubscription, now: datetime) -
         SubscriptionStatus.cancel_at_period_end,
         SubscriptionStatus.cancelled,
     )
+
+
+def known_entitlement_end(subscription: HomeSubscription | None) -> datetime | None:
+    """The instant a currently honoured plan is already known to stop being
+    honoured, or None when no end is scheduled. Mirrors the expiry rules of
+    `resolve_effective_plan` (a Stripe cancellation at its paid period end; a
+    complimentary grant at its expiry) so callers can bound how long a cached
+    decision may be relied on. It never grants or extends anything."""
+    if subscription is None:
+        return None
+    if (
+        subscription.provider == SubscriptionProvider.stripe
+        and subscription.status
+        in (SubscriptionStatus.cancel_at_period_end, SubscriptionStatus.cancelled)
+        and subscription.current_period_end is not None
+    ):
+        return subscription.current_period_end
+    if (
+        subscription.provider == SubscriptionProvider.complimentary
+        and subscription.complimentary_expires_at is not None
+    ):
+        return subscription.complimentary_expires_at
+    return None
 
 
 def resolve_effective_plan(subscription: HomeSubscription | None) -> SubscriptionPlan:

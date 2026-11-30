@@ -24,6 +24,13 @@ field so existing routine rows and APIs stay compatible.
 
 A user may belong to multiple Homes. Every Home-owned entity must be queried through an authorised Home context. Managed Child profiles do not receive adult login accounts by default.
 
+## Personal app themes
+
+- platform_themes, platform_theme_windows — environment-local platform configuration for registered seasonal themes
+- user_theme_preferences — one row per person, never Home-owned
+
+See [Personal app themes](app-themes.md).
+
 ## Household relationship and authority
 
 `group_memberships.relationship` describes the person's place in a Home: Home Admin, Partner, Child, Extended Family or Friend. It is deliberately separate from `permission_profile`, capability overrides and explicitly shared resources. Code must authorize against central capabilities, never infer authority directly from a relationship label.
