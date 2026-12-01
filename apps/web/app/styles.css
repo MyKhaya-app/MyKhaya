@@ -14153,3 +14153,155 @@ a.family-feed-row {
     overflow: visible;
   }
 }
+
+/* --- App Themes settings (Seasonal Themes Phase 3) --------------------------
+   New, page-scoped classes only: the Profile "Seasonal themes" card and the
+   /settings/themes page. Nothing here changes an existing selector, a design
+   token or shell geometry. Mobile-first; one min-width enhancement. */
+.profile-themes-card {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+}
+.app-themes-preference {
+  display: grid;
+  gap: 0.6rem;
+}
+.app-themes-switch-row {
+  justify-content: space-between;
+}
+.app-themes-switch-row > span {
+  min-width: 0;
+}
+.app-themes-switch-row small {
+  color: var(--colour-muted);
+  line-height: 1.45;
+}
+.app-themes-switch-row .switch {
+  margin-top: 0.2rem;
+}
+.app-themes-skeleton-text {
+  display: grid;
+  flex: 1;
+}
+.app-themes-locked {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.app-themes-locked p {
+  margin: 0;
+}
+.app-themes-inline-notice {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+}
+.app-themes-page .card + .card,
+.app-themes-page .card + .app-themes-list {
+  margin-top: var(--space-card-stack);
+}
+.app-themes-current h2,
+.app-themes-page .card h2 {
+  margin-top: 0;
+}
+.app-themes-current-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 0;
+}
+.app-themes-current .muted {
+  margin: 0.4rem 0 0;
+}
+.app-themes-list {
+  display: grid;
+  gap: var(--space-card-stack);
+}
+.app-themes-list-heading {
+  margin: 0.5rem 0 0;
+}
+.app-themes-option {
+  align-items: start;
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: 64px minmax(0, 1fr);
+  padding: 1rem;
+}
+.app-themes-preview {
+  align-items: center;
+  aspect-ratio: 1;
+  background: var(--colour-cream-light);
+  border-radius: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  justify-content: center;
+  overflow: hidden;
+  width: 64px;
+}
+.app-themes-preview img {
+  display: block;
+  height: 44px;
+  object-fit: contain;
+  width: 44px;
+}
+.app-themes-preview-placeholder {
+  background: var(--colour-sand);
+  color: var(--colour-muted);
+}
+.app-themes-preview-placeholder span {
+  font-size: 0.62rem;
+  line-height: 1.1;
+  text-align: center;
+}
+.app-themes-option-text {
+  min-width: 0;
+}
+.app-themes-option-text h3 {
+  margin: 0;
+}
+.app-themes-option-text p {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+.app-themes-availability {
+  font-size: 0.92rem;
+}
+.app-themes-status {
+  align-items: center;
+  color: var(--colour-muted);
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 600;
+  gap: 0.35rem;
+}
+.app-themes-status-in_use {
+  color: var(--colour-forest);
+}
+.app-themes-upgrade {
+  margin-top: 0.6rem;
+}
+.app-themes-option-action {
+  grid-column: 1 / -1;
+}
+.app-themes-option-action button {
+  width: 100%;
+}
+.app-themes-loading {
+  display: grid;
+}
+@media (min-width: 760px) {
+  .app-themes-option {
+    align-items: center;
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+  }
+  .app-themes-preview {
+    width: 72px;
+  }
+  .app-themes-option-action {
+    grid-column: auto;
+  }
+  .app-themes-option-action button {
+    width: auto;
+  }
+}

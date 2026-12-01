@@ -47,10 +47,11 @@ vi.mock("@capacitor/app", () => ({
 
 vi.mock("@mykhaya/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mykhaya/api-client")>();
-  return { ...actual, api: { appearance: vi.fn() } };
+  return { ...actual, api: { appearance: vi.fn(), updateAppearance: vi.fn() } };
 });
 const { api } = await import("@mykhaya/api-client");
 const appearance = api.appearance as unknown as ReturnType<typeof vi.fn>;
+const updateAppearance = api.updateAppearance as unknown as ReturnType<typeof vi.fn>;
 
 // --- Helpers ---
 
@@ -142,6 +143,7 @@ beforeEach(() => {
   nativeShell = false;
   appStateListener = undefined;
   appearance.mockReset();
+  updateAppearance.mockReset();
 });
 
 afterEach(() => {
@@ -534,5 +536,158 @@ describe("AppThemeProvider — discovering App Themes being switched on", () => 
     view.rerender(<AppThemeProvider><Probe /></AppThemeProvider>);
     await flush();
     expect(state()).toMatchObject({ status: "ready", homeId: "home-2" });
+  });
+});
+
+type Change = Parameters<ReturnType<typeof useAppTheme>["update"]>[0];
+
+function Updater({ change, onResult }: { change: Change; onResult: (result: unknown) => void }) {
+  const theme = useAppTheme();
+  return (
+    <button onClick={() => void theme.update(change).then(onResult)} data-updating={String(theme.updating)}>
+      save
+    </button>
+  );
+}
+
+function withUpdater(change: Change, results: unknown[]) {
+  return (
+    <AppThemeProvider>
+      <Probe />
+      <Updater change={change} onResult={(result) => results.push(result)} />
+    </AppThemeProvider>
+  );
+}
+
+async function click(label: string) {
+  await act(async () => {
+    screen.getByText(label).click();
+  });
+}
+
+describe("AppThemeProvider — saving preferences", () => {
+  it("saves for the active Home and applies the server's answer", async () => {
+    appearance.mockResolvedValue(answer({ seasonal_themes_enabled: false, selected_theme: null, effective_theme: "classic" }));
+    updateAppearance.mockResolvedValue(answer({ seasonal_themes_enabled: true, selected_theme: null, effective_theme: "classic" }));
+    const results: unknown[] = [];
+    render(withUpdater({ seasonalThemesEnabled: true }, results));
+    await flush();
+    await click("save");
+    await flush();
+    expect(updateAppearance).toHaveBeenCalledWith({ home_id: "home-1", seasonal_themes_enabled: true });
+    expect(results).toEqual([{ ok: true }]);
+    expect(state()).toMatchObject({ enabled: true, selected: null, effective: "classic" });
+  });
+
+  it("refuses a duplicate submission while one is being saved", async () => {
+    appearance.mockResolvedValue(answer());
+    const pending = deferred<Appearance>();
+    updateAppearance.mockReturnValue(pending.promise);
+    const results: unknown[] = [];
+    render(withUpdater({ selectedTheme: null }, results));
+    await flush();
+    await act(async () => {
+      screen.getByText("save").click();
+      screen.getByText("save").click();
+    });
+    expect(updateAppearance).toHaveBeenCalledTimes(1);
+    expect(results).toEqual([{ ok: false, reason: "busy" }]);
+    expect(screen.getByText("save").dataset.updating).toBe("true");
+    await act(async () => pending.resolve(answer({ selected_theme: null, effective_theme: "classic" })));
+    await flush();
+    expect(results.at(-1)).toEqual({ ok: true });
+    expect(screen.getByText("save").dataset.updating).toBe("false");
+  });
+
+  it.each([
+    [new ApiError(403, "Included with Family", "plan_feature_unavailable"), "locked"],
+    [new ApiError(409, "Not available"), "refused"],
+    [new TypeError("Failed to fetch"), "network"],
+    [new ApiError(500, "Down"), "network"],
+  ])("keeps the existing preference when saving fails (%s)", async (error, reason) => {
+    appearance.mockResolvedValue(answer());
+    updateAppearance.mockRejectedValue(error);
+    const results: unknown[] = [];
+    render(withUpdater({ seasonalThemesEnabled: false }, results));
+    await flush();
+    await click("save");
+    await flush();
+    expect(results).toEqual([{ ok: false, reason }]);
+    expect(state()).toMatchObject({ status: "ready", enabled: true, selected: "christmas" });
+  });
+
+  it("treats App Themes being switched off mid-save as unavailable", async () => {
+    appearance.mockResolvedValue(answer());
+    updateAppearance.mockRejectedValue(new ApiError(404, "Not found"));
+    const results: unknown[] = [];
+    render(withUpdater({ seasonalThemesEnabled: false }, results));
+    await flush();
+    await click("save");
+    await flush();
+    expect(results).toEqual([{ ok: false, reason: "unavailable" }]);
+    expect(state()).toMatchObject({ status: "unavailable", effective: "classic" });
+  });
+
+  it("never applies a save that completes after an account switch", async () => {
+    appearance.mockResolvedValue(answer({ seasonal_themes_enabled: false, selected_theme: null, effective_theme: "classic" }));
+    const pending = deferred<Appearance>();
+    updateAppearance.mockReturnValue(pending.promise);
+    const results: unknown[] = [];
+    const view = render(withUpdater({ seasonalThemesEnabled: true }, results));
+    await flush();
+    await click("save");
+    user = { id: "user-2" };
+    view.rerender(withUpdater({ seasonalThemesEnabled: true }, results));
+    await flush();
+    await act(async () => pending.resolve(answer()));
+    await flush();
+    expect(results).toEqual([{ ok: false, reason: "session" }]);
+    expect(state()).toMatchObject({ enabled: false, selected: null });
+  });
+
+  it("never applies a save that completes after a Home switch", async () => {
+    appearance.mockResolvedValue(answer({ seasonal_themes_entitled: false, selected_theme: null, effective_theme: "classic" }));
+    const pending = deferred<Appearance>();
+    updateAppearance.mockReturnValue(pending.promise);
+    const results: unknown[] = [];
+    const view = render(withUpdater({ selectedTheme: "christmas" }, results));
+    await flush();
+    await click("save");
+    activeHomeId = "home-2";
+    view.rerender(withUpdater({ selectedTheme: "christmas" }, results));
+    await flush();
+    await act(async () => pending.resolve(answer()));
+    await flush();
+    expect(results).toEqual([{ ok: false, reason: "session" }]);
+    expect(state()).toMatchObject({ homeId: "home-2", entitled: false, server: "classic" });
+  });
+
+  it("ignores a read that started before a successful save", async () => {
+    appearance.mockResolvedValueOnce(answer({ seasonal_themes_enabled: false, selected_theme: null, effective_theme: "classic" }));
+    const slowRead = deferred<Appearance>();
+    appearance.mockReturnValueOnce(slowRead.promise);
+    updateAppearance.mockResolvedValue(answer({ seasonal_themes_enabled: true, selected_theme: null, effective_theme: "classic" }));
+    const results: unknown[] = [];
+    render(withUpdater({ seasonalThemesEnabled: true }, results));
+    await flush();
+    await click("refresh"); // a read is now in flight
+    await click("save");
+    await flush();
+    await act(async () =>
+      slowRead.resolve(answer({ seasonal_themes_enabled: false, selected_theme: null, effective_theme: "classic" })),
+    );
+    await flush();
+    expect(state()).toMatchObject({ enabled: true });
+  });
+
+  it("refuses to save without an authenticated session or active Home", async () => {
+    activeHomeId = null;
+    const results: unknown[] = [];
+    render(withUpdater({ seasonalThemesEnabled: true }, results));
+    await flush();
+    await click("save");
+    await flush();
+    expect(updateAppearance).not.toHaveBeenCalled();
+    expect(results).toEqual([{ ok: false, reason: "session" }]);
   });
 });

@@ -468,11 +468,93 @@ match it (despite its "Generated" header; there is no TypeScript generator
 in the repository). The Phase 2 appearance types were checked field by field
 against the OpenAPI schema.
 
-## Not yet implemented (after Phase 2)
+## Consumer settings (Phase 3)
 
-- Visible consumer settings: the More → You → App Themes page (with the
-  locked preview and the existing upgrade flow for Free) and the Profile
-  switch (Phase 3).
+Both entry points appear only while the shared Home access feature matrix
+reports `app_themes` on, which is the existing convention for feature-gated
+More rows. With it off, More and Profile are exactly as before, and a direct
+visit to `/settings/themes` shows a calm "isn't available yet" message (no
+controls, no upgrade prompt). A failure to load Home access or the theme
+state is shown separately, as a temporary problem with a retry.
+
+- **More → You → App Themes**: one existing `more-row`, immediately after
+  Profile and before Security ("Personalise the look and feel of MyKhaya",
+  `Palette` icon, `/settings/themes`). It is never plan-locked: Free can open
+  the page and preview.
+- **Profile → Seasonal themes**: a card after "Your colour", with the shared
+  switch and a link to App Themes.
+- **One preference.** `SeasonalThemesPreference`
+  (`components/themes/seasonal-themes-preference.tsx`) is the single control
+  for the master switch on both screens. It saves through the provider's
+  `update()`.
+  - Turning it on requires the entitlement.
+  - Turning it off is always possible.
+  - It never selects a theme.
+- **`/settings/themes`** shows:
+  - "Showing now": what is actually drawn, never a theme this build cannot
+    draw;
+  - the preference;
+  - the registered themes the server lists. Classic uses the existing logo;
+    seasonal themes use a neutral "Preview coming soon" placeholder until
+    artwork is approved.
+
+**State wording** (`components/themes/theme-status.ts`, pure, no raw keys or
+codes) distinguishes:
+
+- in use / Classic restored;
+- seasonal themes switched off;
+- ready to choose;
+- out of season (with the yearly window);
+- in season but not offered;
+- included with Family and Ultimate (locked);
+- coming soon to this version (no client assets);
+- chosen but not shown yet;
+- loading;
+- temporarily unavailable.
+
+**Upgrade action.** "View plans" links to the existing Plan & Billing page
+(`/settings/billing`). It is offered **only** when the person holds the
+existing household `billing.manage` capability (`can_manage_billing` on the
+shared, cached billing status). Being an adult is not enough, and while that
+is unresolved the link is not shown.
+
+- Anyone without the capability is told to ask their Home Admin about Family
+  or Ultimate.
+- A managed child is told to ask a parent or Home Admin.
+
+There is no pop-up, no repetition, and no new billing call.
+
+**Entitlement on the page** always comes from the server answer for the
+active Home. A managed child's eligibility is the existing sponsorship
+policy: a legacy member (decision `NULL`) of a paid Home is entitled, and an
+explicitly unsponsored child is locked.
+
+**Saving** (`AppThemeProvider.update`):
+
+- One save at a time. A duplicate returns `busy`, and controls are disabled
+  while saving.
+- Each save carries the active Home.
+- A reply is applied only if the session and Home are unchanged.
+- A read that started before a successful save is discarded.
+- A failure never changes the shown preference and is explained in plain
+  words: not included, can't be chosen right now, couldn't save, or App
+  Themes unavailable.
+- A 403 commercial refusal or a 409 re-reads the state.
+- Changes made from another client reconcile on resume, expiry or the
+  15-minute validity.
+
+**Classic restoration.** "Use Classic" is offered whenever a seasonal choice
+is saved, even one this build cannot show yet, and clears it.
+
+**Client asset compatibility.** Until a build registers a seasonal
+theme's assets, that theme is shown as "Coming soon to this version of
+MyKhaya" and cannot be chosen from this client. A choice saved elsewhere is
+shown as "Chosen. Coming soon…", and the app keeps drawing Classic. The
+selection flow itself is covered by tests that register Christmas for a
+test build.
+
+## Not yet implemented (after Phase 3)
+
 - The PCC Themes screen.
 - Christmas artwork and the iOS alternate icon. The installation-specific
   native icon state is deliberately **not** part of this data model (Owner

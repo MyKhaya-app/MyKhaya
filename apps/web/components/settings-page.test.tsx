@@ -73,6 +73,7 @@ function mockModuleState(
     mealsEntitled?: boolean;
     drivewayFeatureOn?: boolean;
     drivewayEntitled?: boolean;
+    appThemesFeatureOn?: boolean;
   } = {},
 ) {
   const {
@@ -86,6 +87,8 @@ function mockModuleState(
     mealsEntitled = true,
     drivewayFeatureOn = true,
     drivewayEntitled = true,
+    // Off by default: every pre-existing test sees the original More layout.
+    appThemesFeatureOn = false,
   } = overrides;
   (api.featureMatrix as ReturnType<typeof vi.fn>).mockResolvedValue({
     features: [
@@ -94,6 +97,7 @@ function mockModuleState(
       { feature: "shopping", enabled: listsFeatureOn },
       { feature: "meals", enabled: mealsFeatureOn },
       { feature: "driveway", enabled: drivewayFeatureOn },
+      { feature: "app_themes", enabled: appThemesFeatureOn },
     ],
   });
   (api.billingStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -657,5 +661,84 @@ describe("More — Driveway module state", () => {
     render(<SettingsPage />);
     await screen.findByRole("heading", { name: "Home settings" });
     expect(screen.queryByRole("heading", { name: "Driveway" })).not.toBeInTheDocument();
+  });
+});
+
+describe("More — App Themes (Seasonal Themes Phase 3)", () => {
+  function youRows(container: HTMLElement) {
+    const youGroup = Array.from(container.querySelectorAll(".more-group")).find(
+      (group) => group.querySelector(".more-group-label")?.textContent === "You",
+    )!;
+    return Array.from(youGroup.querySelectorAll(".more-row-text h2")).map((el) => el.textContent);
+  }
+
+  it("adds exactly one row, immediately after Profile and before Security, when App Themes is on", async () => {
+    mockModuleState({ appThemesFeatureOn: true });
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "App Themes" });
+    expect(youRows(container)).toEqual([
+      "Profile",
+      "App Themes",
+      "Security",
+      "Legal & Privacy",
+      "Notifications",
+      "Notification settings",
+      "Calendar settings",
+    ]);
+    const row = screen.getByRole("heading", { name: "App Themes" }).closest("a")!;
+    expect(row).toHaveAttribute("href", "/settings/themes");
+    expect(row).toHaveClass("more-row");
+    expect(within(row).getByText("Personalise the look and feel of MyKhaya")).toBeInTheDocument();
+    expect(row.querySelector(".more-icon-tile svg")).not.toBeNull();
+    expect(row.querySelector(".more-row-lock")).toBeNull();
+  });
+
+  it("keeps the original More layout when App Themes is off", async () => {
+    mockModuleState({ appThemesFeatureOn: false });
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    expect(screen.queryByRole("heading", { name: "App Themes" })).not.toBeInTheDocument();
+    expect(youRows(container)).toEqual([
+      "Profile",
+      "Security",
+      "Legal & Privacy",
+      "Notifications",
+      "Notification settings",
+      "Calendar settings",
+    ]);
+  });
+
+  it("does not change any other group or row", async () => {
+    mockModuleState({ appThemesFeatureOn: false });
+    const off = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    const before = Array.from(off.container.querySelectorAll(".more-row-text h2")).map((el) => el.textContent);
+    off.unmount();
+    mockModuleState({ appThemesFeatureOn: true });
+    const on = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "App Themes" });
+    const after = Array.from(on.container.querySelectorAll(".more-row-text h2")).map((el) => el.textContent);
+    expect(after.filter((name) => name !== "App Themes")).toEqual(before);
+  });
+
+  it("is never locked: Free can open App Themes to preview", async () => {
+    mockModuleState({ appThemesFeatureOn: true, listsEntitled: false, mealsEntitled: false });
+    render(<SettingsPage />);
+    const row = (await screen.findByRole("heading", { name: "App Themes" })).closest("a")!;
+    expect(row).not.toHaveClass("more-row-locked");
+  });
+
+  it("is offered to a managed Child as well (cosmetic; eligibility is decided on the page)", async () => {
+    authUser = { id: "child-1", display_name: "Riley", principal_type: "managed_child" };
+    mockModuleState({ appThemesFeatureOn: true });
+    render(<SettingsPage />);
+    expect(await screen.findByRole("heading", { name: "App Themes" })).toBeInTheDocument();
+  });
+
+  it("is hidden, not a dead link, when Home access cannot be loaded", async () => {
+    (api.featureMatrix as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("down"));
+    const { container } = render(<SettingsPage />);
+    await waitFor(() => expect(container.querySelector(".more-row-skeleton")).toBeNull());
+    expect(screen.queryByRole("heading", { name: "App Themes" })).not.toBeInTheDocument();
   });
 });

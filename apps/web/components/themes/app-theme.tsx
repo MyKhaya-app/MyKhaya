@@ -2,8 +2,8 @@
 
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { App } from "@capacitor/app";
-import type { Appearance, AppearanceThemeOption, ThemeKey } from "@mykhaya/shared-types";
-import { api } from "@mykhaya/api-client";
+import type { Appearance, AppearanceThemeOption, AppearanceUpdate, ThemeKey } from "@mykhaya/shared-types";
+import { ApiError, api } from "@mykhaya/api-client";
 import { useAuth } from "../auth-provider";
 import { featureEnabled, useHomeAccess } from "../home-access";
 import { isNativeShell } from "../native-runtime";
@@ -71,9 +71,28 @@ export interface AppThemeState {
   nativeIcon: "not_managed";
 }
 
+export type AppThemeChange = { seasonalThemesEnabled?: boolean; selectedTheme?: ThemeKey | null };
+
+/**
+ * Why an update was not applied. Nothing about the previous preference
+ * changes in any of these cases.
+ * - busy: another update is still being saved (duplicate submission).
+ * - locked: not included in the active Home's plan.
+ * - refused: the server refused the change (e.g. no longer available).
+ * - unavailable: App Themes has been switched off.
+ * - session: the session or active Home changed, or is not usable.
+ * - network: could not be saved (offline, server problem).
+ */
+export type AppThemeUpdateFailure = "busy" | "locked" | "refused" | "unavailable" | "session" | "network";
+export type AppThemeUpdateResult = { ok: true } | { ok: false; reason: AppThemeUpdateFailure };
+
 export interface AppThemeContextValue extends AppThemeState {
   /** Re-resolve now (deduplicated with any request already in flight). */
   refresh: () => Promise<void>;
+  /** Save a personal preference for the active Home context. One at a time. */
+  update: (change: AppThemeChange) => Promise<AppThemeUpdateResult>;
+  /** An update is being saved. */
+  updating: boolean;
 }
 
 const CLASSIC_STATE: AppThemeState = {
@@ -90,7 +109,12 @@ const CLASSIC_STATE: AppThemeState = {
   nativeIcon: "not_managed",
 };
 
-const CLASSIC_VALUE: AppThemeContextValue = { ...CLASSIC_STATE, refresh: async () => undefined };
+const CLASSIC_VALUE: AppThemeContextValue = {
+  ...CLASSIC_STATE,
+  refresh: async () => undefined,
+  update: async () => ({ ok: false, reason: "session" }),
+  updating: false,
+};
 
 const AppThemeContext = createContext<AppThemeContextValue>(CLASSIC_VALUE);
 
@@ -130,10 +154,15 @@ function useAppThemeState(): AppThemeContextValue {
   const key = userId && activeHomeId ? `${userId}${KEY_SEPARATOR}${activeHomeId}` : null;
 
   const [snapshot, setSnapshot] = useState<Snapshot>(INACTIVE);
+  const [updating, setUpdating] = useState(false);
   const keyRef = useRef<string | null>(null);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const inflight = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const mutation = useRef<Promise<AppThemeUpdateResult> | null>(null);
+  // Bumped by every applied update, so a read that started earlier can never
+  // overwrite the newer, saved state.
+  const version = useRef(0);
   // Two independent timers: when to ask again (refresh/prefetch/retry) and when
   // the current answer stops being usable (hard expiry). Asking early never
   // moves the expiry.
@@ -203,12 +232,14 @@ function useAppThemeState(): AppThemeContextValue {
     // Coalesce: one request per (session, Home) at a time.
     if (inflight.current?.key === requestKey) return inflight.current.promise;
     lastRequestAt.current = monotonicNow();
+    const startedAtVersion = version.current;
     // Started inside a promise so even a synchronous failure (e.g. an older
     // client without this method) becomes an ordinary, handled Classic fallback.
     const promise = Promise.resolve()
       .then(() => api.appearance(homeFromKey(requestKey)))
       .then((raw: unknown) => {
         if (keyRef.current !== requestKey) return; // another session or Home now
+        if (version.current !== startedAtVersion) return; // a saved update is newer
         const appearance = parseAppearance(raw);
         if (!appearance) throw new Error("Malformed appearance response");
         apply(requestKey, appearance);
@@ -328,8 +359,58 @@ function useAppThemeState(): AppThemeContextValue {
 
   const refresh = useCallback(() => load(), [load]);
 
+  const update = useCallback(
+    (change: AppThemeChange): Promise<AppThemeUpdateResult> => {
+      const requestKey = keyRef.current;
+      if (!requestKey) return Promise.resolve({ ok: false, reason: "session" });
+      if (mutation.current) return Promise.resolve({ ok: false, reason: "busy" });
+      const body: AppearanceUpdate = { home_id: homeFromKey(requestKey) };
+      if (change.seasonalThemesEnabled !== undefined) body.seasonal_themes_enabled = change.seasonalThemesEnabled;
+      if ("selectedTheme" in change) body.selected_theme = change.selectedTheme ?? null;
+      setUpdating(true);
+      const promise: Promise<AppThemeUpdateResult> = Promise.resolve()
+        .then(() => api.updateAppearance(body))
+        .then((raw: unknown): AppThemeUpdateResult => {
+          if (keyRef.current !== requestKey) return { ok: false, reason: "session" };
+          const appearance = parseAppearance(raw);
+          if (!appearance) throw new Error("Malformed appearance response");
+          version.current += 1;
+          apply(requestKey, appearance);
+          return { ok: true };
+        })
+        .catch((error: unknown): AppThemeUpdateResult => {
+          if (keyRef.current !== requestKey) return { ok: false, reason: "session" };
+          // The previous preference stays exactly as it was in every case.
+          if (error instanceof ApiError) {
+            if (error.status === 403 && error.code === "plan_feature_unavailable") {
+              void loadRef.current(); // the plan may have changed: re-read it
+              return { ok: false, reason: "locked" };
+            }
+            if (error.status === 409) {
+              void loadRef.current();
+              return { ok: false, reason: "refused" };
+            }
+            if (error.status === 404) {
+              clearTimers();
+              setSnapshot({ key: requestKey, status: "unavailable", answer: null });
+              return { ok: false, reason: "unavailable" };
+            }
+            if (error.status === 401 || error.status === 403) return { ok: false, reason: "session" };
+          }
+          return { ok: false, reason: "network" };
+        })
+        .finally(() => {
+          mutation.current = null;
+          setUpdating(false);
+        });
+      mutation.current = promise;
+      return promise;
+    },
+    [apply, clearTimers],
+  );
+
   return useMemo<AppThemeContextValue>(() => {
-    const actions = { refresh };
+    const actions = { refresh, update, updating };
     // Only an answer for the *current* session and Home is ever used.
     const current = snapshot.key !== null && snapshot.key === key ? snapshot : null;
     if (!current) return { ...CLASSIC_STATE, status: key ? "loading" : "inactive", ...actions };
@@ -352,7 +433,7 @@ function useAppThemeState(): AppThemeContextValue {
       nativeIcon: "not_managed",
       ...actions,
     };
-  }, [snapshot, key, refresh]);
+  }, [snapshot, key, refresh, update, updating]);
 }
 
 export function AppThemeProvider({ children }: { children: React.ReactNode }) {

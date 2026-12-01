@@ -15,6 +15,7 @@ import {
   HelpCircle,
   ListChecks,
   Lock,
+  Palette,
   PiggyBank,
   Puzzle,
   Repeat,
@@ -84,6 +85,10 @@ const MORE_GROUPS: readonly MoreGroup[] = [
     label: "You",
     items: [
       { name: "Profile", detail: "Your name and account details", href: "/settings/profile", icon: CircleUserRound, tone: "sage", gate: "all" },
+      // Personal app themes: shown only while the platform has App Themes
+      // switched on (FeatureKey.app_themes in the shared feature matrix). Not
+      // plan-locked here: Free can open the page and preview themes.
+      { name: "App Themes", detail: "Personalise the look and feel of MyKhaya", href: "/settings/themes", icon: Palette, tone: "lavender", gate: "all", featureKey: "app_themes" },
       { name: "Security", detail: "Review account and session protection", href: "/settings/security", icon: Shield, tone: "blue", gate: "adult" },
       { name: "Legal & Privacy", detail: "Review notices, terms and your recorded versions", href: "/settings/legal", icon: Scale, tone: "sage", gate: "all" },
       { name: "Notifications", detail: "See what has happened in your home", href: "/me/notifications", icon: Bell, tone: "cream", gate: "all" },

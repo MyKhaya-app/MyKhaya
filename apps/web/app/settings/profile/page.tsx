@@ -3,13 +3,15 @@ import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from
 import type { Member, User } from "@mykhaya/shared-types";
 import type { ColourKey } from "@mykhaya/design-tokens";
 import { api, ApiError } from "@mykhaya/api-client";
-import { Apple, Bell, Camera, ChevronRight, Globe, Home, KeyRound, Mail, Shield, Trash2, UserRound } from "lucide-react";
+import { Apple, Bell, Camera, ChevronRight, Globe, Home, KeyRound, Mail, Palette, Shield, Trash2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { ColourSwatchPicker } from "@/components/colour-swatch-picker";
 import { FormActions, FormField, FormLayout, FormRow } from "@/components/form-layout";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { SettingsPage } from "@/components/settings-page";
+import { featureEnabled, useHomeAccess } from "@/components/home-access";
+import { SeasonalThemesPreference } from "@/components/themes/seasonal-themes-preference";
 import { Toast } from "@/components/toast";
 import { useActiveHome } from "@/components/use-active-home";
 import { emitUserUpdated } from "@/components/user-events";
@@ -79,6 +81,10 @@ function birthdayLabel(user: User | null) {
 
 export default function Profile() {
   const { activeHomeId, activeHome } = useActiveHome();
+  // App Themes entry point: only once the shared feature matrix says App
+  // Themes is switched on, so Profile is unchanged while it is off.
+  const { access } = useHomeAccess();
+  const appThemesOn = access.state === "ready" && featureEnabled(access.value.features, "app_themes");
   const [user, setUser] = useState<User | null>(null);
   const [signInMethods, setSignInMethods] = useState<{
     password_available: boolean;
@@ -419,6 +425,22 @@ export default function Profile() {
               {colourError}
             </p>
           )}
+        </section>
+      )}
+
+      {user && appThemesOn && (
+        <section className="card profile-themes-card" aria-labelledby="profile-themes-heading">
+          <div className="profile-section-heading">
+            <div>
+              <h2 id="profile-themes-heading">Seasonal themes</h2>
+              <p className="muted">Allow seasonal themes to personalise your MyKhaya experience.</p>
+            </div>
+            <Palette size={22} aria-hidden="true" />
+          </div>
+          <SeasonalThemesPreference idPrefix="profile-themes" />
+          <Link className="button secondary profile-signin-manage" href="/settings/themes">
+            App Themes <ChevronRight size={17} aria-hidden="true" />
+          </Link>
         </section>
       )}
 
