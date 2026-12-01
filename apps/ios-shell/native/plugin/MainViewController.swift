@@ -45,6 +45,7 @@ public class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SystemSettingsPlugin())
         bridge?.registerPluginInstance(NativePushEnvironmentPlugin())
         bridge?.registerPluginInstance(NativeExternalAuthPlugin())
+        bridge?.registerPluginInstance(AppIconPlugin())
 
         // The live WKWebView must always enter the web app through `/` on a
         // native cold document. iOS can recreate a WebView with a previously

@@ -603,7 +603,7 @@ Christmas) with:
   decorations (`ThemeArtworkPreview`, drawn with the consumer registry's own
   components and PCC stylesheet classes) and states that an app or tab opened
   on an earlier build shows Classic until it reloads;
-- the native icon, honestly shown as "awaiting implementation" (Phase 6).
+- the native icon: from Phase 6, for Christmas, iOS only in app builds that include it, applied by each person on their own device. PCC can never change, apply or restore anyone's icon (see "Native iOS Home Screen icon").
 
 The **global switch is not duplicated.** The page reports `app_themes` and
 links to Modules & Features, where it is still changed (and where it is now
@@ -743,7 +743,9 @@ colour, navigation or component changes, and no animation.
   `/_next/static/media/` on every host, including the PCC admin host (whose
   middleware serves no `/images/` path), with no middleware or CSP change. The
   supplied source files stay separate in `public/images/theme/`, are not
-  referenced by the app, and are not committed. `Christmas-Dark.png` is
+  referenced by the app, and are not committed. Both files are also listed
+  by name in `.dockerignore`, so a local image build from a working copy
+  that holds them never ships them. `Christmas-Dark.png` is
   reserved for the Phase 6 iOS dark icon.
 - **Decorations.** Static, hand-authored inline SVG, like the Classic
   decorations: no scripts, links, external references, styles, filters or
@@ -782,17 +784,150 @@ the artwork only as a theme preview.
 **Clients.** The web app, PWA and both Capacitor shells load the same live
 web build (ADR 0012, ADR 0014), so every client can draw Christmas once a
 build that includes it is deployed. An app or tab still running an earlier
-build draws Classic until it reloads. Native app icons are unchanged
-(Phase 6).
+build draws Classic until it reloads. The in-app theme never changes the
+native app icon (see "Native iOS Home Screen icon").
 
 **Evidence.** `apps/web/test-results/seasonal-themes-baseline/` (git-ignored,
 local): the artwork approval checkpoint (`phase5/proposal/`) and the
 integrated visual regression (`phase5/integrated/`).
 
-## Not yet implemented (after Phase 5)
+## Native iOS Home Screen icon (Phase 6)
 
-- The iOS alternate icon. The installation-specific
-  native icon state is deliberately **not** part of this data model (Owner
-  decision). Phase 6 must only offer to apply a seasonal icon when the
-  current evaluation has `seasonal_themes_entitled` and an effective seasonal
-  theme. After entitlement loss it may only offer user-initiated restoration.
+The Home Screen icon is **installation-level device state**, separate from
+the account's in-app theme. iOS is the authority on which icon is applied.
+Nothing about it is stored on the server, and it is not part of this data
+model (Owner decision). Android launcher icons are out of scope; Android and
+the web get the in-app theme only.
+
+**Native assets and build** (`apps/ios-shell`):
+
+- `Assets.xcassets/AppIcon-Christmas.appiconset` mirrors the primary
+  `AppIcon` set: a 1024 x 1024 light image, a 1024 x 1024 dark image and an
+  empty tinted slot. The images are byte-identical copies of the supplied
+  `Christmas-Light.png` and `Christmas-Dark.png`. The originals stay in
+  `apps/web/public/images/theme/`, untracked and unchanged.
+- The App target's four configurations set
+  `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Christmas"`, next
+  to the unchanged `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` and
+  `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO`. Xcode generates
+  `CFBundleIcons` / `CFBundleAlternateIcons`; `Info.plist` declares no icon
+  keys. The widget target is untouched.
+- DEV and PROD keep their identities (bundle IDs, names, App Groups, schemes,
+  entitlements, signing). They already share one icon and are told apart by
+  their display names (`MyKhaya-Dev` / `MyKhaya`). The Christmas icon keeps
+  that unchanged, so no DEV-specific artwork is needed.
+
+**Native bridge.** `AppIconPlugin` (`native/plugin/AppIconPlugin.swift`, JS
+name `AppIcon`, registered in `MainViewController`) wraps Apple's documented
+API: `supportsAlternateIcons`, `alternateIconName` and
+`setAlternateIconName(_:completionHandler:)`.
+
+- `getState()` returns `{ supported, current }`, where `current` is
+  `classic`, `christmas` or `unknown`.
+- `setIcon({ icon })` takes an approved **key** only (`classic` = primary,
+  `christmas` = `AppIcon-Christmas`). Anything else is refused
+  (`unknown_icon`). PCC, remote configuration and the frontend can never name
+  an icon set.
+- UIKit runs on the main thread. There is one change at a time: a second
+  request is refused (`busy`), never queued. A change from the background is
+  refused (`not_active`). A change resolves only after the system's
+  completion handler, with the icon iOS then reports, and raw system errors
+  are never passed to the web layer (`failed`).
+- The web side is `apps/web/components/native-app-icon.ts`. It is available
+  only when `nativePlatform() === "ios"` and `nativePluginAvailable("AppIcon")`,
+  so the web, Android and older iOS builds show nothing and make no call.
+
+**App Themes page: "Home Screen icon"** (`components/themes/home-screen-icon.tsx`)
+reuses the page's existing card, option and preview classes. It reads the
+device once when shown and after each change, never during rendering.
+
+- It shows the icon iOS reports, with a Classic option and a Christmas
+  option.
+- Each change is a user action, with pending, success and failure states and
+  a retry. iOS shows its own confirmation alert.
+- A failure re-reads the real icon and never touches the in-app theme or the
+  server preference.
+
+**Eligibility.** Christmas can be applied only while the provider holds a
+current, unexpired server answer whose effective theme is Christmas
+(`status === "ready"`, `effectiveTheme === "christmas"`, client supported).
+That one answer already combines every rule:
+
+- the global capability is on and Christmas is enabled in PCC;
+- the date is inside the window;
+- the person has Family or Ultimate in the active Home (or a sponsored
+  child's entitlement);
+- seasonal themes are on and Christmas is explicitly and validly selected.
+
+Classic restoration is always available, whatever the plan, season or feature
+state.
+
+**Limitation: bundled assets.** The icon images ship inside every installed
+app. The gate is the server-verified answer in the client, so a modified
+client could in principle apply a bundled icon outside the rules. Only
+MyKhaya's own origin runs in the shell, so this needs a tampered app. It is a
+cosmetic, device-local outcome with no data or entitlement exposure, and it
+is accepted.
+
+**Never automatic.** Nothing changes the icon on startup, foregrounding,
+logout, account or Home switch, subscription change, PCC disablement or
+expiry, and no Apple alert is suppressed. When Christmas stops applying in
+the app, the in-app theme returns to Classic under the existing rules, and the
+icon **stays Christmas until the person restores it**. In that case the App
+Themes page says so and offers Classic, and the person can dismiss the notice.
+
+**Restoration while App Themes is unavailable (Option A, Owner-approved).**
+
+- *Entry point.* More keeps its existing You → App Themes row, in its usual
+  place and styling, when the module is off (or Home access could not be
+  loaded) **and** this is an iOS build with the AppIcon plugin **and** iOS
+  reports a recognised seasonal icon (`isSeasonalIcon`: never `unknown`,
+  never Classic). Profile is unchanged, and there is no new route or notice.
+- *One native read.* More (`components/themes/use-seasonal-icon.ts`) reads the
+  icon once when it opens. There is no read per render, no polling, no
+  startup work and no server request, and simultaneous reads share one
+  bridge call. The web, Android and older iOS builds make no bridge call.
+  While that read is in flight on a capable build, the row is a same-size
+  placeholder, so with the Classic icon the original More layout appears
+  with no flash. The read happens again the next time More opens, so the row
+  disappears once Classic has been restored.
+- *Restore-only page.* The App Themes route keeps its "not available" (or
+  "couldn't load") message and adds a card that shows the icon iOS reports,
+  explains that seasonal themes aren't available right now, and offers only
+  "Use Classic icon", with pending, success and failure states. After a
+  successful restore, the card stays on screen with Classic marked "On this
+  device" for the rest of that visit. No theme, seasonal, plan or upgrade
+  control returns. Classic restoration needs no plan, season, selection,
+  feature state or server answer, so a temporary theme or Home-access
+  failure does not block it. An icon this build doesn't recognise
+  (`unknown`) is described as "a seasonal icon", and only Classic is offered.
+
+**Operation and session safety.** Eligibility is read from the current render
+at the moment of the tap, not from when the button was drawn. Expired,
+loading, failed or unavailable answers never allow Christmas. There is one
+change at a time (`busy`) on both the web and native sides. A native answer
+that arrives after an account or Home switch only updates the device icon
+shown: it never touches the in-app theme or any preference, and the new
+session's answer decides what is offered. An answer that arrives after the
+page has closed is ignored. A change iOS has accepted is never offered as
+cancellable; the buttons are disabled until iOS answers.
+
+**Appearance notes.**
+
+- **iOS 18 and later:** the light and dark images are used, and the tinted
+  appearance is system-generated (as for the primary icon).
+- **iOS 15 to 17:** only the light image is shown.
+- **iOS 26:** the system applies its own treatment to asset-catalogue icons
+  (no Icon Composer file is used, as for the primary icon).
+- **Dark artwork:** Apple recommends a transparent background for dark
+  artwork. The supplied dark icon, like the primary dark icon, is opaque.
+  Any dedicated tinted, clear or transparent-dark artwork needs Owner visual
+  approval first.
+
+**Validation.** Only `xcodebuild` on a Mac and physical devices can prove that
+the icon compiles, appears and switches. `apps/ios-shell/src/alternate-app-icon.test.ts`
+checks the committed configuration on any OS.
+
+## Not yet implemented (after Phase 6)
+
+- Mac build and physical-device validation of the native icon.

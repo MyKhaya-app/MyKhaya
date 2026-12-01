@@ -149,9 +149,12 @@ describe("Platform → Themes", () => {
       within(christmas).getByText(/This build can draw it\. An app or tab opened on an earlier build shows Classic until it reloads\./),
     ).toBeInTheDocument();
     expect(within(christmas).getByText(/In-app logo, header and More decorations, and a Home decoration/)).toBeInTheDocument();
-    // The native icon is still Phase 6 work.
-    expect(within(christmas).getByText(/Awaiting implementation\. iOS only/)).toBeInTheDocument();
-    expect(within(christmas).getByText(/PCC cannot change or restore an icon/)).toBeInTheDocument();
+    // The native icon: iOS builds that include it only, a personal device
+    // action, and never something PCC can change.
+    expect(within(christmas).getByText(/iOS only, in app builds that include it/)).toBeInTheDocument();
+    expect(within(christmas).getByText(/Earlier iOS builds and Android: in-app theme only/)).toBeInTheDocument();
+    expect(within(christmas).getByText(/PCC cannot change, apply or restore anyone's icon/)).toBeInTheDocument();
+    expect(within(christmas).queryByText(/Awaiting implementation/)).not.toBeInTheDocument();
     expect(
       within(christmas).getByText("Every year, 1 December to 31 December (ends before 1 January)"),
     ).toBeInTheDocument();

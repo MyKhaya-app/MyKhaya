@@ -34,6 +34,15 @@ vi.mock("@/components/home-access", () => ({
   useHomeAccess: () => ({ access, refresh: async () => undefined }),
 }));
 
+// The iOS Home Screen icon bridge: unavailable (web) unless a test says otherwise.
+let nativeIcon: { supported: boolean; current: "classic" | "christmas" } | null = null;
+const applyNativeAppIcon = vi.fn<(icon: string) => Promise<unknown>>();
+vi.mock("@/components/native-app-icon", () => ({
+  nativeAppIconAvailable: () => nativeIcon !== null,
+  readNativeAppIcon: async () => nativeIcon,
+  applyNativeAppIcon: (icon: string) => applyNativeAppIcon(icon),
+}));
+
 let theme: AppThemeContextValue;
 vi.mock("@/components/themes/app-theme", async () => {
   const registry = await import("@/components/themes/registry");
@@ -116,6 +125,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-10T09:00:00Z"));
   principalType = "adult";
   canManageBilling = true;
+  nativeIcon = null;
+  applyNativeAppIcon.mockReset();
   supported.clear();
   supported.add("classic");
   update.mockReset().mockResolvedValue({ ok: true });
@@ -489,5 +500,60 @@ describe("App Themes — plan links follow the existing billing authority (billi
     setTheme({ entitled: false, themes: [CLASSIC, christmas({ locked: true })] });
     render(<AppThemesPage />);
     expect(screen.queryByRole("link", { name: "View plans" })).not.toBeInTheDocument();
+  });
+});
+
+describe("App Themes — Home Screen icon (iOS)", () => {
+  it("is absent on the web and in builds without the native capability", () => {
+    render(<AppThemesPage />);
+    expect(screen.queryByRole("heading", { name: "Home Screen icon" })).not.toBeInTheDocument();
+  });
+
+  it("appears below the themes, without changing the rest of the page", async () => {
+    nativeIcon = { supported: true, current: "classic" };
+    render(<AppThemesPage />);
+    expect(await screen.findByRole("heading", { name: "Home Screen icon" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Showing now" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Themes" })).toBeInTheDocument();
+  });
+
+  it("still lets a device switch its icon back to Classic while App Themes is off", async () => {
+    featuresOn(false);
+    nativeIcon = { supported: true, current: "christmas" };
+    applyNativeAppIcon.mockResolvedValue({ ok: true, changed: true, state: { supported: true, current: "classic" } });
+    render(<AppThemesPage />);
+    expect(screen.getByText("App Themes isn't available yet. Please check back soon.")).toBeInTheDocument();
+    const restore = await screen.findByRole("button", { name: "Use Classic icon" });
+    // Restoration only: no theme, seasonal or upgrade controls come back.
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Christmas/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/View plans/)).not.toBeInTheDocument();
+    await act(async () => restore.click());
+    expect(applyNativeAppIcon).toHaveBeenCalledWith("classic");
+  });
+
+  it.each([
+    ["Home access could not be loaded", () => (access = { state: "error" }), "We couldn't load App Themes right now."],
+    ["the theme answer failed", () => setTheme({ status: "error" }), "We couldn't load your themes right now."],
+  ])("a temporary failure (%s) does not block Classic restoration", async (_label, fail, message) => {
+    fail();
+    nativeIcon = { supported: true, current: "christmas" };
+    applyNativeAppIcon.mockResolvedValue({ ok: true, changed: true, state: { supported: true, current: "classic" } });
+    render(<AppThemesPage />);
+    expect(screen.getByText(new RegExp(message.replace(/[.']/g, ".")))).toBeInTheDocument();
+    const restore = await screen.findByRole("button", { name: "Use Classic icon" });
+    expect(screen.queryByRole("button", { name: /Christmas/ })).not.toBeInTheDocument();
+    await act(async () => restore.click());
+    expect(applyNativeAppIcon).toHaveBeenCalledWith("classic");
+    // Success stays on screen for this visit.
+    expect(await screen.findByText("On this device")).toBeInTheDocument();
+  });
+
+  it("shows nothing extra while App Themes is off if the device already has the Classic icon", async () => {
+    featuresOn(false);
+    nativeIcon = { supported: true, current: "classic" };
+    render(<AppThemesPage />);
+    await Promise.resolve();
+    expect(screen.queryByRole("heading", { name: "Home Screen icon" })).not.toBeInTheDocument();
   });
 });

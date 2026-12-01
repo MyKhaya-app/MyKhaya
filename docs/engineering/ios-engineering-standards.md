@@ -73,10 +73,11 @@ difference and update both once the intended behaviour is decided
 
 | What | Canonical source (edit here) | Installed into | By |
 |---|---|---|---|
-| App-target Swift (`MainViewController`, `WidgetBridgePlugin`, `SystemSettingsPlugin`, `NativePushEnvironmentPlugin`) | `apps/ios-shell/native/plugin/` | `ios/App/App/` (tracked copies) | `scripts/install-widget-sources.sh` |
+| App-target Swift (`MainViewController`, `WidgetBridgePlugin`, `SystemSettingsPlugin`, `NativePushEnvironmentPlugin`, `NativeExternalAuthPlugin`, `AppIconPlugin`) | `apps/ios-shell/native/plugin/` | `ios/App/App/` (tracked copies) | `scripts/install-widget-sources.sh` |
 | Widget extension sources, Info.plist, entitlements | `apps/ios-shell/native/widgets/` | `apps/ios-shell/MyKhayaWidgets/` (git-ignored) | `scripts/install-widget-sources.sh` (rsync `--delete`) |
 | Shared widget logic and its tests | `apps/ios-shell/native/WidgetCore/` (local Swift package) | linked into both targets | `scripts/link-widget-core-package.rb` |
 | Environment identity, version, build, signing team | `ios/App/Config/Environment-{Dev,Prod}.xcconfig` | both targets via the four build configurations | Xcode |
+| App icons: primary `AppIcon` and approved alternates (`AppIcon-Christmas`) | `ios/App/App/Assets.xcassets`; alternates listed in the App target's `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` | the App target only | Xcode |
 
 - Always change the canonical file and re-run the installer, then commit the
   canonical file **and** the regenerated tracked copy together.

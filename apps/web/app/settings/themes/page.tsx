@@ -9,6 +9,7 @@ import { featureEnabled, useHomeAccess } from "@/components/home-access";
 import { CLASSIC_LOGO_SRC } from "@/components/logo";
 import { SettingsPage } from "@/components/settings-page";
 import { useAppTheme } from "@/components/themes/app-theme";
+import { HomeScreenIcon } from "@/components/themes/home-screen-icon";
 import { isClientSupported, presentationFor } from "@/components/themes/registry";
 import {
   SeasonalThemesPreference,
@@ -62,6 +63,9 @@ function UnavailablePage({ message, onRetry }: { message: string; onRetry?: () =
           </button>
         )}
       </section>
+      {/* iOS only: a seasonal Home Screen icon can always be switched back
+          to Classic, even while App Themes is off or unavailable. */}
+      <HomeScreenIcon restoreOnly />
     </SettingsPage>
   );
 }
@@ -202,6 +206,8 @@ export default function AppThemesPage() {
           );
         })}
       </section>
+
+      <HomeScreenIcon />
 
       <span className="visually-hidden" role="status" aria-live="polite">
         {announcement}

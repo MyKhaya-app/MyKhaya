@@ -14368,6 +14368,22 @@ a.family-feed-row {
 .app-themes-loading {
   display: grid;
 }
+/* Home Screen icon card (Seasonal Themes Phase 6, iOS only): it follows the
+   themes list or the "not available" card, so it carries its own card gap.
+   Its options sit inside the card, so they drop the standalone option
+   padding to line up with the card's text. */
+.app-themes-home-screen {
+  margin-top: var(--space-card-stack);
+}
+.app-themes-home-screen h2 {
+  margin-top: 0;
+}
+.app-themes-home-screen .app-themes-option {
+  padding: 0.75rem 0 0;
+}
+.app-themes-home-screen .app-themes-inline-notice p {
+  margin: 0;
+}
 @media (min-width: 760px) {
   .app-themes-option {
     align-items: center;

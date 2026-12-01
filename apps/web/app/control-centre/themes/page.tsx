@@ -18,6 +18,7 @@ import { CcTable, type CcTableColumn } from "@/components/control-centre/table";
 import { CcDialog, CcDialogActions, CcConfirmDialog } from "@/components/control-centre/dialog";
 import { CcField } from "@/components/control-centre/form-field";
 import { isClientSupported, presentationFor } from "@/components/themes/registry";
+import { NATIVE_ICON_KEYS } from "@/components/native-icon-keys";
 
 /*
  * Platform → Themes. Mirrors GET/PUT/POST/DELETE /platform/themes
@@ -817,8 +818,9 @@ function ThemeDetail({
               {drawable ? <ThemeArtworkPreview themeKey={theme.key} name={theme.name} /> : "Awaiting implementation."}
             </CcMetadataItem>
             <CcMetadataItem label="Native app icon">
-              Awaiting implementation. iOS only, always a separate user action. PCC cannot change or restore an icon
-              someone has already applied. Android: in-app theme only.
+              {(NATIVE_ICON_KEYS as readonly string[]).includes(theme.key)
+                ? "iOS only, in app builds that include it: an optional Home Screen icon each person can apply on their own device from App Themes while the theme applies to them. Earlier iOS builds and Android: in-app theme only. PCC cannot change, apply or restore anyone's icon, and switching the theme off does not change icons already applied."
+                : "Awaiting implementation. iOS only, always a separate user action. PCC cannot change or restore an icon someone has already applied. Android: in-app theme only."}
             </CcMetadataItem>
             <CcMetadataItem label="Selections last reset">
               {theme.selections_reset_at ? instant(theme.selections_reset_at, timezone) : "Never"}

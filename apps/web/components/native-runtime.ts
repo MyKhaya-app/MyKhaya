@@ -22,6 +22,13 @@ export function nativePlatform(): NativePlatform {
   return platform === "ios" || platform === "android" ? platform : "web";
 }
 
+/** Whether the installed native build registered a given Capacitor plugin
+ * (a newer web build can run inside an older native build that lacks it). */
+export function nativePluginAvailable(name: string): boolean {
+  if (!isNativeShell()) return false;
+  return Capacitor.isPluginAvailable(name);
+}
+
 /** The admin hostname is a separate application surface even though Next's
  * middleware rewrites it to /control-centre internally. Keep consumer auth,
  * AppShell, and native bearer startup out of that surface. */
