@@ -1,0 +1,106 @@
+import { ApiError } from "@mykhaya/api-client";
+import type { Appearance, AppearanceThemeOption, ThemeKey } from "@mykhaya/shared-types";
+
+/** Upper bound on how long one answer may be relied on (server MAX_EVALUATION_TTL). */
+export const MAX_VALIDITY_MS = 15 * 60 * 1000;
+/** Never re-ask sooner than this after an answer that is already expired on arrival. */
+export const MIN_REFRESH_MS = 30 * 1000;
+/**
+ * Ask again this long before an answer's hard expiry, so a still-valid theme
+ * is replaced without a Classic flash. The expiry itself never moves.
+ */
+export const PREFETCH_LEAD_MS = 30 * 1000;
+/** A resume (foreground/visibility) only re-asks if the last request is older than this. */
+export const RESUME_MIN_INTERVAL_MS = 60 * 1000;
+/** Retry backoff after a transient failure: 30 s doubling to at most 15 minutes. */
+export function retryDelayMs(failures: number): number {
+  return Math.min(MIN_REFRESH_MS * 2 ** Math.max(0, failures - 1), MAX_VALIDITY_MS);
+}
+
+const THEME_KEYS: readonly ThemeKey[] = ["classic", "christmas"];
+
+function isThemeKey(value: unknown): value is ThemeKey {
+  return typeof value === "string" && (THEME_KEYS as readonly string[]).includes(value);
+}
+
+function isInstant(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isOption(value: unknown): value is AppearanceThemeOption {
+  if (!value || typeof value !== "object") return false;
+  const option = value as Record<string, unknown>;
+  return (
+    typeof option.key === "string" &&
+    typeof option.name === "string" &&
+    typeof option.seasonal === "boolean" &&
+    typeof option.available === "boolean" &&
+    (option.available_until === null || isInstant(option.available_until)) &&
+    (option.locked === undefined || typeof option.locked === "boolean")
+  );
+}
+
+/**
+ * Validate a response before trusting any of it. Anything malformed or from
+ * an unknown contract returns null, which the provider treats as Classic.
+ * Unknown theme keys inside `themes` are tolerated (a newer server may list
+ * themes this build cannot draw); an unknown *effective* key is not.
+ */
+export function parseAppearance(value: unknown): Appearance | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as Record<string, unknown>;
+  if (
+    typeof body.seasonal_themes_enabled !== "boolean" ||
+    typeof body.seasonal_themes_entitled !== "boolean" ||
+    !(body.selected_theme === null || isThemeKey(body.selected_theme)) ||
+    !isThemeKey(body.effective_theme) ||
+    !Array.isArray(body.themes) ||
+    !body.themes.every(isOption) ||
+    !isInstant(body.evaluated_at) ||
+    !isInstant(body.valid_until) ||
+    typeof body.timezone !== "string"
+  ) {
+    return null;
+  }
+  return {
+    seasonal_themes_enabled: body.seasonal_themes_enabled,
+    seasonal_themes_entitled: body.seasonal_themes_entitled,
+    selected_theme: body.selected_theme,
+    effective_theme: body.effective_theme,
+    themes: body.themes.map((option) => ({
+      ...option,
+      locked: option.locked ?? false,
+    })),
+    evaluated_at: body.evaluated_at,
+    valid_until: body.valid_until,
+    timezone: body.timezone,
+  };
+}
+
+/**
+ * How long this answer may be used, measured from receipt with a monotonic
+ * clock. It is the server's own (valid_until − evaluated_at), so device clock
+ * skew can never extend it, clamped to [0, MAX_VALIDITY_MS].
+ */
+export function validityMs(appearance: Appearance): number {
+  const span = Date.parse(appearance.valid_until) - Date.parse(appearance.evaluated_at);
+  if (!Number.isFinite(span) || span <= 0) return 0;
+  return Math.min(span, MAX_VALIDITY_MS);
+}
+
+export type AppearanceFailure = "unavailable" | "unauthenticated" | "transient";
+
+/**
+ * - 404: the App Themes capability is switched off — expected, not an error,
+ *   and never retried on a timer.
+ * - 401/403: the session (or its CSRF state) is not usable — the auth layer
+ *   owns that; never retried on a timer.
+ * - anything else (network, 5xx, malformed): transient, retried with backoff.
+ */
+export function classifyFailure(error: unknown): AppearanceFailure {
+  if (error instanceof ApiError) {
+    if (error.status === 404) return "unavailable";
+    if (error.status === 401 || error.status === 403) return "unauthenticated";
+  }
+  return "transient";
+}

@@ -1693,3 +1693,40 @@ export interface GuestVerifyPayload {
 export interface GuestVerifyResponse {
   recipient_name: string;
 }
+
+// Personal app themes — mirrors mykhaya.schemas AppearanceThemeOption /
+// AppearanceResponse / AppearanceUpdate and mykhaya.themes.ThemeKey
+// (GET/PUT /users/me/appearance). See docs/architecture/app-themes.md.
+export type ThemeKey = "classic" | "christmas";
+export interface AppearanceThemeOption {
+  key: ThemeKey;
+  name: string;
+  seasonal: boolean;
+  // Selectable today in the person's effective timezone (Classic always).
+  available: boolean;
+  // End of the current availability, or null when unbounded/unavailable.
+  available_until: string | null;
+  // A seasonal theme the person is not entitled to choose in this Home.
+  locked: boolean;
+}
+export interface Appearance {
+  seasonal_themes_enabled: boolean;
+  // Family/Ultimate entitlement in the requested (active) Home.
+  seasonal_themes_entitled: boolean;
+  // A still-valid personal choice, or null.
+  selected_theme: ThemeKey | null;
+  // What the server says should show now; Classic whenever uncertain.
+  effective_theme: ThemeKey;
+  themes: AppearanceThemeOption[];
+  evaluated_at: string;
+  // Do not rely on this answer after valid_until (measured from receipt as
+  // valid_until − evaluated_at, never against the device clock).
+  valid_until: string;
+  timezone: string;
+}
+export interface AppearanceUpdate {
+  seasonal_themes_enabled?: boolean;
+  selected_theme?: ThemeKey | null;
+  // The active Home whose entitlement decides eligibility (context only).
+  home_id?: string | null;
+}

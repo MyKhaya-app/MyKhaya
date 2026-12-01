@@ -10,6 +10,7 @@ import { isNativeShell, isPlatformControlCentre } from "./native-runtime";
 import { hasRightSafeAreaInset, NATIVE_COMPACT_RAIL_QUERY, NATIVE_RIGHT_COLUMN_QUERY, NATIVE_WIDE_QUERY } from "./native-layout";
 import { ActiveHomeProvider, useActiveHome } from "./use-active-home";
 import { HomeAccessProvider, useHomeAccess } from "./home-access";
+import { AppThemeProvider } from "./themes/app-theme";
 import type { FamilyAccessState } from "./primary-nav-destinations";
 import { NativeBiometricOffer } from "./native-biometric-offer";
 import { genericUnlockPromptCopy } from "./native-biometric";
@@ -275,7 +276,11 @@ export function PersistentAppShell({ children }: { children: React.ReactNode }) 
   ) : (
     <ActiveHomeProvider>
       <HomeAccessProvider>
-        <AppShell>{children}</AppShell>
+        {/* Personal app theme: consumer shell only. Renders no element of its
+            own and never delays the shell (Classic until resolved). */}
+        <AppThemeProvider>
+          <AppShell>{children}</AppShell>
+        </AppThemeProvider>
       </HomeAccessProvider>
     </ActiveHomeProvider>
   );

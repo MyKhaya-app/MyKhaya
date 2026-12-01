@@ -10,7 +10,7 @@ import { AccountMenu, maskEmail } from "./account-menu";
 import { Logo } from "./logo";
 import { Avatar } from "./avatar";
 import { BottomSheet } from "./bottom-sheet";
-import { HeaderBotanical } from "./header-botanical";
+import { useThemePresentation } from "./themes/app-theme";
 import { useAuth } from "./auth-provider";
 import { nativeLogout } from "./native-auth";
 import { isNativeShell } from "./native-runtime";
@@ -39,6 +39,9 @@ export function AppHeader({
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const desktopShellActive = useDesktopShellActive();
+  // Branding slots only (mark + decorative watermark). Classic draws the
+  // original HeaderBotanical and MyKhaya mark exactly as before.
+  const { HeaderDecoration, logoSrc } = useThemePresentation();
 
   async function logout() {
     if (signingOut) return;
@@ -70,9 +73,9 @@ export function AppHeader({
 
   return (
     <header className={`app-header${flush ? " app-header-flush" : ""}`}>
-      <HeaderBotanical />
+      <HeaderDecoration />
       <Link className="app-header-logo" href="/home" aria-label="Go to Home">
-        <Logo compact />
+        <Logo compact src={logoSrc} />
       </Link>
       <button
         type="button"

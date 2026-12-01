@@ -29,7 +29,7 @@ import type { BillingStatus } from "@mykhaya/shared-types";
 import { useAuth } from "./auth-provider";
 import { featureEnabled, useHomeAccess } from "./home-access";
 import { AppShellContent } from "./app-shell";
-import { HeroFlower } from "./hero-flower";
+import { useThemePresentation } from "./themes/app-theme";
 import { useActiveHome } from "./use-active-home";
 import { SupportBackLink } from "./support-back-link";
 
@@ -216,6 +216,8 @@ export function SettingsPage({
   backLink?: { href: string; label: string };
   children?: React.ReactNode;
 }) {
+  // The More hero's decorative slot (Classic: the original HeroFlower).
+  const { HeroDecoration } = useThemePresentation();
   // Every input below is resolved state, never a guess: the signed-in user
   // comes from AuthProvider (already settled before the shell renders), the
   // Home list from ActiveHomeProvider, and plan/feature state from the shared,
@@ -260,7 +262,7 @@ export function SettingsPage({
             <h1>More</h1>
             <p>Everything else for your home</p>
           </div>
-          <HeroFlower />
+          <HeroDecoration />
         </div>
       )}
       <main className={`standard-page${children ? " module-page" : ""}${className ? ` ${className}` : ""}`}>

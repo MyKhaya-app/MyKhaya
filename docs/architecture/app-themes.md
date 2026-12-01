@@ -379,15 +379,103 @@ and a `platform_audit` entry, and must use `validate_window`.
 - The schema-coverage check (`validate_schema_coverage`) covers all three
   tables.
 
-## Not in Phase 1
+## Frontend (Phase 2): provider and Classic-only slots
 
-- Any consumer UI: the provider, the More → You → App Themes page, and the
-  Profile switch.
+Code is in `apps/web/components/themes/`. Contract types are in
+`@mykhaya/shared-types` (`ThemeKey`, `Appearance`, `AppearanceThemeOption`,
+`AppearanceUpdate`), and the client methods are `api.appearance(homeId)` and
+`api.updateAppearance(body)`.
+
+**Scope.** `AppThemeProvider` is mounted only by `PersistentAppShell`
+around the authenticated consumer `AppShell`. It is never mounted on PCC,
+marketing, public, auth, MFA, legal, onboarding, `/offline`,
+`/service-status` or wishlist-share routes; outside it `useAppTheme()` is
+Classic. It renders no element of its own and adds no attribute to the shell.
+
+**Branding slots** (`useThemePresentation()`):
+
+- the `.app-header` decoration (Classic: `HeaderBotanical`);
+- the header, Home-hero and desktop-rail mark (`Logo`'s `src`; Classic:
+  `/images/mykhaya-logo.png`);
+- the More hero decoration (Classic: `HeroFlower`).
+
+`Logo` defaults to the Classic mark everywhere else.
+
+**Client registry** (`registry.tsx`). This lists only the themes this build
+can draw, which in Phase 2 is Classic alone. Any server theme the build
+cannot draw (Christmas until the artwork phase) renders Classic. That is the
+"client supports the required theme assets" condition. Theme CSS must be
+`[data-app-theme]`-scoped under `.app-shell` and decorative only;
+`apps/web/styles-app-themes-guard.test.ts` enforces this.
+
+**State the provider keeps separate:**
+
+- `seasonalThemesEnabled` (master preference);
+- `selectedTheme` (personal choice);
+- `entitled` (Family/Ultimate in the active Home);
+- `themes` (availability and lock);
+- `serverEffectiveTheme`;
+- `clientSupported`;
+- `effectiveTheme` (what is drawn);
+- `nativeIcon` (`"not_managed"` until Phase 6).
+
+**Lifecycle:**
+
+- **Key:** resolution is keyed by `(signed-in user, active Home)`. It waits
+  until the active Home is known and shows Classic until then.
+- **Session or Home changes:** a sign-out, account switch or Home switch
+  clears the state to Classic at once. A late reply for an earlier key is
+  discarded, but personal preferences are kept server-side.
+- **One request at a time:** in-flight requests are coalesced.
+- **Re-resolves on:**
+  - a session or Home change;
+  - **30 seconds before** an answer's validity ends (validity is
+    `valid_until − evaluated_at` on a monotonic clock, capped at 15 minutes),
+    so a still-valid theme is replaced without a Classic flash. This is a
+    separate timer: the hard expiry never moves, and if the early request has
+    not answered by then, the app shows Classic at the boundary. Validities
+    too short for an early request (for example a local-midnight boundary)
+    simply expire;
+  - foreground or resume (browser `visibilitychange`, native
+    `appStateChange`), only when the last request is more than 60 seconds
+    old or the answer has expired;
+  - `online` after a failure;
+  - a change in the active Home's already-cached Home access, which
+    `HomeAccessProvider` revalidates on every foreground:
+    `effective_plan | status | family_access | app_themes enabled`. This
+    costs no extra request. It is how an open app discovers App Themes being
+    switched on in PCC after an earlier 404, together with resume and
+    session or Home changes. A disabled feature is never polled.
+- **Never** re-resolves on page navigation or re-render.
+
+**Failures** always render Classic:
+
+- **404** (App Themes off): expected unavailability, not an error, and not
+  retried on a timer.
+- **401/403:** left to the auth layer; not retried on a timer.
+- **Network, server or malformed responses:** retried at 30 seconds,
+  doubling to at most 15 minutes. An answer already expired on arrival is
+  re-asked no sooner than 30 seconds later. A transient failure of an early
+  refresh keeps the still-valid, verified answer until its own hard expiry.
+  A 404 or session failure drops to Classic at once, so emergency switch-off
+  is not delayed.
+
+Theme resolution never blocks authentication, startup or navigation.
+
+**Contract maintenance.** `apps/api/openapi.json` (`make generate-client`) is
+the reference. `packages/shared-types/src/index.ts` is maintained by hand to
+match it (despite its "Generated" header; there is no TypeScript generator
+in the repository). The Phase 2 appearance types were checked field by field
+against the OpenAPI schema.
+
+## Not yet implemented (after Phase 2)
+
+- Visible consumer settings: the More → You → App Themes page (with the
+  locked preview and the existing upgrade flow for Free) and the Profile
+  switch (Phase 3).
 - The PCC Themes screen.
 - Christmas artwork and the iOS alternate icon. The installation-specific
   native icon state is deliberately **not** part of this data model (Owner
   decision). Phase 6 must only offer to apply a seasonal icon when the
   current evaluation has `seasonal_themes_entitled` and an effective seasonal
   theme. After entitlement loss it may only offer user-initiated restoration.
-- Regeneration of `@mykhaya/shared-types`, done when the frontend first uses
-  the endpoint.

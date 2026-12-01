@@ -1,0 +1,54 @@
+import type { ComponentType } from "react";
+import type { ThemeKey } from "@mykhaya/shared-types";
+import { HeaderBotanical } from "../header-botanical";
+import { HeroFlower } from "../hero-flower";
+import { CLASSIC_LOGO_SRC } from "../logo";
+
+/**
+ * The client's own theme registry: the themes this build has assets for.
+ *
+ * A theme is a decorative skin applied through the existing branding slots
+ * (header mark, header decoration, More hero decoration). It never supplies
+ * layout, typography, colours or components of its own. Classic is the
+ * permanent default and uses the exact existing assets.
+ *
+ * Seasonal themes are added here only in the artwork phase, after visual
+ * approval. Until then the server may report a seasonal effective theme that
+ * this build cannot draw — that resolves to Classic (client asset
+ * compatibility rule, docs/architecture/app-themes.md).
+ */
+export interface ThemePresentation {
+  key: ThemeKey;
+  /** Source for the Logo mark in the consumer shell's branding slots. */
+  logoSrc: string;
+  /** The decorative watermark inside .app-header (aria-hidden, clipped). */
+  HeaderDecoration: ComponentType;
+  /** The decorative illustration inside the More hero (aria-hidden, clipped). */
+  HeroDecoration: ComponentType;
+}
+
+export const CLASSIC_PRESENTATION: ThemePresentation = {
+  key: "classic",
+  logoSrc: CLASSIC_LOGO_SRC,
+  HeaderDecoration: HeaderBotanical,
+  HeroDecoration: HeroFlower,
+};
+
+const CLIENT_THEMES: Readonly<Partial<Record<ThemeKey, ThemePresentation>>> = {
+  classic: CLASSIC_PRESENTATION,
+};
+
+/** The theme this client can actually draw for a server-reported key. */
+export function supportedTheme(key: unknown): ThemeKey {
+  return typeof key === "string" && Object.prototype.hasOwnProperty.call(CLIENT_THEMES, key)
+    ? (key as ThemeKey)
+    : "classic";
+}
+
+export function isClientSupported(key: unknown): boolean {
+  return typeof key === "string" && Object.prototype.hasOwnProperty.call(CLIENT_THEMES, key);
+}
+
+export function presentationFor(key: ThemeKey): ThemePresentation {
+  return CLIENT_THEMES[key] ?? CLASSIC_PRESENTATION;
+}

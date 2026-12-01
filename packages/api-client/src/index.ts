@@ -509,6 +509,20 @@ export class MyKhayaClient {
   }
 
   me = () => this.request<User>("/users/me");
+  /** The signed-in person's own app theme, evaluated in the active Home
+   * (its entitlement decides seasonal eligibility). 404 means the App Themes
+   * capability is switched off: callers show Classic, not an error. */
+  appearance = (homeId: string | null) =>
+    this.request<import("@mykhaya/shared-types").Appearance>(
+      homeId
+        ? `/users/me/appearance?home_id=${encodeURIComponent(homeId)}`
+        : "/users/me/appearance",
+    );
+  updateAppearance = (body: import("@mykhaya/shared-types").AppearanceUpdate) =>
+    this.request<import("@mykhaya/shared-types").Appearance>("/users/me/appearance", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
   buildInfo = () =>
     this.request<{
       version: string;
