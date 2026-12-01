@@ -259,7 +259,7 @@ export default function HomePage() {
   // AppShell) on the browser desktop/tablet shell — never both, to avoid
   // duplicating the same shortcuts. See docs/design/layout-and-navigation.md.
   const desktopShellActive = useDesktopShellActive();
-  const { logoSrc } = useThemePresentation();
+  const { logoSrc, HomeHeroDecoration } = useThemePresentation();
   const [user, setUser] = useState<User | null>(null);
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [upcoming, setUpcoming] = useState<EventOccurrence[]>([]);
@@ -500,6 +500,9 @@ export default function HomePage() {
           </p>
           {members.length > 0 && (
             <div className="home-family-strip" aria-label="Your family">
+              {/* Seasonal decoration only (aria-hidden, out of flow): see
+                  .home-hero-decoration in styles.css. Classic has none. */}
+              {HomeHeroDecoration && <HomeHeroDecoration />}
               {members.map((member) => (
                 <Avatar
                   key={member.user_id}

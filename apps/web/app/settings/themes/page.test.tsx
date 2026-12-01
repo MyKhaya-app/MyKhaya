@@ -4,6 +4,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import type { AppearanceThemeOption } from "@mykhaya/shared-types";
 import type { AppThemeContextValue } from "@/components/themes/app-theme";
 import AppThemesPage from "./page";
+import { CHRISTMAS_LOGO_SRC } from "@/components/themes/christmas";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -42,8 +43,10 @@ vi.mock("@/components/themes/app-theme", async () => {
   };
 });
 
-// This build can only draw Classic. The eventual selection flow is proved by
-// letting individual tests pretend a build also has Christmas assets.
+// By default these tests model a build that can only draw Classic (an
+// earlier build, or a theme the server adds later), so the honest
+// "not in this version" wording stays covered. Tests for this build's
+// Christmas artwork add "christmas" (the real registry has it).
 const supported = new Set<string>(["classic"]);
 vi.mock("@/components/themes/registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/themes/registry")>();
@@ -338,7 +341,7 @@ describe("App Themes — Christmas and lock states", () => {
   });
 });
 
-describe("App Themes — choosing (the eventual flow, once a build can show Christmas)", () => {
+describe("App Themes — choosing (a build that can draw Christmas, as this one can)", () => {
   beforeEach(() => {
     supported.add("christmas");
     setTheme({ entitled: true, seasonalThemesEnabled: true });
@@ -383,6 +386,52 @@ describe("App Themes — choosing (the eventual flow, once a build can show Chri
     render(<AppThemesPage />);
     expect(within(option("Christmas")).getByRole("button", { name: "Choose Christmas" })).toBeDisabled();
     expect(screen.getByRole("switch")).toBeDisabled();
+  });
+  it("previews the approved Christmas logo in the existing tile, in place of the placeholder", () => {
+    render(<AppThemesPage />);
+    const card = option("Christmas");
+    const logo = within(card).getByAltText("Christmas MyKhaya logo");
+    expect(logo).toHaveAttribute("src", CHRISTMAS_LOGO_SRC);
+    expect(logo.parentElement).toHaveClass("app-themes-preview");
+    expect(logo.parentElement).not.toHaveClass("app-themes-preview-placeholder");
+    expect(within(card).queryByText("Preview coming soon")).not.toBeInTheDocument();
+    // Classic keeps its exact original preview.
+    expect(within(option("Classic MyKhaya")).getByAltText("Classic MyKhaya logo")).toHaveAttribute(
+      "src",
+      "/images/mykhaya-logo.png",
+    );
+  });
+
+  it("Free can preview Christmas but cannot choose it", () => {
+    setTheme({ entitled: false, themes: [CLASSIC, christmas({ locked: true })] });
+    render(<AppThemesPage />);
+    const card = option("Christmas");
+    expect(within(card).getByAltText("Christmas MyKhaya logo")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Choose Christmas" })).toBeDisabled();
+    expect(within(card).getAllByText("Included with Family and Ultimate.").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["out of season", { available: false, available_until: null, availability_reason: "scheduled", available_from: "2027-12-01" }],
+    ["switched off in PCC", { available: false, available_until: null, availability_reason: "theme_disabled" }],
+  ] as const)("cannot be chosen when %s, even though this build can draw it", (_label, overrides) => {
+    setTheme({ entitled: true, seasonalThemesEnabled: true, themes: [CLASSIC, christmas(overrides)] });
+    render(<AppThemesPage />);
+    expect(within(option("Christmas")).getByRole("button", { name: "Choose Christmas" })).toBeDisabled();
+  });
+
+  it("returns to Classic with Use Classic, keeping seasonal themes switched on", async () => {
+    setTheme({
+      entitled: true,
+      seasonalThemesEnabled: true,
+      selectedTheme: "christmas",
+      serverEffectiveTheme: "christmas",
+      effectiveTheme: "christmas",
+    });
+    render(<AppThemesPage />);
+    await act(async () => within(option("Classic MyKhaya")).getByRole("button", { name: "Use Classic" }).click());
+    expect(update).toHaveBeenCalledWith({ selectedTheme: null });
+    expect(update).not.toHaveBeenCalledWith(expect.objectContaining({ seasonalThemesEnabled: false }));
   });
 });
 

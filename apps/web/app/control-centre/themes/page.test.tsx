@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PlatformThemesPage from "./page";
+import { CHRISTMAS_LOGO_SRC } from "@/components/themes/christmas";
 
 // Platform → Themes (Seasonal Themes Phase 4). The server enforces every
 // rule (roles, recent auth, reason, Classic protection, window validation,
@@ -135,7 +136,7 @@ describe("Platform → Themes", () => {
     expect(within(classic).queryByText("Availability windows")).not.toBeInTheDocument();
   });
 
-  it("shows the seasonal configuration honestly: plans read-only, artwork awaiting implementation", async () => {
+  it("shows the seasonal configuration honestly: plans read-only, artwork built in, icon awaiting implementation", async () => {
     render(<PlatformThemesPage />);
     await screen.findByRole("heading", { name: "Christmas" });
     const christmas = card("Christmas");
@@ -143,7 +144,13 @@ describe("Platform → Themes", () => {
     expect(within(christmas).getByText(/Free: not included · Family: included · Ultimate: included/)).toBeInTheDocument();
     expect(within(christmas).getByText(/Read-only: plans are defined in code/)).toBeInTheDocument();
     expect(within(christmas).getByText(/Explicit choice only/)).toBeInTheDocument();
-    expect(within(christmas).getByText(/Awaiting implementation: this build draws Classic instead/)).toBeInTheDocument();
+    // Client support is stated for this build only, never for every installed copy.
+    expect(
+      within(christmas).getByText(/This build can draw it\. An app or tab opened on an earlier build shows Classic until it reloads\./),
+    ).toBeInTheDocument();
+    expect(within(christmas).getByText(/In-app logo, header and More decorations, and a Home decoration/)).toBeInTheDocument();
+    // The native icon is still Phase 6 work.
+    expect(within(christmas).getByText(/Awaiting implementation\. iOS only/)).toBeInTheDocument();
     expect(within(christmas).getByText(/PCC cannot change or restore an icon/)).toBeInTheDocument();
     expect(
       within(christmas).getByText("Every year, 1 December to 31 December (ends before 1 January)"),
@@ -304,5 +311,28 @@ describe("Platform → Themes", () => {
     render(<PlatformThemesPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load themes.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+});
+
+describe("Platform → Themes artwork preview", () => {
+  it("previews the approved Christmas artwork with the consumer's own assets, using stylesheet classes only", async () => {
+    render(<PlatformThemesPage />);
+    await screen.findByRole("heading", { name: "Christmas" });
+    const christmas = card("Christmas");
+    const preview = christmas.querySelector(".cc-theme-preview");
+    expect(preview).not.toBeNull();
+    expect(within(preview as HTMLElement).getByAltText("Christmas MyKhaya logo")).toHaveAttribute(
+      "src",
+      CHRISTMAS_LOGO_SRC,
+    );
+    expect(within(preview as HTMLElement).getByRole("img", { name: "Christmas header decoration" })).toBeInTheDocument();
+    expect(within(preview as HTMLElement).getByRole("img", { name: "Christmas More page decoration" })).toBeInTheDocument();
+    // The PCC CSP allows no inline styles: nothing here may carry one.
+    expect(preview?.querySelectorAll("[style]")).toHaveLength(0);
+    // Classic (protected) shows no seasonal preview, and PCC's own brand is untouched.
+    expect(card("Classic MyKhaya").querySelector(".cc-theme-preview")).toBeNull();
+    const christmasLogos = [...document.querySelectorAll(`img[src="${CHRISTMAS_LOGO_SRC}"]`)];
+    expect(christmasLogos).toHaveLength(1);
+    expect(christmasLogos.every((img) => img.closest(".cc-theme-preview"))).toBe(true);
   });
 });

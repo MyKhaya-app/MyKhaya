@@ -3,6 +3,12 @@ import type { ThemeKey } from "@mykhaya/shared-types";
 import { HeaderBotanical } from "../header-botanical";
 import { HeroFlower } from "../hero-flower";
 import { CLASSIC_LOGO_SRC } from "../logo";
+import {
+  CHRISTMAS_LOGO_SRC,
+  ChristmasHeaderEvergreen,
+  ChristmasHeroTree,
+  ChristmasHomeTree,
+} from "./christmas";
 
 /**
  * The client's own theme registry: the themes this build has assets for.
@@ -12,10 +18,10 @@ import { CLASSIC_LOGO_SRC } from "../logo";
  * layout, typography, colours or components of its own. Classic is the
  * permanent default and uses the exact existing assets.
  *
- * Seasonal themes are added here only in the artwork phase, after visual
- * approval. Until then the server may report a seasonal effective theme that
- * this build cannot draw — that resolves to Classic (client asset
- * compatibility rule, docs/architecture/app-themes.md).
+ * A seasonal theme is added here only with Owner-approved artwork (Christmas:
+ * Phase 5). The server may report a seasonal effective theme that a build
+ * cannot draw (an older build, or a theme added later); that resolves to
+ * Classic (client asset compatibility rule, docs/architecture/app-themes.md).
  */
 export interface ThemePresentation {
   key: ThemeKey;
@@ -25,6 +31,12 @@ export interface ThemePresentation {
   HeaderDecoration: ComponentType;
   /** The decorative illustration inside the More hero (aria-hidden, clipped). */
   HeroDecoration: ComponentType;
+  /**
+   * Optional decoration beside the Home hero's family avatars (aria-hidden,
+   * out of flow, never moves anything). Classic has none, so Classic's Home
+   * renders exactly as before.
+   */
+  HomeHeroDecoration?: ComponentType;
 }
 
 export const CLASSIC_PRESENTATION: ThemePresentation = {
@@ -34,8 +46,17 @@ export const CLASSIC_PRESENTATION: ThemePresentation = {
   HeroDecoration: HeroFlower,
 };
 
+export const CHRISTMAS_PRESENTATION: ThemePresentation = {
+  key: "christmas",
+  logoSrc: CHRISTMAS_LOGO_SRC,
+  HeaderDecoration: ChristmasHeaderEvergreen,
+  HeroDecoration: ChristmasHeroTree,
+  HomeHeroDecoration: ChristmasHomeTree,
+};
+
 const CLIENT_THEMES: Readonly<Partial<Record<ThemeKey, ThemePresentation>>> = {
   classic: CLASSIC_PRESENTATION,
+  christmas: CHRISTMAS_PRESENTATION,
 };
 
 /** The theme this client can actually draw for a server-reported key. */

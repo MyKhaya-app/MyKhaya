@@ -394,6 +394,50 @@
   grid-column: 1 / -1;
 }
 
+/* Themes: a theme's approved in-app artwork as the consumer app draws it
+   (ThemeArtworkPreview). Each scene is a clipped piece of the consumer
+   header green; the decorations keep their own consumer classes
+   (.app-header-botanical, .hero-flower), so they appear at their real size,
+   opacity and position. Stylesheet classes only: the PCC CSP allows no
+   inline styles. */
+.cc-theme-preview {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.cc-theme-preview-logo {
+  align-items: center;
+  background: var(--colour-cream-light, #faf7f1);
+  border: 1px solid var(--cc-border);
+  border-radius: 0.9rem;
+  display: inline-flex;
+  height: 64px;
+  justify-content: center;
+  width: 64px;
+}
+.cc-theme-preview-logo img {
+  display: block;
+  height: 44px;
+  object-fit: contain;
+  width: 44px;
+}
+.cc-theme-preview-scene {
+  background: var(--colour-forest, #3f5442);
+  border-radius: 0.6rem;
+  display: inline-block;
+  overflow: hidden;
+  position: relative;
+}
+.cc-theme-preview-header {
+  height: 64px;
+  width: 118px;
+}
+.cc-theme-preview-hero {
+  height: 88px;
+  width: 132px;
+}
+
 .cc-badge {
   border-radius: 999px;
   display: inline-block;

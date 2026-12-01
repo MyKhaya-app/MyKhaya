@@ -424,14 +424,16 @@ Classic. It renders no element of its own and adds no attribute to the shell.
 - the `.app-header` decoration (Classic: `HeaderBotanical`);
 - the header, Home-hero and desktop-rail mark (`Logo`'s `src`; Classic:
   `/images/mykhaya-logo.png`);
-- the More hero decoration (Classic: `HeroFlower`).
+- the More hero decoration (Classic: `HeroFlower`);
+- an optional Home hero decoration beside the family avatars (Classic: none;
+  added in Phase 5, see "Christmas presentation").
 
 `Logo` defaults to the Classic mark everywhere else.
 
 **Client registry** (`registry.tsx`). This lists only the themes this build
-can draw, which in Phase 2 is Classic alone. Any server theme the build
-cannot draw (Christmas until the artwork phase) renders Classic. That is the
-"client supports the required theme assets" condition. Theme CSS must be
+can draw: Classic, and Christmas from Phase 5. Any server theme the build
+cannot draw (an earlier build, or a theme added to the server later) renders
+Classic. That is the "client supports the required theme assets" condition. Theme CSS must be
 `[data-app-theme]`-scoped under `.app-shell` and decorative only;
 `apps/web/styles-app-themes-guard.test.ts` enforces this.
 
@@ -521,9 +523,10 @@ state is shown separately, as a temporary problem with a retry.
   - "Showing now": what is actually drawn, never a theme this build cannot
     draw;
   - the preference;
-  - the registered themes the server lists. Classic uses the existing logo;
-    seasonal themes use a neutral "Preview coming soon" placeholder until
-    artwork is approved.
+  - the registered themes the server lists, each previewed with its logo
+    from the client registry (Classic: the existing logo; Christmas: the
+    approved Christmas logo). A seasonal theme this build cannot draw keeps a
+    neutral "Preview coming soon" placeholder.
 
 **State wording** (`components/themes/theme-status.ts`, pure, no raw keys or
 codes) distinguishes:
@@ -574,12 +577,13 @@ explicitly unsponsored child is locked.
 **Classic restoration.** "Use Classic" is offered whenever a seasonal choice
 is saved, even one this build cannot show yet, and clears it.
 
-**Client asset compatibility.** Until a build registers a seasonal
-theme's assets, that theme is shown as "Coming soon to this version of
-MyKhaya" and cannot be chosen from this client. A choice saved elsewhere is
-shown as "Chosen. Coming soon…", and the app keeps drawing Classic. The
-selection flow itself is covered by tests that register Christmas for a
-test build.
+**Client asset compatibility.** A seasonal theme whose assets a build does
+not register is shown as "Coming soon to this version of MyKhaya" and cannot
+be chosen from that client. A choice saved elsewhere is shown as "Chosen.
+Coming soon…", and that client keeps drawing Classic. From Phase 5 this
+build registers Christmas, so eligible people can choose it during its
+window. The "cannot draw" path stays covered by tests that remove Christmas
+from a test build's registry.
 
 ## Platform Control Centre: Themes (Phase 4)
 
@@ -595,8 +599,11 @@ Christmas) with:
 - the activation policy (explicit choice only);
 - client support for this web build (`isClientSupported`; the PWA and the
   Capacitor shells share it);
-- artwork, preview and native icon, honestly shown as "awaiting
-  implementation".
+- artwork and preview: from Phase 5, Christmas shows its approved logo and
+  decorations (`ThemeArtworkPreview`, drawn with the consumer registry's own
+  components and PCC stylesheet classes) and states that an app or tab opened
+  on an earlier build shows Classic until it reloads;
+- the native icon, honestly shown as "awaiting implementation" (Phase 6).
 
 The **global switch is not duplicated.** The page reports `app_themes` and
 links to Modules & Features, where it is still changed (and where it is now
@@ -713,9 +720,78 @@ still running for them. The Owner accepted this for the initial release. It
 affects administration only: consumer eligibility always uses each person's
 effective timezone.
 
-## Not yet implemented (after Phase 4)
+## Christmas presentation (Phase 5)
 
-- Christmas artwork and the iOS alternate icon. The installation-specific
+Owner-approved on 2026-12-01. Christmas is the same MyKhaya application with
+a festive decorative layer: no layout, design token, typography, functional
+colour, navigation or component changes, and no animation.
+
+**Assets** (`apps/web/components/themes/christmas.tsx`):
+
+| Slot | Classic | Christmas |
+| --- | --- | --- |
+| Header, Home hero and desktop rail mark | `/images/mykhaya-logo.png` | `components/themes/assets/christmas-logo.png` (bundled) |
+| `.app-header` decoration | `HeaderBotanical` | `ChristmasHeaderEvergreen` |
+| More hero decoration | `HeroFlower` | `ChristmasHeroTree` |
+| Home hero decoration | none | `ChristmasHomeTree` |
+
+- **Logo.** A 256 x 256 opaque PNG (about 65 KB) derived from the supplied
+  `Christmas-Light.png`. The artwork is laid on Classic's exact cream with
+  Classic's roof width, so it fills the existing containers exactly as the
+  Classic mark does: no nested background, border or smaller logo. It is a
+  static import, so Next.js serves it content-hashed from
+  `/_next/static/media/` on every host, including the PCC admin host (whose
+  middleware serves no `/images/` path), with no middleware or CSP change. The
+  supplied source files stay separate in `public/images/theme/`, are not
+  referenced by the app, and are not committed. `Christmas-Dark.png` is
+  reserved for the Phase 6 iOS dark icon.
+- **Decorations.** Static, hand-authored inline SVG, like the Classic
+  decorations: no scripts, links, external references, styles, filters or
+  animation, and no request. Each reuses its slot's existing class, so the
+  slot's size, position, clipping, stacking, colour and opacity apply
+  unchanged. They are `aria-hidden` and unfocusable, and the trees carry
+  `pointer-events="none"`. `components/themes/christmas.test.tsx` enforces
+  this.
+
+**Home hero decoration (Owner-approved new slot).** This is the only element
+a theme adds. `HomeHeroDecoration` renders inside `.home-family-strip`, and
+`.home-hero-decoration` in `styles.css` places it out of flow:
+bottom-aligned with the avatars and right-aligned to the hero's content
+edge. It never moves an element or reaches the first card.
+
+- **Size.**
+  - Phones: 56 to 80 px.
+  - Browser tablet and desktop: 96 to 148 px.
+  - Native expanded one-row hero: 52 px beside the avatars.
+  - Native compact rail: 56 px above the avatars.
+- **Stepping aside.** It is hidden where the family row needs the room:
+  - 5 members under 390 px;
+  - 6 members under 434 px;
+  - 7 members on any phone;
+  - 8 members under 1280 px;
+  - the native one-row hero under 1000 px.
+- **Scoping.** Every rule is keyed to the decoration's presence, so Classic
+  gets no new computed value. The strip and avatars become positioned only
+  for paint order. `styles-app-themes-guard.test.ts` enforces this.
+
+**Where it applies.** The Christmas logo and decorations apply only through
+the authenticated consumer shell's slots. Auth, legal, public, marketing,
+email, widget, notification and PCC shell branding are unchanged. PCC shows
+the artwork only as a theme preview.
+
+**Clients.** The web app, PWA and both Capacitor shells load the same live
+web build (ADR 0012, ADR 0014), so every client can draw Christmas once a
+build that includes it is deployed. An app or tab still running an earlier
+build draws Classic until it reloads. Native app icons are unchanged
+(Phase 6).
+
+**Evidence.** `apps/web/test-results/seasonal-themes-baseline/` (git-ignored,
+local): the artwork approval checkpoint (`phase5/proposal/`) and the
+integrated visual regression (`phase5/integrated/`).
+
+## Not yet implemented (after Phase 5)
+
+- The iOS alternate icon. The installation-specific
   native icon state is deliberately **not** part of this data model (Owner
   decision). Phase 6 must only offer to apply a seasonal icon when the
   current evaluation has `seasonal_themes_entitled` and an effective seasonal

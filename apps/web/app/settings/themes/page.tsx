@@ -9,6 +9,7 @@ import { featureEnabled, useHomeAccess } from "@/components/home-access";
 import { CLASSIC_LOGO_SRC } from "@/components/logo";
 import { SettingsPage } from "@/components/settings-page";
 import { useAppTheme } from "@/components/themes/app-theme";
+import { isClientSupported, presentationFor } from "@/components/themes/registry";
 import {
   SeasonalThemesPreference,
   askHomeAdminCopy,
@@ -32,8 +33,16 @@ function ThemePreview({ option }: { option: AppearanceThemeOption }) {
       </span>
     );
   }
-  // Seasonal artwork is not part of this version: a neutral placeholder, never
-  // a mock-up of unapproved branding.
+  // A seasonal theme this build can draw shows its approved logo, from the
+  // same registry the shell draws from. One this build cannot draw keeps a
+  // neutral placeholder, never a mock-up of unapproved branding.
+  if (isClientSupported(option.key)) {
+    return (
+      <span className="app-themes-preview">
+        <img src={presentationFor(option.key).logoSrc} alt={`${option.name} MyKhaya logo`} />
+      </span>
+    );
+  }
   return (
     <span className="app-themes-preview app-themes-preview-placeholder">
       <Snowflake size={26} strokeWidth={1.6} aria-hidden="true" />

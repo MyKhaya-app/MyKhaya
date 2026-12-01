@@ -121,3 +121,41 @@ describe("app theme CSS safeguard", () => {
     expect(themeRuleViolations(good, { consumer: true })).toEqual([]);
   });
 });
+
+/**
+ * The Home hero decoration (an Owner-approved seasonal slot) is the one place
+ * a theme brings its own element. Its rules must stay keyed to that element,
+ * so Classic, which never renders it, gets no new computed value: either the
+ * rule styles the decoration itself, or it is scoped by
+ * `:has(> .home-hero-decoration)` and only makes the strip and avatars
+ * positioned (paint order, no geometry).
+ */
+describe("Home hero decoration CSS safeguard", () => {
+  const css = readFileSync(join(__dirname, "app", "styles.css"), "utf8");
+  const decorationRules = rules(css).filter(({ selector }) => /home-hero-decoration/.test(selector));
+
+  it("exists, and every rule is keyed to the decoration", () => {
+    expect(decorationRules.length).toBeGreaterThan(0);
+    for (const { selector, body } of decorationRules) {
+      for (const part of selector.split(",")) {
+        const target = part.trim();
+        const stylesDecoration = /\.home-hero-decoration\s*$/.test(target);
+        const scopedByDecoration = /:has\(>\s*\.home-hero-decoration\)/.test(target);
+        expect(stylesDecoration || scopedByDecoration, target).toBe(true);
+        if (!stylesDecoration) {
+          // Scoped rules on the strip or avatars: position: relative only.
+          const declarations = body.split(";").map((d) => d.trim()).filter(Boolean);
+          expect(declarations, target).toEqual(["position: relative"]);
+        }
+      }
+      expect(body).not.toMatch(/!important/);
+      expect(body).not.toMatch(/--[a-z-]+\s*:/); // no design tokens
+    }
+  });
+
+  it("can never take a tap", () => {
+    const base = decorationRules.find(({ selector }) => selector.trim() === ".home-hero-decoration");
+    expect(base?.body).toMatch(/pointer-events:\s*none/);
+    expect(base?.body).toMatch(/position:\s*absolute/);
+  });
+});

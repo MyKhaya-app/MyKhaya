@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToStaticMarkup } from "react-dom/server";
 import HomePage from "./page";
+import { CHRISTMAS_LOGO_SRC, ChristmasHomeTree } from "@/components/themes/christmas";
 
 // Coverage for the Home screen's "Around the house" Meal Plans shortcut —
 // see docs/architecture/meal-plans.md. The shortcut always links to
@@ -9,6 +11,14 @@ import HomePage from "./page";
 // but is only rendered at all when the module is actually released for this
 // Home (mirrors the existing calendarEnabled precedent), and shows a locked
 // treatment rather than disappearing when the Home is on the Free plan.
+
+// The shell's theme presentation (Classic unless a test says otherwise).
+let themeKey: "classic" | "christmas" = "classic";
+vi.mock("@/components/themes/app-theme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/themes/app-theme")>();
+  const registry = await import("@/components/themes/registry");
+  return { ...actual, useThemePresentation: () => registry.presentationFor(themeKey) };
+});
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -495,6 +505,55 @@ describe("Home — hero markup contract", () => {
     const strip = hero?.querySelector(".home-family-strip");
     expect(strip).not.toBeNull();
     expect(strip?.querySelector(".avatar")).not.toBeNull();
+  });
+});
+
+describe("Home — seasonal hero decoration", () => {
+  const ERIN = {
+    membership_id: "m1",
+    user_id: "u2",
+    display_name: "Erin",
+    email: null,
+    role: "adult_member",
+    relationship: "partner",
+    permission_profile: "standard_partner",
+    permission_overrides: {},
+    shared_resources: [],
+    colour: "sky",
+    avatar_version: null,
+  };
+  afterEach(() => {
+    themeKey = "classic";
+  });
+
+  it("Classic renders no decoration: the family strip holds only the avatars, as before", async () => {
+    (api.members as ReturnType<typeof vi.fn>).mockResolvedValue([ERIN]);
+    render(<HomePage />);
+    await screen.findByText("Nudges");
+    const strip = document.querySelector(".home-family-strip");
+    expect(strip?.querySelector(".home-hero-decoration")).toBeNull();
+    expect([...(strip?.children ?? [])].every((child) => child.classList.contains("avatar"))).toBe(true);
+    expect(document.querySelector(".home-hero svg")).toBeNull();
+  });
+
+  it("Christmas adds the approved tree beside the avatars: decorative, hidden and untouchable", async () => {
+    themeKey = "christmas";
+    (api.members as ReturnType<typeof vi.fn>).mockResolvedValue([ERIN]);
+    render(<HomePage />);
+    await screen.findByText("Nudges");
+    const strip = document.querySelector(".home-family-strip");
+    const tree = strip?.querySelector(":scope > svg.home-hero-decoration");
+    expect(tree?.outerHTML).toBe(renderToStaticMarkup(<ChristmasHomeTree />));
+    expect(tree?.getAttribute("aria-hidden")).toBe("true");
+    expect(tree?.getAttribute("focusable")).toBe("false");
+    expect(tree?.getAttribute("pointer-events")).toBe("none");
+    // Nothing else changes: the same avatars, and the strip keeps its name.
+    expect(strip?.querySelectorAll(":scope > .avatar")).toHaveLength(1);
+    expect(strip).toHaveAttribute("aria-label", "Your family");
+    // The approved logo is drawn in the existing (expanded-native) hero logo slot.
+    expect(document.querySelector(".home-hero-logo img.brand-mark")?.getAttribute("src")).toBe(
+      CHRISTMAS_LOGO_SRC,
+    );
   });
 });
 

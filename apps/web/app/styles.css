@@ -2118,6 +2118,84 @@ html.native-shell .home-section-overlap {
     0 0 0 2px var(--colour-forest),
     0 0 0 3.5px rgb(255 254 251 / 85%);
 }
+/* Seasonal Home hero decoration (Christmas tree; Owner-approved Phase 5
+   slot, see docs/architecture/app-themes.md). Only a seasonal theme renders
+   .home-hero-decoration, and every rule here is keyed to it, so Classic
+   gets no new computed value.
+   - Out of flow inside .home-family-strip: bottom-aligned with the avatars,
+     right-aligned to the hero's content edge, so it never reaches the first
+     card that tucks into the hero and nothing moves. pointer-events: none.
+   - Making the strip and avatars positioned changes paint order only (no
+     geometry): a family row that reaches the tree is drawn in front of it.
+   - It shrinks with the screen and steps aside (display: none) where the
+     family row needs the room; see the thresholds below. */
+.home-family-strip:has(> .home-hero-decoration) {
+  position: relative;
+}
+.home-family-strip:has(> .home-hero-decoration) > .avatar {
+  position: relative;
+}
+.home-hero-decoration {
+  aspect-ratio: 1;
+  bottom: 0;
+  height: auto;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  /* Phones: 56px at 320 wide, 80px from about 344 wide. The cap keeps it
+     beside the date and avatar rows, clear of the name. */
+  width: clamp(56px, calc(100vw - 264px), 80px);
+}
+/* Browser/PWA tablet and desktop: spans from the greeting to the avatars. */
+@media (min-width: 760px) {
+  .app-shell:not(.native-shell-app) .home-hero-decoration {
+    width: clamp(96px, 11vw, 148px);
+  }
+}
+/* Native expanded one-row hero: beside the avatars, at row height. */
+.app-shell.native-shell-app.native-wide-viewport .home-hero-decoration {
+  bottom: auto;
+  right: calc(100% + 0.75rem);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 52px;
+}
+/* Native compact rail (avatars share the date row): above the avatars. */
+.app-shell.native-shell-app.native-compact-rail .home-hero-decoration {
+  bottom: calc(100% + 0.25rem);
+  width: 56px;
+}
+/* Step aside when the family row needs the room. Thresholds: 44px avatars
+   with a 0.6rem gap against the tree's drawn left edge at each size.
+   Avatars are <span>s and the tree an <svg>, so :nth-of-type counts
+   avatars only. */
+@media (max-width: 389px) {
+  .home-family-strip:has(> .avatar:nth-of-type(5)) > .home-hero-decoration {
+    display: none;
+  }
+}
+@media (max-width: 433px) {
+  .home-family-strip:has(> .avatar:nth-of-type(6)) > .home-hero-decoration {
+    display: none;
+  }
+}
+@media (max-width: 759px) {
+  .home-family-strip:has(> .avatar:nth-of-type(7)) > .home-hero-decoration {
+    display: none;
+  }
+}
+@media (max-width: 1279px) {
+  .home-family-strip:has(> .avatar:nth-of-type(8)) > .home-hero-decoration {
+    display: none;
+  }
+}
+/* Native one-row hero: the date and Home name share the row, so below
+   1000px there is not reliably room beside the avatars. */
+@media (max-width: 999px) {
+  .app-shell.native-shell-app.native-wide-viewport .home-hero-decoration {
+    display: none;
+  }
+}
 .home-hero p {
   color: rgb(255 254 251 / 82%);
   font-size: var(--font-body);

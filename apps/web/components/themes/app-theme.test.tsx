@@ -4,7 +4,23 @@ import { act, render, screen } from "@testing-library/react";
 import { ApiError } from "@mykhaya/api-client";
 import type { Appearance } from "@mykhaya/shared-types";
 import { AppThemeProvider, useAppTheme, useThemePresentation } from "./app-theme";
-import { CLASSIC_PRESENTATION } from "./registry";
+import { CHRISTMAS_PRESENTATION, CLASSIC_PRESENTATION } from "./registry";
+
+// The real registry, with a switch that removes Christmas from it: the shape
+// of a build without Christmas artwork (an earlier build, or any theme the
+// server adds later), which must draw Classic.
+let buildDrawsChristmas = true;
+vi.mock("./registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./registry")>();
+  const drawable = (key: unknown) => actual.isClientSupported(key) && (buildDrawsChristmas || key !== "christmas");
+  return {
+    ...actual,
+    isClientSupported: drawable,
+    supportedTheme: (key: unknown) => (drawable(key) ? actual.supportedTheme(key) : "classic"),
+    presentationFor: (key: Parameters<typeof actual.presentationFor>[0]) =>
+      drawable(key) ? actual.presentationFor(key) : actual.CLASSIC_PRESENTATION,
+  };
+});
 
 // --- Mocks: session, active Home, shared Home access, native runtime, API ---
 
@@ -103,6 +119,7 @@ function Probe() {
           locked: theme.themes.filter((option) => option.locked).map((option) => option.key),
           native: theme.nativeIcon,
           classicAssets: presentation === CLASSIC_PRESENTATION,
+          christmasAssets: presentation === CHRISTMAS_PRESENTATION,
         })}
       </output>
       <button onClick={() => void theme.refresh()}>refresh</button>
@@ -140,6 +157,7 @@ beforeEach(() => {
   activeHomeId = "home-1";
   billing = { effective_plan: "family", status: "active", family_access: true };
   appThemesFlag = true;
+  buildDrawsChristmas = true;
   nativeShell = false;
   appStateListener = undefined;
   appearance.mockReset();
@@ -189,13 +207,14 @@ describe("AppThemeProvider — defaults and contract handling", () => {
   });
 
   it("separates preference, entitlement, availability and client support, and draws only what it can", async () => {
+    buildDrawsChristmas = false; // a build without Christmas artwork
     appearance.mockResolvedValue(answer());
     mount();
     await flush();
     expect(state()).toEqual({
       status: "ready",
       homeId: "home-1",
-      effective: "classic", // this build has no Christmas assets yet
+      effective: "classic", // this build cannot draw Christmas
       server: "christmas",
       supported: false,
       entitled: true,
@@ -204,7 +223,39 @@ describe("AppThemeProvider — defaults and contract handling", () => {
       locked: [],
       native: "not_managed",
       classicAssets: true,
+      christmasAssets: false,
     });
+  });
+
+  it("draws the approved Christmas assets when the server says Christmas applies", async () => {
+    appearance.mockResolvedValue(answer());
+    mount();
+    await flush();
+    expect(state()).toEqual({
+      status: "ready",
+      homeId: "home-1",
+      effective: "christmas",
+      server: "christmas",
+      supported: true,
+      entitled: true,
+      enabled: true,
+      selected: "christmas",
+      locked: [],
+      native: "not_managed", // the native app icon is never touched (Phase 6)
+      classicAssets: false,
+      christmasAssets: true,
+    });
+  });
+
+  it.each([
+    ["seasonal themes are switched off", { seasonal_themes_enabled: false, effective_theme: "classic" as const }],
+    ["Christmas is not selected", { selected_theme: null, effective_theme: "classic" as const }],
+    ["the plan does not include it", { seasonal_themes_entitled: false, effective_theme: "classic" as const }],
+  ])("draws Classic, never Christmas, when %s (the server decides, the client follows)", async (_label, overrides) => {
+    appearance.mockResolvedValue(answer(overrides));
+    mount();
+    await flush();
+    expect(state()).toMatchObject({ status: "ready", effective: "classic", classicAssets: true, christmasAssets: false });
   });
 
   it("reports a Free plan as not entitled with seasonal themes locked", async () => {
@@ -295,6 +346,30 @@ describe("AppThemeProvider — session and active Home isolation", () => {
     expect(state()).toMatchObject({ status: "loading", homeId: "home-2", entitled: false, server: null });
     await act(async () => home2.resolve(answer({ seasonal_themes_entitled: false, effective_theme: "classic" })));
     expect(state()).toMatchObject({ status: "ready", homeId: "home-2", entitled: false });
+  });
+
+  it("shows Classic in an ineligible Home without losing the choice, and Christmas again on return", async () => {
+    appearance.mockImplementation((homeId: string) =>
+      Promise.resolve(
+        homeId === "home-1"
+          ? answer()
+          : answer({ seasonal_themes_entitled: false, effective_theme: "classic" }), // choice kept, not shown
+      ),
+    );
+    const view = mount();
+    await flush();
+    expect(state()).toMatchObject({ homeId: "home-1", effective: "christmas", christmasAssets: true });
+    activeHomeId = "home-free";
+    view.rerender(<AppThemeProvider><Probe /></AppThemeProvider>);
+    // Classic at once, before the new Home's answer arrives.
+    expect(state()).toMatchObject({ status: "loading", effective: "classic", classicAssets: true });
+    await flush();
+    expect(state()).toMatchObject({ homeId: "home-free", effective: "classic", selected: "christmas", entitled: false });
+    expect(updateAppearance).not.toHaveBeenCalled(); // nothing was cleared
+    activeHomeId = "home-1";
+    view.rerender(<AppThemeProvider><Probe /></AppThemeProvider>);
+    await flush();
+    expect(state()).toMatchObject({ homeId: "home-1", effective: "christmas", christmasAssets: true });
   });
 
   it("does not let a previous Home's answer show after switching back and forth", async () => {

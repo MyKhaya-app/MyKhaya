@@ -8,7 +8,19 @@ import {
   retryDelayMs,
   validityMs,
 } from "./appearance-state";
-import { CLASSIC_PRESENTATION, isClientSupported, presentationFor, supportedTheme } from "./registry";
+import {
+  CHRISTMAS_PRESENTATION,
+  CLASSIC_PRESENTATION,
+  isClientSupported,
+  presentationFor,
+  supportedTheme,
+} from "./registry";
+import {
+  CHRISTMAS_LOGO_SRC,
+  ChristmasHeaderEvergreen,
+  ChristmasHeroTree,
+  ChristmasHomeTree,
+} from "./christmas";
 import { HeaderBotanical } from "../header-botanical";
 import { HeroFlower } from "../hero-flower";
 import { CLASSIC_LOGO_SRC } from "../logo";
@@ -127,12 +139,33 @@ describe("client theme registry", () => {
     expect(CLASSIC_PRESENTATION.HeroDecoration).toBe(HeroFlower);
   });
 
-  it("has no seasonal assets yet, so any seasonal answer draws Classic", () => {
+  it("has no Home hero decoration for Classic, so Classic's Home is unchanged", () => {
+    expect(CLASSIC_PRESENTATION.HomeHeroDecoration).toBeUndefined();
+  });
+
+  it("draws Christmas with the approved assets, through the same slots", () => {
+    expect(isClientSupported("christmas")).toBe(true);
+    expect(supportedTheme("christmas")).toBe("christmas");
+    expect(presentationFor("christmas")).toBe(CHRISTMAS_PRESENTATION);
+    expect(CHRISTMAS_PRESENTATION).toEqual({
+      key: "christmas",
+      logoSrc: CHRISTMAS_LOGO_SRC,
+      HeaderDecoration: ChristmasHeaderEvergreen,
+      HeroDecoration: ChristmasHeroTree,
+      HomeHeroDecoration: ChristmasHomeTree,
+    });
+    // The derived, bundled same-origin asset; never the supplied source
+    // artwork (public/images/theme/) or anything remote.
+    expect(CHRISTMAS_LOGO_SRC).toMatch(/^\/[^/].*christmas-logo.*\.png$/);
+    expect(CHRISTMAS_LOGO_SRC).not.toMatch(/images\/theme\/|Christmas-(Light|Dark)/);
+  });
+
+  it("draws Classic for anything it has no assets for", () => {
     expect(isClientSupported("classic")).toBe(true);
-    for (const key of ["christmas", "halloween", "", null, undefined, "__proto__", "constructor"]) {
+    expect(presentationFor("classic")).toBe(CLASSIC_PRESENTATION);
+    for (const key of ["halloween", "Christmas", "", null, undefined, "__proto__", "constructor", "toString"]) {
       expect(isClientSupported(key)).toBe(false);
       expect(supportedTheme(key)).toBe("classic");
     }
-    expect(presentationFor("christmas")).toBe(CLASSIC_PRESENTATION);
   });
 });

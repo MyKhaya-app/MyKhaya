@@ -17,7 +17,7 @@ import { CcMetadataGrid, CcMetadataItem } from "@/components/control-centre/meta
 import { CcTable, type CcTableColumn } from "@/components/control-centre/table";
 import { CcDialog, CcDialogActions, CcConfirmDialog } from "@/components/control-centre/dialog";
 import { CcField } from "@/components/control-centre/form-field";
-import { isClientSupported } from "@/components/themes/registry";
+import { isClientSupported, presentationFor } from "@/components/themes/registry";
 
 /*
  * Platform → Themes. Mirrors GET/PUT/POST/DELETE /platform/themes
@@ -666,6 +666,30 @@ function confirmDescription(pending: Pending, minutes: number) {
   }
 }
 
+
+/**
+ * The theme's approved in-app artwork as the consumer app draws it: the logo
+ * tile and the header and More decorations on the header green. Uses the
+ * consumer registry's own components (no copies) and PCC stylesheet classes
+ * (the PCC CSP allows no inline styles). PCC's own branding is unchanged.
+ */
+function ThemeArtworkPreview({ themeKey, name }: { themeKey: PlatformThemeRow["key"]; name: string }) {
+  const { logoSrc, HeaderDecoration, HeroDecoration } = presentationFor(themeKey);
+  return (
+    <span className="cc-theme-preview">
+      <span className="cc-theme-preview-logo">
+        <img src={logoSrc} alt={`${name} MyKhaya logo`} width={44} height={44} />
+      </span>
+      <span className="cc-theme-preview-scene cc-theme-preview-header" role="img" aria-label={`${name} header decoration`}>
+        <HeaderDecoration />
+      </span>
+      <span className="cc-theme-preview-scene cc-theme-preview-hero" role="img" aria-label={`${name} More page decoration`}>
+        <HeroDecoration />
+      </span>
+    </span>
+  );
+}
+
 function ThemeDetail({
   theme,
   overview,
@@ -685,8 +709,9 @@ function ThemeDetail({
 }) {
   const timezone = overview.reference_timezone;
   const badge = availabilityBadge(theme, timezone);
-  const webBuild = isClientSupported(theme.key)
-    ? "This build can draw it."
+  const drawable = isClientSupported(theme.key);
+  const webBuild = drawable
+    ? "This build can draw it. An app or tab opened on an earlier build shows Classic until it reloads."
     : "Awaiting implementation: this build draws Classic instead.";
 
   const windowColumns: CcTableColumn<ThemeWindow>[] = [
@@ -783,8 +808,14 @@ function ThemeDetail({
         </CcMetadataItem>
         {!theme.protected && (
           <>
-            <CcMetadataItem label="Artwork">Awaiting implementation (Owner-approved assets only).</CcMetadataItem>
-            <CcMetadataItem label="Preview">Awaiting implementation.</CcMetadataItem>
+            <CcMetadataItem label="Artwork">
+              {drawable
+                ? "In-app logo, header and More decorations, and a Home decoration beside the family avatars. Owner-approved, built into the app (no uploads)."
+                : "Awaiting implementation (Owner-approved assets only)."}
+            </CcMetadataItem>
+            <CcMetadataItem label="Preview">
+              {drawable ? <ThemeArtworkPreview themeKey={theme.key} name={theme.name} /> : "Awaiting implementation."}
+            </CcMetadataItem>
             <CcMetadataItem label="Native app icon">
               Awaiting implementation. iOS only, always a separate user action. PCC cannot change or restore an icon
               someone has already applied. Android: in-app theme only.
