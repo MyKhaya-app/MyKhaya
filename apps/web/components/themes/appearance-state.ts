@@ -27,6 +27,10 @@ function isInstant(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
+function isLocalDate(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
 function isOption(value: unknown): value is AppearanceThemeOption {
   if (!value || typeof value !== "object") return false;
   const option = value as Record<string, unknown>;
@@ -36,7 +40,9 @@ function isOption(value: unknown): value is AppearanceThemeOption {
     typeof option.seasonal === "boolean" &&
     typeof option.available === "boolean" &&
     (option.available_until === null || isInstant(option.available_until)) &&
-    (option.locked === undefined || typeof option.locked === "boolean")
+    (option.locked === undefined || typeof option.locked === "boolean") &&
+    (option.availability_reason === undefined || typeof option.availability_reason === "string") &&
+    (option.available_from === undefined || option.available_from === null || isLocalDate(option.available_from))
   );
 }
 

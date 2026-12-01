@@ -270,19 +270,57 @@ describe("App Themes — Christmas and lock states", () => {
     expect(screen.getByText("Showing now").nextElementSibling).toHaveTextContent("Classic MyKhaya");
   });
 
-  it("outside December: not in season, with the yearly window", () => {
-    vi.setSystemTime(new Date("2027-06-10T09:00:00Z"));
-    setTheme({ entitled: true, seasonalThemesEnabled: true, themes: [CLASSIC, christmas({ available: false, available_until: null })] });
+  it("scheduled for later: not in season, with the server's next date", () => {
+    setTheme({
+      entitled: true,
+      seasonalThemesEnabled: true,
+      themes: [
+        CLASSIC,
+        christmas({ available: false, available_until: null, availability_reason: "scheduled", available_from: "2027-12-01" }),
+      ],
+    });
     render(<AppThemesPage />);
     const card = option("Christmas");
     expect(within(card).getByText("Not in season right now.")).toBeInTheDocument();
-    expect(within(card).getByText("Available each year from 1 December to 31 December.")).toBeInTheDocument();
+    expect(within(card).getByText("Available from 1 December.")).toBeInTheDocument();
   });
 
-  it("in December but switched off by MyKhaya: not available at the moment", () => {
-    setTheme({ entitled: true, seasonalThemesEnabled: true, themes: [CLASSIC, christmas({ available: false, available_until: null })] });
+  it("follows the server's reason, never the device's month", () => {
+    // A device in December (and one in June) both show what the server says.
+    for (const deviceTime of ["2026-12-10T09:00:00Z", "2027-06-10T09:00:00Z"]) {
+      vi.setSystemTime(new Date(deviceTime));
+      setTheme({
+        entitled: true,
+        seasonalThemesEnabled: true,
+        themes: [CLASSIC, christmas({ available: false, available_until: null, availability_reason: "theme_disabled" })],
+      });
+      const { unmount } = render(<AppThemesPage />);
+      expect(within(option("Christmas")).getByText("Not available at the moment.")).toBeInTheDocument();
+      expect(within(option("Christmas")).queryByText(/Available from/)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it.each(["outside_window", undefined, "something_new"])(
+    "reason %s (including a missing or unknown one) reads as not available at the moment",
+    (reason) => {
+      setTheme({
+        entitled: true,
+        seasonalThemesEnabled: true,
+        themes: [CLASSIC, christmas({ available: false, available_until: null, availability_reason: reason })],
+      });
+      render(<AppThemesPage />);
+      expect(within(option("Christmas")).getByText("Not available at the moment.")).toBeInTheDocument();
+    },
+  );
+
+  it("a subscription restriction is shown as included with Family and Ultimate", () => {
+    setTheme({
+      entitled: true,
+      themes: [CLASSIC, christmas({ availability_reason: "subscription_restricted" })],
+    });
     render(<AppThemesPage />);
-    expect(within(option("Christmas")).getByText("Not available at the moment.")).toBeInTheDocument();
+    expect(within(option("Christmas")).getAllByText("Included with Family and Ultimate.").length).toBeGreaterThan(0);
   });
 
   it("never lists themes this build does not know about", () => {

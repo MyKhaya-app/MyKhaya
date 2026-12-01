@@ -41,13 +41,15 @@ const lifecycleTone: Record<string, CcBadgeTone> = {
 // (Notifications is registry category "Communication", External sharing is
 // "Experimental" — neither reads correctly to an operator scanning this
 // table). Every module PCC's /modules endpoint returns is one of these
-// three; nothing here invents a state the backend doesn't already carry
+// four; nothing here invents a state the backend doesn't already carry
 // (see mykhaya.module_registry.ModuleDefinition.home_admin_manageable,
 // which is what actually makes Notifications/External sharing not
-// ordinary Home modules).
+// ordinary Home modules). App Themes is a global, platform-only capability
+// (no Home override, ADR 0015), managed in detail under Platform → Themes.
 function moduleType(module: ModuleState): string {
   if (module.key === "notifications") return "Infrastructure";
   if (module.key === "external_sharing") return "Calendar capability";
+  if (module.key === "app_themes") return "Platform capability";
   return "Family module";
 }
 

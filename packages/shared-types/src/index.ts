@@ -1708,7 +1708,22 @@ export interface AppearanceThemeOption {
   available_until: string | null;
   // A seasonal theme the person is not entitled to choose in this Home.
   locked: boolean;
+  // The server's authoritative reason, in the person's effective timezone
+  // (mykhaya.themes.AvailabilityReason). Optional for older servers; treat
+  // a missing or unknown value as "not available right now".
+  availability_reason?: AvailabilityReason | (string & {});
+  // Next local date (YYYY-MM-DD) the theme becomes available, or null.
+  available_from?: string | null;
 }
+// Precedence (first match): subscription_restricted, theme_disabled,
+// available, scheduled, outside_window. The global app_themes switch being
+// off is a 404, and client asset support is decided by the client.
+export type AvailabilityReason =
+  | "available"
+  | "subscription_restricted"
+  | "theme_disabled"
+  | "scheduled"
+  | "outside_window";
 export interface Appearance {
   seasonal_themes_enabled: boolean;
   // Family/Ultimate entitlement in the requested (active) Home.

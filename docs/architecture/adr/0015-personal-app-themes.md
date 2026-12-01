@@ -50,8 +50,10 @@ letting a Home Admin turn off another member's personal theme would be wrong.
 ## Consequences
 
 - PCC's existing Modules & Features catalogue shows **App themes** as its
-  global switch. A dedicated PCC → Platform → Themes screen for per-theme
-  switches and windows comes in a later phase.
+  global switch. PCC → Platform → Themes (Phase 4) manages per-theme
+  switches and windows and links to that switch rather than duplicating it.
+  Turning the global switch off pauses themes. Disabling a theme resets its
+  selections.
 - The consumer feature matrix lists `app_themes` like other keys. No
   override can exist, so its value always equals the global flag.
 - A future per-person capability can reuse `home_override_allowed=False`

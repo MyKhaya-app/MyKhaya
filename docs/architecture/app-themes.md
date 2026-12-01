@@ -239,11 +239,12 @@ Outcomes over time:
     this season applies again.
   - If `selections_reset_at` was set after their choice, it does not apply,
     and they must choose again.
-  - **Phase 4 requirement:** PCC must set `selections_reset_at` whenever it
-    disables a theme, so a disabled theme never quietly comes back.
+  - PCC sets `selections_reset_at` whenever it disables a theme (Phase 4),
+    so a disabled theme never quietly comes back.
 - **Global flag turned off:** the capability disappears (404). Preferences are
   kept but have no effect. When the flag comes back on, rules 1–7 apply
-  again unchanged.
+  again unchanged (a pause, not a reset: see "Global pause versus theme
+  withdrawal" below).
 
 ## API
 
@@ -263,8 +264,8 @@ lapsed:
   "selected_theme": "christmas",
   "effective_theme": "christmas",
   "themes": [
-    {"key": "classic", "name": "Classic MyKhaya", "seasonal": false, "available": true, "available_until": null, "locked": false},
-    {"key": "christmas", "name": "Christmas", "seasonal": true, "available": true, "available_until": "2027-01-01T00:00:00Z", "locked": false}
+    {"key": "classic", "name": "Classic MyKhaya", "seasonal": false, "available": true, "available_until": null, "locked": false, "availability_reason": "available", "available_from": null},
+    {"key": "christmas", "name": "Christmas", "seasonal": true, "available": true, "available_until": "2027-01-01T00:00:00Z", "locked": false, "availability_reason": "available", "available_from": null}
   ],
   "evaluated_at": "2026-12-10T09:00:00Z",
   "valid_until": "2026-12-10T09:15:00Z",
@@ -287,6 +288,33 @@ returns the same shape:
 A locked seasonal theme is still listed (with `locked: true`), so the
 App Themes page can preview it and offer the existing upgrade flow
 (Phase 3).
+
+**Availability reasons (Phase 4).** Each option carries the authoritative
+`availability_reason`, evaluated in the person's effective timezone
+(`mykhaya.themes.availability_reason`). First match wins:
+
+| Reason | Meaning |
+| --- | --- |
+| `subscription_restricted` | No seasonal-themes entitlement in the active Home. |
+| `theme_disabled` | The theme's platform switch is off. |
+| `available` | Choosable today (Classic is always `available`). |
+| `scheduled` | Not today; a window opens on `available_from`. |
+| `outside_window` | Enabled, but no window covers today or any later date. |
+
+`available_from` is the next local date (`YYYY-MM-DD`) the theme becomes
+available, or null. It is also given with `subscription_restricted`, but
+never for a disabled theme.
+
+Both fields are additive and optional for clients, so older clients ignore
+them. Clients must read a missing or unknown reason as "not available right
+now". Two states are deliberately not reasons:
+
+- the global `app_themes` switch being off, which is the whole endpoint
+  answering 404;
+- whether a client build can draw a theme, which only the client knows
+  (its theme registry).
+
+The App Themes page uses these instead of guessing from the device's month.
 
 ## Caching and propagation
 
@@ -335,10 +363,9 @@ No Home override can be written:
 - PCC's per-Home path returns 409.
 
 It appears in PCC's existing **Modules & Features** catalogue as the global
-switch. Per-theme switches and windows (`platform_themes`,
-`platform_theme_windows`) get their own PCC → Platform → Themes screen in
-Phase 4, which must require operator roles, recent authentication, a reason
-and a `platform_audit` entry, and must use `validate_window`.
+switch, classified as a "Platform capability". Per-theme switches and
+windows (`platform_themes`, `platform_theme_windows`) are managed in
+PCC → Platform → Themes (see below).
 
 ## Security and privacy
 
@@ -504,8 +531,9 @@ codes) distinguishes:
 - in use / Classic restored;
 - seasonal themes switched off;
 - ready to choose;
-- out of season (with the yearly window);
-- in season but not offered;
+- out of season (with the server's next date, `scheduled`);
+- not available at the moment (`theme_disabled`, `outside_window`, or an
+  unknown reason);
 - included with Family and Ultimate (locked);
 - coming soon to this version (no client assets);
 - chosen but not shown yet;
@@ -553,9 +581,140 @@ shown as "Chosen. Coming soon…", and the app keeps drawing Classic. The
 selection flow itself is covered by tests that register Christmas for a
 test build.
 
-## Not yet implemented (after Phase 3)
+## Platform Control Centre: Themes (Phase 4)
 
-- The PCC Themes screen.
+**PCC → Platform → Themes** (`/themes` on the admin host; API
+`/api/v1/platform/themes`, `mykhaya.routers.platform_themes`, rules in
+`mykhaya.theme_admin`). It lists the registered themes only (Classic and
+Christmas) with:
+
+- name, ID, description, registry version, category;
+- platform state, availability today in the reference timezone (with the
+  current window's end or the next scheduled date), and the windows;
+- the required plan (read-only, from `PLAN_DEFINITIONS`);
+- the activation policy (explicit choice only);
+- client support for this web build (`isClientSupported`; the PWA and the
+  Capacitor shells share it);
+- artwork, preview and native icon, honestly shown as "awaiting
+  implementation".
+
+The **global switch is not duplicated.** The page reports `app_themes` and
+links to Modules & Features, where it is still changed (and where it is now
+classified as a "Platform capability", not a "Family module").
+
+**Roles.** Every operator role can read; the response carries `can_manage`.
+Only Owner and Administrator can change anything. Every change needs:
+
+- recent authentication (`require_recent_auth`, with the existing
+  re-authentication prompt in the UI);
+- an audit reason of at least 10 characters and `confirmed: true`
+  (`SensitiveActionRequest`).
+
+The routes live under `/platform`, so they inherit the Control Centre
+session, CSRF and admin network allowlist. No new public endpoint.
+
+**What operators can change.** Only a registered seasonal theme's switch
+and availability windows. There is no create-theme endpoint and no field for
+CSS, HTML, scripts, URLs, uploads or artwork; unknown fields return 422.
+**Classic is protected server-side:** any change to it returns 409. Unknown
+theme keys return 404.
+
+| Change | Endpoint | Audit action |
+| --- | --- | --- |
+| Enable / disable (emergency kill switch) | `PUT /platform/themes/{key}` `{enabled}` | `app_theme.enabled` / `app_theme.disabled` |
+| Add a window | `POST /platform/themes/{key}/windows` | `app_theme.window_created` |
+| Change a window | `PUT /platform/themes/{key}/windows/{id}` | `app_theme.window_updated` |
+| Delete a window | `DELETE /platform/themes/{key}/windows/{id}` | `app_theme.window_deleted` |
+
+Each audit record has the actor and role, the reason, the request and
+session references, previous and new values, and whether selections were
+reset (`selections_reset`, `selections_reset_at`). **A refused change
+(validation, role, recent authentication, no-op, Classic) changes nothing
+and writes no audit record.**
+
+**Distinct controls.** These stay separate and are evaluated in this order
+for each person: the global `app_themes` flag (404 when off) → the person's
+plan in the active Home → the theme switch → its windows → the person's
+opt-in and explicit choice → this client's ability to draw the theme.
+
+**Schedules** (`check_window`):
+
+- Kinds per theme come from the registry. Christmas allows annual, single
+  day and one-off dates, and **never permanent**.
+- Every window must lie within the registered permitted range (Christmas:
+  1 December inclusive to 1 January exclusive) and is validated by
+  `validate_window`.
+- Windows are whole local dates: start inclusive, end exclusive, evaluated
+  in each person's effective timezone. PCC shows dates against a labelled
+  **reference timezone** (`settings.default_timezone`, Europe/London).
+- **Duplicates and overlaps are refused** (409); adjacent windows are fine.
+  This keeps every day's availability attributable to exactly one window.
+- A dated window that has already ended in the reference timezone is refused
+  (422). At most 12 windows per theme.
+
+**Selection invalidation.**
+
+- **Disable** (also the emergency disable) sets `selections_reset_at` in the
+  same transaction, under the theme row lock. The new boundary is the latest
+  of: now, the latest stored selection time for that theme, and the previous
+  boundary. So it covers every selection already made, whatever the clock
+  skew between API processes, and it only ever moves forward.
+- **Re-enable never touches the boundary**, so nobody's earlier choice comes
+  back. A **no-op** (enabling an enabled theme, or an unchanged window) is
+  refused with 409 and resets nothing.
+- **A window change that removes any current or future available day**
+  (checked from yesterday's UTC date, which covers every timezone, for 400
+  days) also resets selections, so shrinking and re-extending a window
+  cannot revive a choice. Adding availability never resets anything.
+
+**Concurrency.** Every PCC change locks the theme row (`FOR UPDATE`). The
+consumer selection path share-locks the same rows (`FOR SHARE`) before
+reading them, so a selection and a change never interleave: either the
+selection sees the change, or the change waits and its reset covers the
+selection. A selection made after a re-enable is recorded strictly after
+the boundary, even from a process whose clock is behind.
+
+**Propagation** is unchanged: immediate for the next request, at most
+15 minutes for an open foreground client, on resume otherwise. PCC cannot
+change or restore a native iOS icon a person has already applied.
+
+### Global pause versus theme withdrawal (Owner decision, Phase 4)
+
+The two switches do different jobs. Both were approved by the Owner at the
+Phase 4 review.
+
+- **Global pause: `app_themes` off.** Seasonal functionality stops,
+  everyone gets Classic (the appearance endpoints answer 404) and the
+  consumer settings entry points are hidden. **Saved choices are kept.** If
+  the flag comes back on within the same occurrence, an existing choice
+  applies again, but only if every other rule still passes: the person's
+  plan in the active Home, their seasonal-themes preference, the theme's
+  switch, its windows, its reset boundary and the client's support. A choice
+  never carries into a later season, because selections are tied to their
+  occurrence.
+- **Theme withdrawal: disabling one theme in PCC.** The theme stops being
+  eligible, and `selections_reset_at` moves forward in the same
+  transaction, so every earlier choice is void. After re-enabling, each
+  person has to choose the theme again. Re-enabling never moves the boundary
+  back.
+
+The generic Modules & Features endpoint (`PUT /platform/modules/{key}`) has
+**no theme-specific reset logic**, and must not gain any.
+
+Neither action can change or restore a native iOS icon a person has already
+applied.
+
+### Reference timezone limitation (accepted)
+
+PCC checks whether a dated window "has already ended" against the reference
+timezone (Europe/London). So an operator cannot create a one-off window on
+its final day for people in timezones behind London, even though that day is
+still running for them. The Owner accepted this for the initial release. It
+affects administration only: consumer eligibility always uses each person's
+effective timezone.
+
+## Not yet implemented (after Phase 4)
+
 - Christmas artwork and the iOS alternate icon. The installation-specific
   native icon state is deliberately **not** part of this data model (Owner
   decision). Phase 6 must only offer to apply a seasonal icon when the

@@ -99,14 +99,12 @@ export default function AppThemesPage() {
   }
   if (theme.status !== "ready") return <LoadingPage />;
 
-  const now = new Date();
   const context = {
     seasonalThemesEnabled: theme.seasonalThemesEnabled,
     selectedTheme: theme.selectedTheme,
     entitled: theme.entitled,
     effectiveTheme: theme.effectiveTheme,
     timezone: theme.timezone,
-    now,
   };
   // Registered themes the server lists, in its order; nothing else is shown.
   const options = theme.themes.filter((option) => option.key in THEME_CATALOGUE);

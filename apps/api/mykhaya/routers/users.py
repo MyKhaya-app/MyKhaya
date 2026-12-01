@@ -134,6 +134,8 @@ def _appearance_response(value: Appearance) -> AppearanceResponse:
                 available=option.available,
                 available_until=option.available_until,
                 locked=option.locked,
+                availability_reason=option.availability_reason,
+                available_from=option.available_from,
             )
             for option in value.themes
         ],

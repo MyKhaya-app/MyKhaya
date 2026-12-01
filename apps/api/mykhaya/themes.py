@@ -33,7 +33,7 @@ Windows are whole local dates: start inclusive, end exclusive.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
@@ -180,20 +180,44 @@ class ThemeDefinition:
     # within. Mandatory for seasonal themes, so a seasonal selection always
     # has a finite end. None only for a non-seasonal theme.
     permitted: AnnualRange | None = None
+    # Operator-facing description and registry version (bumped when the
+    # theme's approved implementation changes). Display metadata only.
+    description: str = ""
+    version: int = 1
 
     def __post_init__(self) -> None:
         if self.seasonal and self.permitted is None:
             raise ValueError("A seasonal theme must declare its permitted range.")
 
+    @property
+    def protected(self) -> bool:
+        """Classic (every non-seasonal theme) is permanent: it can never be
+        disabled, scheduled or overridden."""
+        return not self.seasonal
+
+    @property
+    def window_kinds(self) -> tuple[WindowKind, ...]:
+        """The schedule kinds an operator may create for this theme. A
+        seasonal theme is never permanent; a protected theme has none."""
+        if not self.seasonal:
+            return ()
+        return (WindowKind.annual, WindowKind.single_day, WindowKind.one_off)
+
 
 THEMES: dict[ThemeKey, ThemeDefinition] = {
-    ThemeKey.classic: ThemeDefinition(ThemeKey.classic, "Classic MyKhaya", seasonal=False),
+    ThemeKey.classic: ThemeDefinition(
+        ThemeKey.classic,
+        "Classic MyKhaya",
+        seasonal=False,
+        description="The standard MyKhaya look. Permanent, on every plan.",
+    ),
     ThemeKey.christmas: ThemeDefinition(
         ThemeKey.christmas,
         "Christmas",
         seasonal=True,
         # Owner decision: 1 December inclusive until 1 January exclusive.
         permitted=AnnualRange(MonthDay(12, 1), MonthDay(1, 1)),
+        description="A festive touch for the Christmas season.",
     ),
 }
 DEFAULT_THEME = ThemeKey.classic
@@ -348,6 +372,82 @@ def availability(theme: ThemeKey, state: ThemeState | None, today: date) -> Occu
     return Occurrence(min(item.start for item in found), end)
 
 
+def next_available_from(theme: ThemeKey, state: ThemeState | None, today: date) -> date | None:
+    """The first local date after `today` on which `theme` becomes available
+    under its current configuration, or None (disabled, or nothing scheduled).
+
+    Availability can only begin where a window occurrence begins, or where it
+    is clipped by the start of the theme's permitted season, so only those
+    dates are tested (a year ahead at most)."""
+    definition = THEMES.get(theme)
+    if definition is None or not definition.seasonal or state is None or not state.enabled:
+        return None
+    assert definition.permitted is not None
+    horizon = today + timedelta(days=366)
+    candidates: set[date] = set()
+    for year in (today.year, today.year + 1):
+        candidates.add(definition.permitted.start.in_year(year))
+    for window in state.windows:
+        try:
+            validate_window(theme, window)
+        except ThemeWindowError:
+            continue
+        if window.kind == WindowKind.annual:
+            assert window.start_month and window.start_day
+            for year in (today.year, today.year + 1):
+                candidates.add(date(year, window.start_month, window.start_day))
+        elif window.start_date is not None:
+            candidates.add(window.start_date)
+    for candidate in sorted(candidates):
+        if today < candidate <= horizon and availability(theme, state, candidate) is not None:
+            return candidate
+    return None
+
+
+class AvailabilityReason(StrEnum):
+    """Why a theme can or cannot be chosen today, for one person in one Home.
+
+    Precedence, first match wins: subscription_restricted (no entitlement in
+    the active Home), theme_disabled (the per-theme platform switch is off),
+    available, scheduled (a window opens on a later date), outside_window
+    (enabled, but no window covers today or any later date).
+
+    Two further states are deliberately not reasons here: the global
+    `app_themes` switch being off makes the whole appearance API answer 404
+    (ADR 0015), and whether a client build can draw a theme is known only to
+    that client (its theme registry)."""
+
+    available = "available"
+    subscription_restricted = "subscription_restricted"
+    theme_disabled = "theme_disabled"
+    scheduled = "scheduled"
+    outside_window = "outside_window"
+
+
+def availability_reason(
+    theme: ThemeKey,
+    state: ThemeState | None,
+    today: date,
+    entitled: bool,
+) -> tuple[AvailabilityReason, date | None]:
+    """The authoritative reason for `theme` today, and the next local date it
+    becomes available when that is known."""
+    definition = THEMES.get(theme)
+    if definition is None or not definition.seasonal:
+        return AvailabilityReason.available, None
+    available_today = availability(theme, state, today) is not None
+    upcoming = None if available_today else next_available_from(theme, state, today)
+    if not entitled:
+        return AvailabilityReason.subscription_restricted, upcoming
+    if state is None or not state.enabled:
+        return AvailabilityReason.theme_disabled, None
+    if available_today:
+        return AvailabilityReason.available, None
+    if upcoming is not None:
+        return AvailabilityReason.scheduled, upcoming
+    return AvailabilityReason.outside_window, None
+
+
 def selection_is_valid(
     preference: PreferenceState,
     states: dict[ThemeKey, ThemeState],
@@ -405,6 +505,10 @@ class ThemeOption:
     available_until: datetime | None
     # A seasonal theme the person is not entitled to choose in this Home.
     locked: bool = False
+    availability_reason: AvailabilityReason = AvailabilityReason.available
+    # The next local date the theme becomes available, when not available
+    # today and a later window is scheduled.
+    available_from: date | None = None
 
 
 @dataclass(frozen=True)
@@ -435,6 +539,9 @@ def evaluate(
     for key, definition in THEMES.items():
         occurrence = availability(key, states.get(key), today)
         options[key] = occurrence
+        reason, available_from = availability_reason(
+            key, states.get(key), today, entitlement.entitled
+        )
         rows.append(
             ThemeOption(
                 key=key,
@@ -447,6 +554,8 @@ def evaluate(
                     else None
                 ),
                 locked=definition.seasonal and not entitlement.entitled,
+                availability_reason=reason,
+                available_from=available_from,
             )
         )
     # Availability and selections only change at a local midnight, when a
@@ -693,6 +802,12 @@ async def update_user_preferences(
         select(UserThemePreference).where(UserThemePreference.user_id == user_id).with_for_update()
     )
     assert row is not None
+    # Share-lock the platform theme rows before reading them. Every PCC
+    # change locks its theme row exclusively, so a selection and a disable
+    # (or schedule change) never interleave: either this update sees the
+    # change, or the change waits for this update and its selection reset
+    # covers the selection written here.
+    await db.execute(select(PlatformTheme.id).with_for_update(read=True))
     states = await load_theme_states(db)
     if (
         row.selected_theme is not None
@@ -712,6 +827,13 @@ async def update_user_preferences(
         selected_theme_given=selected_theme_given,
         entitlement=entitlement,
     )
+    if updated.selected_theme is not None and updated.selected_at is not None:
+        reset_at = states[ThemeKey(updated.selected_theme)].selections_reset_at
+        if reset_at is not None and updated.selected_at <= reset_at:
+            # A selection made now, while the theme is available, must count
+            # as after the last reset even if this process's clock is behind
+            # the one that recorded it.
+            updated = replace(updated, selected_at=reset_at + timedelta(microseconds=1))
     row.seasonal_themes_enabled = updated.seasonal_themes_enabled
     row.selected_theme = updated.selected_theme
     row.selected_at = updated.selected_at

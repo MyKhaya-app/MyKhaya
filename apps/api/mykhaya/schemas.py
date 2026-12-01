@@ -29,7 +29,7 @@ from mykhaya.models import (
     SupportTicketStatus,
     SupportTicketType,
 )
-from mykhaya.themes import ThemeKey
+from mykhaya.themes import AvailabilityReason, ThemeKey
 
 
 class StrictModel(BaseModel):
@@ -323,6 +323,15 @@ class AppearanceThemeOption(BaseModel):
     # requested Home (Free plan, or no entitlement there). Classic is never
     # locked. A locked theme may still be previewed.
     locked: bool = False
+    # The authoritative reason this theme can or cannot be chosen today, in
+    # the person's effective timezone (mykhaya.themes.AvailabilityReason):
+    # available, subscription_restricted, theme_disabled, scheduled or
+    # outside_window. Classic is always "available". Clients must treat an
+    # unknown value as "not available right now".
+    availability_reason: AvailabilityReason = AvailabilityReason.available
+    # The next local date (YYYY-MM-DD) the theme becomes available, when it
+    # is not available today and a later window is scheduled; otherwise null.
+    available_from: date | None = None
 
 
 class AppearanceResponse(BaseModel):

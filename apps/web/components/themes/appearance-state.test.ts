@@ -61,6 +61,23 @@ describe("parseAppearance", () => {
     const parsed = parseAppearance(newer);
     expect(parsed?.themes.at(-1)).toMatchObject({ key: "spring", locked: false });
   });
+
+  it("accepts the Phase 4 reason fields, and their absence (an older server)", () => {
+    const withReason = {
+      ...SAMPLE,
+      themes: SAMPLE.themes.map((option) => ({ ...option, availability_reason: "scheduled", available_from: "2027-12-01" })),
+    };
+    expect(parseAppearance(withReason)?.themes[1]).toMatchObject({ availability_reason: "scheduled", available_from: "2027-12-01" });
+    expect(parseAppearance({ ...SAMPLE, themes: SAMPLE.themes.map((option) => ({ ...option, available_from: null })) })).not.toBeNull();
+    expect(parseAppearance(SAMPLE)).not.toBeNull();
+  });
+
+  it.each([
+    ["a non-string reason", { availability_reason: 3 }],
+    ["an instant instead of a local date", { available_from: "2027-12-01T00:00:00Z" }],
+  ])("rejects %s (treated as Classic)", (_label, extra) => {
+    expect(parseAppearance({ ...SAMPLE, themes: [{ ...SAMPLE.themes[0], ...extra }] })).toBeNull();
+  });
 });
 
 describe("validityMs", () => {

@@ -31,7 +31,7 @@ Exceptional future content access requires a separate design: record scope, elev
 
 ## Personal app themes
 
-Modules & Features shows **App themes** (`app_themes`) as a global switch only: it is a per-person capability, so PCC's per-Home feature control refuses it (409) and no Home override can exist ([ADR 0015](adr/0015-personal-app-themes.md)). Per-theme kill switches and availability windows are stored in `platform_themes` / `platform_theme_windows`; their PCC → Platform → Themes screen is a later phase and must use operator roles, recent authentication, a reason, `platform_audit`, `mykhaya.themes.validate_window`, and set `selections_reset_at` whenever it disables a theme. See [Personal app themes](app-themes.md).
+Modules & Features shows **App themes** (`app_themes`) as a global switch only: it is a per-person capability, so PCC's per-Home feature control refuses it (409) and no Home override can exist ([ADR 0015](adr/0015-personal-app-themes.md)). Per-theme kill switches and availability windows are stored in `platform_themes` / `platform_theme_windows`; they are managed in **Platform → Themes**. Every operator role can view, and only Owner and Administrator can change. Changes require recent authentication, a reason and confirmation, are recorded in `platform_audit` (`app_theme.*`), and are validated server-side (`mykhaya.theme_admin`). Classic MyKhaya is protected and cannot be changed. Disabling a theme resets every selection (`selections_reset_at`). No CSS, HTML, scripts, URLs or artwork can be supplied. In Modules & Features, App themes is classified as a "Platform capability". See [Personal app themes](app-themes.md).
 
 ## SMTP configuration precedence
 

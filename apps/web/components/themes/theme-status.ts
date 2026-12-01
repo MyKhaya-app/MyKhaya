@@ -13,8 +13,6 @@ export interface ThemeCatalogueEntry {
   description: string;
   /** Classic: the permanent, standard theme. */
   standard?: boolean;
-  /** Seasonal themes: the month they normally run in and its wording. */
-  season?: { month: number; label: string };
 }
 
 /** Display copy for registered themes only. Nothing unregistered is listed. */
@@ -25,7 +23,6 @@ export const THEME_CATALOGUE: Readonly<Record<ThemeKey, ThemeCatalogueEntry>> = 
   },
   christmas: {
     description: "A festive touch for the Christmas season.",
-    season: { month: 12, label: "Available each year from 1 December to 31 December." },
   },
 };
 
@@ -40,9 +37,9 @@ export type ThemeSituation =
   | "seasonal_off"
   /** Not included in the active Home's plan. */
   | "locked"
-  /** Outside its season. */
+  /** Not available today; MyKhaya has scheduled it for a later date. */
   | "out_of_season"
-  /** In season but not being offered at the moment (switched off by MyKhaya). */
+  /** Not being offered at the moment (switched off, or nothing scheduled). */
   | "not_offered"
   /** Chosen and eligible, but this version of the app cannot show it yet. */
   | "saved_not_shown"
@@ -65,7 +62,6 @@ export interface ThemeContext {
   entitled: boolean;
   effectiveTheme: ThemeKey;
   timezone: string | null;
-  now: Date;
 }
 
 function lastDay(availableUntil: string, timezone: string | null): string | null {
@@ -79,16 +75,18 @@ function lastDay(availableUntil: string, timezone: string | null): string | null
   }).format(new Date(end - 1));
 }
 
-function localMonth(now: Date, timezone: string | null): number {
-  const month = new Intl.DateTimeFormat("en-GB", {
-    month: "numeric",
-    ...(timezone ? { timeZone: timezone } : {}),
-  }).format(now);
-  return Number(month);
+/** A server local date (YYYY-MM-DD) as "1 December". Already local: no
+ * timezone conversion is applied. */
+function localDay(value: string | null | undefined): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = Date.parse(`${value}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return null;
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(
+    new Date(parsed),
+  );
 }
 
 export function themeStatus(option: AppearanceThemeOption, context: ThemeContext): ThemeStatus {
-  const catalogue = THEME_CATALOGUE[option.key];
   if (!option.seasonal) {
     // Classic is "in use" only when nothing else is chosen. With a seasonal
     // choice saved (even one this version cannot show yet), choosing Classic
@@ -101,23 +99,31 @@ export function themeStatus(option: AppearanceThemeOption, context: ThemeContext
       canSelect: !inUse,
     };
   }
+  // Availability wording comes only from the server's answer (never from
+  // the device's date): the current window's end, or the next scheduled day.
+  const from = localDay(option.available_from);
   const availability = option.available
     ? option.available_until
       ? `Available until ${lastDay(option.available_until, context.timezone) ?? "the end of the season"}.`
       : "Available now."
-    : (catalogue?.season?.label ?? null);
+    : from
+      ? `Available from ${from}.`
+      : null;
   const status = (situation: ThemeSituation, label: string, canSelect = false): ThemeStatus => ({
     situation,
     label,
     availability,
     canSelect,
   });
-  if (option.locked || !context.entitled) return status("locked", INCLUDED_WITH_PLANS);
+  if (option.locked || !context.entitled || option.availability_reason === "subscription_restricted") {
+    return status("locked", INCLUDED_WITH_PLANS);
+  }
   if (!option.available) {
-    const inSeason = catalogue?.season ? localMonth(context.now, context.timezone) === catalogue.season.month : false;
-    return inSeason
-      ? status("not_offered", "Not available at the moment.")
-      : status("out_of_season", "Not in season right now.");
+    // The server's reason decides; an unknown or missing reason (an older
+    // or newer server) reads as "not available right now".
+    return option.availability_reason === "scheduled" && from
+      ? status("out_of_season", "Not in season right now.")
+      : status("not_offered", "Not available at the moment.");
   }
   const supported = isClientSupported(option.key);
   if (context.selectedTheme === option.key) {
