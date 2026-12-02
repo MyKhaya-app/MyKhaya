@@ -323,7 +323,9 @@ Xcode builds, `validate-ios-environments.sh` (with real `xcodebuild` output) and
    for a production run. It prints tool versions for the handoff.
 4. Validate with `pnpm --filter @mykhaya/ios-shell test`,
    `sh scripts/validate-ios-environments.sh` from `apps/ios-shell`, and
-   `swift test` in `native/WidgetCore` where changed.
+   `swift test` in `native/WidgetCore` where changed. For app icon changes,
+   also run `bash scripts/validate-alternate-icons.sh <commit>`; see
+   [iOS alternate app icons](../mobile/ios-alternate-icons.md).
 5. Open `ios/App/App.xcodeproj`. Select `MyKhaya-Dev` (runs `Debug-Dev`) or
    `MyKhaya-Prod` (runs `Debug-Prod`). `MyKhayaWidgets-*` schemes build the
    widget alone and are not the app.

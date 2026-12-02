@@ -742,11 +742,11 @@ colour, navigation or component changes, and no animation.
   static import, so Next.js serves it content-hashed from
   `/_next/static/media/` on every host, including the PCC admin host (whose
   middleware serves no `/images/` path), with no middleware or CSP change. The
-  supplied source files stay separate in `public/images/theme/`, are not
-  referenced by the app, and are not committed. Both files are also listed
-  by name in `.dockerignore`, so a local image build from a working copy
-  that holds them never ships them. `Christmas-Dark.png` is
-  reserved for the Phase 6 iOS dark icon.
+  supplied source files are kept, unchanged, in `public/images/theme/`.
+  They are tracked in Git (Owner decision, 2 December 2026) but not
+  referenced by the app. Both files are listed by name in `.dockerignore`,
+  so no web image ships them. `Christmas-Dark.png` is the source of the iOS
+  dark icon.
 - **Decorations.** Static, hand-authored inline SVG, like the Classic
   decorations: no scripts, links, external references, styles, filters or
   animation, and no request. Each reuses its slot's existing class, so the
@@ -804,8 +804,9 @@ the web get the in-app theme only.
 - `Assets.xcassets/AppIcon-Christmas.appiconset` mirrors the primary
   `AppIcon` set: a 1024 x 1024 light image, a 1024 x 1024 dark image and an
   empty tinted slot. The images are byte-identical copies of the supplied
-  `Christmas-Light.png` and `Christmas-Dark.png`. The originals stay in
-  `apps/web/public/images/theme/`, untracked and unchanged.
+  `Christmas-Light.png` and `Christmas-Dark.png`. The originals are tracked,
+  unchanged, in `apps/web/public/images/theme/`. Git stores identical
+  content once, so the copies add no repository size.
 - The App target's four configurations set
   `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Christmas"`, next
   to the unchanged `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` and
@@ -926,7 +927,32 @@ cancellable; the buttons are disabled until iOS answers.
 
 **Validation.** Only `xcodebuild` on a Mac and physical devices can prove that
 the icon compiles, appears and switches. `apps/ios-shell/src/alternate-app-icon.test.ts`
-checks the committed configuration on any OS.
+checks the committed configuration on any OS. On the Mac,
+`apps/ios-shell/scripts/validate-alternate-icons.sh` is the build and
+compiled-metadata gate. [iOS alternate app icons](../mobile/ios-alternate-icons.md)
+is the runbook and the physical-device checklist.
+
+## Known limitations of the native icon (Phase 6, accepted)
+
+- **Offline restoration.** The iOS shell loads the live web app (no bundled
+  copy, no service worker), and every App Themes route is dynamic. Classic
+  restoration therefore needs the MyKhaya web app to be reachable:
+  - A cold start with no connection shows no MyKhaya interface, so no
+    restoration is possible until the connection returns.
+  - If the connection drops while the app is running, the restore controls
+    keep working only while App Themes is already on screen. Opening it from
+    More needs the server.
+  - A partial failure (the web app loads but the theme or Home-access
+    requests fail) is covered: the page shows the restore-only card.
+  - Nothing is lost by waiting: the icon stays as it is until the person
+    restores it. Changing this would need new native UI, which needs Owner
+    approval first.
+- **Unrecognised icons.** An icon this build doesn't recognise (`unknown`,
+  for example a seasonal icon added by a later build and then downgraded)
+  doesn't keep the More row. If the page is reached, it offers only Classic
+  and describes the icon as "a seasonal icon". When more seasonal icons are
+  added, add each one to both allowlists, so it is recognised rather than
+  `unknown`.
 
 ## Not yet implemented (after Phase 6)
 

@@ -30,8 +30,8 @@ backups/
 **/.pytest_cache/
 **/.ruff_cache/
 
-# Supplied seasonal source artwork (Seasonal Themes). Kept locally and
-# untracked; the app ships only the optimised derivative under
+# Supplied seasonal source artwork (Seasonal Themes). Tracked in Git but
+# not used by the app, which ships only the optimised derivative under
 # apps/web/components/themes/assets/ and the iOS asset-catalogue copies, so the
 # originals are never build inputs. Exact files only: everything else in
 # public/ is still sent.
