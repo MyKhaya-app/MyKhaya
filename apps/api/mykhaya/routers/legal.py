@@ -24,6 +24,7 @@ from mykhaya.db import get_db
 from mykhaya.dependencies import AuthContext, auth_context, require_adult_session
 from mykhaya.legal import (
     ActionRecordStatus,
+    canonical_document_key,
     child_document_status,
     child_profile_by_membership_id,
     current_published_version,
@@ -31,6 +32,7 @@ from mykhaya.legal import (
     guardian_document_status,
     is_guardian_of,
     own_child_profile,
+    resolve_document,
     user_document_status,
 )
 from mykhaya.legal_evidence import queue_acceptance_evidence
@@ -95,7 +97,7 @@ async def public_documents(db: AsyncSession = Depends(get_db)) -> list[PublicLeg
             continue
         result.append(
             PublicLegalDocumentSummary(
-                key=document.key,
+                key=canonical_document_key(document.key),
                 display_name=document.display_name,
                 audience=document.audience,
                 scope=document.scope,
@@ -113,16 +115,14 @@ async def public_documents(db: AsyncSession = Depends(get_db)) -> list[PublicLeg
 async def public_document_content(
     key: str, db: AsyncSession = Depends(get_db)
 ) -> PublicLegalDocumentContent:
-    document = await db.scalar(
-        select(LegalDocument).where(LegalDocument.key == key, LegalDocument.archived_at.is_(None))
-    )
+    document = await resolve_document(db, key)
     if document is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That document could not be found.")
     current = await current_published_version(db, document)
     if current is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That document has not been published yet.")
     return PublicLegalDocumentContent(
-        key=document.key,
+        key=canonical_document_key(document.key),
         display_name=document.display_name,
         version=current.version,
         effective_date=current.effective_date,
@@ -278,7 +278,7 @@ async def record_acceptance(
     settings: Settings = Depends(get_settings),
 ) -> LegalDocumentStatusResponse:
     require_adult_session(auth)
-    document = await db.scalar(select(LegalDocument).where(LegalDocument.key == body.document_key))
+    document = await resolve_document(db, body.document_key)
     if document is None or document.audience != LegalAudience.adult:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That document could not be found.")
     version = await _load_published_version(db, body.document_version_id)

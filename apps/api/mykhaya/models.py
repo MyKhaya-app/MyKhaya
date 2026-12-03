@@ -2079,6 +2079,7 @@ class LegalDocumentVersionStatus(StrEnum):
     scheduled = "scheduled"
     published = "published"
     superseded = "superseded"
+    unpublished = "unpublished"
 
 
 class LegalReacceptanceScope(StrEnum):
@@ -2226,6 +2227,20 @@ class LegalDocumentVersion(UuidTimeMixin, Base):
             "document_id", "version_sequence", name="uq_legal_document_version_sequence"
         ),
         Index("ix_legal_document_versions_document_status", "document_id", "status"),
+        Index(
+            "uq_legal_active_published_version",
+            "document_id",
+            "is_test",
+            unique=True,
+            postgresql_where=text("status = 'published'"),
+        ),
+        Index(
+            "uq_legal_scheduled_version",
+            "document_id",
+            "is_test",
+            unique=True,
+            postgresql_where=text("status = 'scheduled'"),
+        ),
     )
 
     document_id: Mapped[uuid.UUID] = mapped_column(

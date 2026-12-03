@@ -2018,6 +2018,21 @@ html.native-shell .bottom-nav {
   padding: max(1.75rem, var(--safe-top)) max(1.25rem, var(--safe-right)) 2.5rem
     max(1.25rem, var(--safe-left));
 }
+.legal-document-page {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.legal-document-page > .page-heading {
+  align-items: flex-start;
+  min-width: 0;
+}
+.legal-document-page > .page-heading h1,
+.legal-document-page > .page-heading p {
+  max-width: 100%;
+  min-width: 0;
+}
 /* One coherent safe-area strategy (see --safe-top/--safe-bottom/--safe-left/
    --safe-right, defined once in :root above): every top-level page
    container applies its own inset directly with `max()` against its

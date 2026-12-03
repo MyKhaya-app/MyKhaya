@@ -39,6 +39,7 @@ export default function LegalOverviewPage() {
   const published =
     documents?.filter((doc) => doc.published_version).length ?? 0;
   const drafts = documents?.filter((doc) => doc.draft_version).length ?? 0;
+  const scheduled = documents?.filter((doc) => doc.scheduled_version).length ?? 0;
   const reacceptanceRequired =
     documents?.filter(
       (doc) =>
@@ -82,6 +83,8 @@ export default function LegalOverviewPage() {
           <CcBadge tone={versionStatusTone(row.published_version.status)}>
             {versionStatusLabel(row.published_version.status)}
           </CcBadge>
+        ) : row.scheduled_version ? (
+          <CcBadge tone="info">Scheduled</CcBadge>
         ) : (
           <CcBadge tone="neutral">Not published</CcBadge>
         ),
@@ -155,6 +158,10 @@ export default function LegalOverviewPage() {
           <div className="cc-legal-card">
             <strong>{documents ? drafts : "—"}</strong>
             <span>Drafts in progress</span>
+          </div>
+          <div className="cc-legal-card">
+            <strong>{documents ? scheduled : "—"}</strong>
+            <span>Scheduled</span>
           </div>
           <div className="cc-legal-card">
             <strong>{documents ? reacceptanceRequired : "—"}</strong>

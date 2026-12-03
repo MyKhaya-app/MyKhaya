@@ -54,6 +54,22 @@ async def archive_document(admin: AsyncClient, document_id: str) -> None:
     in later test runs against this same shared database — see
     guardian_authorisation_satisfied, which only ever considers
     non-archived documents."""
+    document = await admin_unsafe(
+        admin,
+        "GET",
+        f"/api/v1/platform/legal/documents/{document_id}",
+    )
+    assert document.status_code == 200, document.text
+    published = document.json().get("published_version")
+    if published:
+        withdrawn = await admin_unsafe(
+            admin,
+            "POST",
+            f"/api/v1/platform/legal/documents/{document_id}/versions/"
+            f"{published['id']}/unpublish",
+            json={"reason": "Automated test cleanup"},
+        )
+        assert withdrawn.status_code == 200, withdrawn.text
     response = await admin_unsafe(
         admin,
         "POST",

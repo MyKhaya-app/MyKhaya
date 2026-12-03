@@ -7,7 +7,8 @@ export type LegalVersionStatus =
   | "draft"
   | "scheduled"
   | "published"
-  | "superseded";
+  | "superseded"
+  | "unpublished";
 export type LegalReacceptanceScope =
   | "none"
   | "new_users_only"
@@ -48,6 +49,7 @@ export type LegalDocument = {
   published_version: LegalDocumentVersionSummary | null;
   test_published_version?: LegalDocumentVersionSummary | null;
   draft_version: LegalDocumentVersionSummary | null;
+  scheduled_version?: LegalDocumentVersionSummary | null;
 };
 
 export function versionStatusLabel(status: LegalVersionStatus): string {
@@ -60,6 +62,8 @@ export function versionStatusLabel(status: LegalVersionStatus): string {
       return "Published";
     case "superseded":
       return "Superseded";
+    case "unpublished":
+      return "Unpublished";
   }
 }
 
@@ -73,6 +77,8 @@ export function versionStatusTone(status: LegalVersionStatus): CcBadgeTone {
       return "success";
     case "superseded":
       return "neutral";
+    case "unpublished":
+      return "warning";
   }
 }
 

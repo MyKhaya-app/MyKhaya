@@ -124,6 +124,7 @@ class PlatformLegalDocumentResponse(BaseModel):
     archived_at: datetime | None
     published_version: PlatformLegalDocumentVersionSummary | None = None
     test_published_version: PlatformLegalDocumentVersionSummary | None = None
+    scheduled_version: PlatformLegalDocumentVersionSummary | None = None
     draft_version: PlatformLegalDocumentVersionSummary | None = None
 
 
@@ -172,6 +173,10 @@ class PlatformLegalPublishRequest(StrictModel):
 
 
 class PlatformLegalArchiveRequest(StrictModel):
+    reason: str = Field(min_length=10, max_length=500)
+
+
+class PlatformLegalUnpublishRequest(StrictModel):
     reason: str = Field(min_length=10, max_length=500)
 
 

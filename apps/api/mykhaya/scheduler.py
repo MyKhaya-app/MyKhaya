@@ -15,6 +15,7 @@ from mykhaya.db import SessionFactory
 from mykhaya.docs_sync import run_forever as run_docs_sync
 from mykhaya.family_retention import scan_family_retention
 from mykhaya.home_migration_pcc import purge_expired_packages
+from mykhaya.legal import activate_due_legal_versions
 from mykhaya.managed_demo_homes import ManagedDemoService
 from mykhaya.models import OperationalHeartbeat, OutboxEvent, PlatformSetting
 from mykhaya.monitoring.engine import run_forever as run_monitoring
@@ -107,6 +108,7 @@ async def run() -> None:
                 await sync_stripe_webhook_ips(db)
                 await scan_family_retention(db)
                 await sync_due_holiday_sources(db)
+                await activate_due_legal_versions(db)
                 maintenance_date = datetime.now(UTC).date()
                 if _last_usage_maintenance_date != maintenance_date:
                     await purge_expired_usage_events(db)

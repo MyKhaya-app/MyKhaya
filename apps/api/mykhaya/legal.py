@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime
 
 import structlog
 from fastapi import HTTPException, status
@@ -38,6 +38,34 @@ from mykhaya.models import (
 
 log = structlog.get_logger("legal")
 
+CANONICAL_DOCUMENT_KEYS = {"terms_and_conditions": "terms"}
+
+
+def canonical_document_key(key: str) -> str:
+    """Return the stable public identity for a legal document key."""
+    return CANONICAL_DOCUMENT_KEYS.get(key, key)
+
+
+async def resolve_document(
+    db: AsyncSession, key: str, *, include_archived: bool = False
+) -> LegalDocument | None:
+    """Resolve a document through its canonical identity.
+
+    The legacy Terms key remains readable for old clients and acceptance
+    history, but canonical ``terms`` always wins when both rows exist.
+    """
+    canonical = canonical_document_key(key)
+    keys = {canonical, key}
+    if canonical == "terms":
+        keys.add("terms_and_conditions")
+    statement = select(LegalDocument).where(
+        LegalDocument.key.in_(keys),
+    )
+    if not include_archived:
+        statement = statement.where(LegalDocument.archived_at.is_(None))
+    rows = list((await db.scalars(statement.order_by(LegalDocument.key))).all())
+    return next((row for row in rows if row.key == canonical), rows[0] if rows else None)
+
 
 async def current_published_version(
     db: AsyncSession, document: LegalDocument, *, is_test: bool = False
@@ -46,13 +74,62 @@ async def current_published_version(
     version of a document is ever `published` at a time (publishing a new
     one supersedes whichever version held that status), so this is a plain
     equality lookup, not a "latest by date" guess."""
+    today = datetime.now(UTC).date()
     return await db.scalar(
         select(LegalDocumentVersion).where(
             LegalDocumentVersion.document_id == document.id,
             LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
             LegalDocumentVersion.is_test.is_(is_test),
+            (LegalDocumentVersion.effective_date.is_(None))
+            | (LegalDocumentVersion.effective_date <= today),
+        ).order_by(
+            LegalDocumentVersion.effective_date.desc().nullslast(),
+            LegalDocumentVersion.version_sequence.desc(),
         )
     )
+
+
+async def activate_due_legal_versions(db: AsyncSession, *, today: date | None = None) -> int:
+    """Idempotently activate every due scheduled version.
+
+    The scheduler can safely repeat this after downtime. Row locks and the
+    active-version uniqueness constraint make concurrent runs converge.
+    """
+    effective_today = today or datetime.now(UTC).date()
+    due = list(
+        (
+            await db.scalars(
+                select(LegalDocumentVersion)
+                .where(
+                    LegalDocumentVersion.status == LegalDocumentVersionStatus.scheduled,
+                    LegalDocumentVersion.effective_date.is_not(None),
+                    LegalDocumentVersion.effective_date <= effective_today,
+                )
+                .order_by(LegalDocumentVersion.version_sequence)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+    )
+    activated = 0
+    for version in due:
+        current = await db.scalar(
+            select(LegalDocumentVersion)
+            .where(
+                LegalDocumentVersion.document_id == version.document_id,
+                LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
+                LegalDocumentVersion.is_test.is_(version.is_test),
+            )
+            .with_for_update()
+        )
+        now = datetime.now(UTC)
+        if current is not None and current.id != version.id:
+            current.status = LegalDocumentVersionStatus.superseded
+            current.superseded_at = now
+            current.superseded_by_version_id = version.id
+        version.status = LegalDocumentVersionStatus.published
+        version.published_at = version.published_at or now
+        activated += 1
+    return activated
 
 
 async def next_version_sequence(db: AsyncSession, document_id: uuid.UUID) -> int:
@@ -190,7 +267,7 @@ def _status_from_records(
     last_acceptance, last_version = records[0] if records else (None, None)
     if current is None or not document.acceptance_required:
         return ActionRecordStatus(
-            document_key=document.key,
+            document_key=canonical_document_key(document.key),
             display_name=document.display_name,
             audience=document.audience,
             action_verb=verb,
@@ -212,7 +289,7 @@ def _status_from_records(
     # acceptance of the same published version without manufacturing a new
     # row. Context is deliberately not part of this identity: it records where
     # acceptance happened, not whether the document/version was accepted.
-    compatible_terms_version = document.key == "terms" and any(
+    compatible_terms_version = canonical_document_key(document.key) == "terms" and any(
         version.version == current.version for _, version in records
     )
     satisfied = (
@@ -221,7 +298,7 @@ def _status_from_records(
         or _grandfathered(current.reacceptance_scope, bool(records))
     )
     return ActionRecordStatus(
-        document_key=document.key,
+        document_key=canonical_document_key(document.key),
         display_name=document.display_name,
         audience=document.audience,
         action_verb=verb,
@@ -344,7 +421,9 @@ async def validate_signup_acceptances(
             or the client sent something stale/incorrect).
     """
     required = await required_adult_documents(db, beta=beta)
-    submitted_by_key = dict(submitted)
+    submitted_by_key = {
+        canonical_document_key(key): version_id for key, version_id in submitted
+    }
     resolved: list[ResolvedSignupAcceptance] = []
     for document in required:
         current = await current_published_version(db, document)
@@ -358,7 +437,7 @@ async def validate_signup_acceptances(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "Account creation is temporarily unavailable. Please try again shortly.",
             )
-        submitted_version_id = submitted_by_key.get(document.key)
+        submitted_version_id = submitted_by_key.get(canonical_document_key(document.key))
         if submitted_version_id is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,

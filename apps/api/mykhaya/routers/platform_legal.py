@@ -34,6 +34,7 @@ from mykhaya.legal_schemas import (
     PlatformLegalDraftCreate,
     PlatformLegalDraftUpdate,
     PlatformLegalPublishRequest,
+    PlatformLegalUnpublishRequest,
 )
 from mykhaya.legal_test_mode import configuration
 from mykhaya.models import (
@@ -115,6 +116,13 @@ async def _document_response(
             LegalDocumentVersion.status == LegalDocumentVersionStatus.draft,
         )
     )
+    scheduled = await db.scalar(
+        select(LegalDocumentVersion).where(
+            LegalDocumentVersion.document_id == document.id,
+            LegalDocumentVersion.status == LegalDocumentVersionStatus.scheduled,
+            LegalDocumentVersion.is_test.is_(False),
+        )
+    )
     return PlatformLegalDocumentResponse(
         id=document.id,
         key=document.key,
@@ -128,6 +136,7 @@ async def _document_response(
         test_published_version=(
             await _version_summary(db, test_published) if test_published else None
         ),
+        scheduled_version=await _version_summary(db, scheduled) if scheduled else None,
         draft_version=await _version_summary(db, draft) if draft else None,
     )
 
@@ -162,6 +171,11 @@ async def create_document(
     context: PlatformContext = Depends(require_roles(*OPERATORS)),
     db: AsyncSession = Depends(get_db),
 ) -> PlatformLegalDocumentResponse:
+    if body.key == "terms_and_conditions":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Use the canonical legal document key 'terms'.",
+        )
     existing = await db.scalar(select(LegalDocument).where(LegalDocument.key == body.key))
     if existing is not None:
         raise HTTPException(
@@ -245,6 +259,9 @@ async def create_draft(
     exists. Either way the published version (if any) is left untouched;
     see the module docstring."""
     document = await _load_document(db, document_id)
+    await db.execute(
+        select(LegalDocument.id).where(LegalDocument.id == document_id).with_for_update()
+    )
     existing_draft = await db.scalar(
         select(LegalDocumentVersion).where(
             LegalDocumentVersion.document_id == document_id,
@@ -404,6 +421,13 @@ async def publish_version(
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a draft version can be published.")
 
     now = datetime.now(UTC)
+    # Serialize publication for this document. This also makes sequence and
+    # supersession deterministic when two PCC operators act concurrently.
+    await db.execute(
+        select(LegalDocument.id)
+        .where(LegalDocument.id == document_id)
+        .with_for_update()
+    )
     currently_published = await db.scalar(
         select(LegalDocumentVersion).where(
             LegalDocumentVersion.document_id == document_id,
@@ -411,6 +435,28 @@ async def publish_version(
             LegalDocumentVersion.is_test.is_(body.is_test),
         )
     )
+    effective_date = (
+        body.effective_date if body.effective_date is not None else version.effective_date
+    )
+    if effective_date is not None and effective_date > datetime.now(UTC).date():
+        version.status = LegalDocumentVersionStatus.scheduled
+        version.is_test = body.is_test
+        version.effective_date = effective_date
+        version.reacceptance_scope = body.reacceptance_scope
+        await db.flush()
+        await db.commit()
+        await db.refresh(version)
+        summary = await _version_summary(db, version)
+        return PlatformLegalDocumentVersionDetail(
+            **summary.model_dump(),
+            content_markdown=version.content_markdown,
+            created_by_administrator_id=version.created_by_administrator_id,
+            updated_by_administrator_id=version.updated_by_administrator_id,
+            published_by_administrator_id=version.published_by_administrator_id,
+            superseded_at=version.superseded_at,
+            superseded_by_version_id=version.superseded_by_version_id,
+        )
+
     if currently_published is not None:
         currently_published.status = LegalDocumentVersionStatus.superseded
         currently_published.superseded_at = now
@@ -430,8 +476,8 @@ async def publish_version(
     version.published_at = now
     version.published_by_administrator_id = context.administrator.id
     version.reacceptance_scope = body.reacceptance_scope
-    if body.effective_date is not None:
-        version.effective_date = body.effective_date
+    if effective_date is not None:
+        version.effective_date = effective_date
     await db.flush()
     platform_audit(
         db,
@@ -463,6 +509,84 @@ async def publish_version(
     )
 
 
+@router.post(
+    "/documents/{document_id}/versions/{version_id}/unpublish",
+    response_model=PlatformLegalDocumentVersionDetail,
+)
+async def unpublish_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: PlatformLegalUnpublishRequest,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformLegalDocumentVersionDetail:
+    require_recent_auth(context, settings)
+    version = await _load_version(db, version_id)
+    if version.document_id != document_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That document version could not be found.")
+    if version.status != LegalDocumentVersionStatus.published:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Only a published version can be unpublished."
+        )
+    await db.execute(
+        select(LegalDocument.id)
+        .where(LegalDocument.id == document_id)
+        .with_for_update()
+    )
+    version.status = LegalDocumentVersionStatus.unpublished
+    version.superseded_at = None
+    version.superseded_by_version_id = None
+    platform_audit(
+        db,
+        request,
+        context,
+        "legal_document.unpublished",
+        "legal_document_version",
+        version.id,
+        reason=body.reason,
+    )
+    await db.commit()
+    await db.refresh(version)
+    summary = await _version_summary(db, version)
+    return PlatformLegalDocumentVersionDetail(
+        **summary.model_dump(),
+        content_markdown=version.content_markdown,
+        created_by_administrator_id=version.created_by_administrator_id,
+        updated_by_administrator_id=version.updated_by_administrator_id,
+        published_by_administrator_id=version.published_by_administrator_id,
+        superseded_at=version.superseded_at,
+        superseded_by_version_id=version.superseded_by_version_id,
+    )
+
+
+@router.post(
+    "/documents/{document_id}/versions/{version_id}/restore",
+    response_model=PlatformLegalDocumentVersionDetail,
+)
+async def restore_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: PlatformLegalPublishRequest,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformLegalDocumentVersionDetail:
+    """Restore an unpublished immutable version through the normal publisher."""
+    version = await _load_version(db, version_id)
+    if version.document_id != document_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That document version could not be found.")
+    if version.status != LegalDocumentVersionStatus.unpublished:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Only an unpublished version can be restored."
+        )
+    version.status = LegalDocumentVersionStatus.draft
+    await db.flush()
+    return await publish_version(document_id, version_id, body, request, context, db, settings)
+
+
 @router.post("/documents/{document_id}/archive", response_model=PlatformLegalDocumentResponse)
 async def archive_document(
     document_id: uuid.UUID,
@@ -474,6 +598,17 @@ async def archive_document(
 ) -> PlatformLegalDocumentResponse:
     require_recent_auth(context, settings)
     document = await _load_document(db, document_id)
+    if document.acceptance_required and await db.scalar(
+        select(LegalDocumentVersion.id).where(
+            LegalDocumentVersion.document_id == document_id,
+            LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
+            LegalDocumentVersion.is_test.is_(False),
+        )
+    ) is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Unpublish the required legal version before archiving this document.",
+        )
     document.archived_at = datetime.now(UTC)
     await db.flush()
     platform_audit(

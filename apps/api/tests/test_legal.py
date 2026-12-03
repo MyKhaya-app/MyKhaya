@@ -21,7 +21,7 @@ from test_platform_support import ADMIN_ORIGIN, admin_factory, admin_login, admi
 
 from mykhaya.config import get_settings
 from mykhaya.db import SessionFactory
-from mykhaya.legal import _status_from_records
+from mykhaya.legal import _status_from_records, canonical_document_key
 from mykhaya.main import app
 from mykhaya.models import (
     AdministrativeAuditEvent,
@@ -115,6 +115,11 @@ def test_legacy_terms_key_acceptance_satisfies_canonical_terms_version() -> None
     )
     assert status.required is True
     assert status.satisfied is True
+
+
+def test_terms_identity_is_canonical_for_legacy_clients() -> None:
+    assert canonical_document_key("terms") == "terms"
+    assert canonical_document_key("terms_and_conditions") == "terms"
 
 
 @pytest.fixture

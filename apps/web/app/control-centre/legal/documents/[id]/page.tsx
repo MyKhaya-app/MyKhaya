@@ -95,6 +95,7 @@ export default function LegalDocumentDetailPage({
   const [publishAsTest, setPublishAsTest] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [unpublishOpen, setUnpublishOpen] = useState(false);
 
   const { guarded, modal: reauthModal } = useReauthGuard();
 
@@ -134,6 +135,7 @@ export default function LegalDocumentDetailPage({
   const draftSummary = doc?.draft_version ?? null;
   const draftFull = versions?.find((v) => v.id === draftSummary?.id) ?? null;
   const publishedSummary = doc?.published_version ?? null;
+  const scheduledSummary = doc?.scheduled_version ?? null;
   const publishedFull =
     versions?.find((v) => v.id === publishedSummary?.id) ?? null;
 
@@ -305,6 +307,30 @@ export default function LegalDocumentDetailPage({
     }
   }
 
+  const unpublishAction = guarded(async (reason: string) => {
+    if (!publishedSummary) return;
+    await platformApi.post(
+      `/legal/documents/${id}/versions/${publishedSummary.id}/unpublish`,
+      { reason },
+    );
+    setUnpublishOpen(false);
+    setMessage("Published version withdrawn. Historical acceptances remain intact.");
+    await load();
+  });
+
+  async function submitUnpublish(formData: FormData) {
+    setError("");
+    try {
+      await unpublishAction(fieldValue(formData, "audit_reason"));
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError
+          ? cause.message
+          : "Could not withdraw this version.",
+      );
+    }
+  }
+
   const historyColumns: CcTableColumn<LegalDocumentVersionDetail>[] = [
     {
       key: "version",
@@ -427,7 +453,9 @@ export default function LegalDocumentDetailPage({
                         />
                       ) : (
                         <CcEmptyState>
-                          This document has never been published.
+                          {scheduledSummary
+                            ? `Version v${scheduledSummary.version} is scheduled for ${scheduledSummary.effective_date ?? "its effective date"}.`
+                            : "This document has never been published."}
                         </CcEmptyState>
                       )}
                     </CcCard>
@@ -449,12 +477,14 @@ export default function LegalDocumentDetailPage({
                             >
                               {versionStatusLabel(publishedSummary.status)}
                             </CcBadge>
+                          ) : scheduledSummary ? (
+                            <CcBadge tone="info">Scheduled</CcBadge>
                           ) : (
                             <CcBadge tone="neutral">Not published</CcBadge>
                           )}
                         </CcMetadataItem>
                         <CcMetadataItem label="Effective date">
-                          {publishedSummary?.effective_date ?? "—"}
+                          {publishedSummary?.effective_date ?? scheduledSummary?.effective_date ?? "—"}
                         </CcMetadataItem>
                         <CcMetadataItem label="Published">
                           {readableDate(publishedSummary?.published_at)}
@@ -501,6 +531,15 @@ export default function LegalDocumentDetailPage({
                               : publishedSummary
                                 ? "Create new version"
                                 : "Create first version"}
+                          </button>
+                        )}
+                        {publishedSummary && !doc.archived_at && (
+                          <button
+                            type="button"
+                            className="danger"
+                            onClick={() => setUnpublishOpen(true)}
+                          >
+                            Withdraw published version
                           </button>
                         )}
                       </div>
@@ -751,6 +790,18 @@ export default function LegalDocumentDetailPage({
           confirmLabel="Archive document"
           variant="destructive"
           onConfirm={submitArchive}
+        />
+
+        <CcConfirmDialog
+          open={unpublishOpen}
+          onClose={() => setUnpublishOpen(false)}
+          title={publishedSummary ? `Withdraw version v${publishedSummary.version}` : "Withdraw published version"}
+          description="This removes the version from public legal resolution. Required documents will fail closed until another version is published. Historical versions, acceptances and evidence are retained."
+          confirmLabel="Withdraw version"
+          reasonLabel="Reason for withdrawal (at least 10 characters)"
+          reasonHint="This reason is retained in the administrative audit trail."
+          variant="destructive"
+          onConfirm={submitUnpublish}
         />
 
         <CcConfirmDialogSimple
