@@ -3,7 +3,8 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 # Vehicle Report PDFs (WeasyPrint): Pango/HarfBuzz text layout only. No system
 # fonts are installed on purpose; reports embed the brand fonts below. The test
 # stage builds on this one, so its PDF tests render exactly as the runtime does.
-# These four exact Debian Security pins remediate CVE-2025-6020 without
+# These exact Debian Security pins remediate CVE-2025-6020 (the four PAM
+# packages), CVE-2026-124851 (libzstd1) and CVE-2026-85091 (zlib1g) without
 # upgrading unrelated OS packages. When Debian supersedes this version, update
 # both stage pins deliberately; a missing version then fails the build closed.
 RUN apt-get update \
@@ -12,6 +13,8 @@ RUN apt-get update \
 		libpam-modules-bin=1.5.2-6+deb12u3 \
 		libpam-runtime=1.5.2-6+deb12u3 \
 		libpam0g=1.5.2-6+deb12u3 \
+		libzstd1=1.5.4+dfsg2-5+deb12u1 \
+		zlib1g=1:1.2.13.dfsg-1+deb12u1 \
 		libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
 	&& rm -rf /var/lib/apt/lists/*
 # Brand fonts and logo for reports, copied (never fetched) from the web app.
@@ -69,6 +72,8 @@ RUN apt-get update \
 		libpam-modules-bin=1.5.2-6+deb12u3 \
 		libpam-runtime=1.5.2-6+deb12u3 \
 		libpam0g=1.5.2-6+deb12u3 \
+		libzstd1=1.5.4+dfsg2-5+deb12u1 \
+		zlib1g=1:1.2.13.dfsg-1+deb12u1 \
 		libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
 	&& rm -rf /var/lib/apt/lists/*
 COPY --from=builder /opt/mykhaya/report-assets /opt/mykhaya/report-assets

@@ -47,6 +47,26 @@ Those pins are deliberate fail-closed build inputs: when Debian supersedes the
 version, the pin must be reviewed and advanced to the next fixed version rather
 than silently resolving an unrelated package set.
 
+Alpine keeps only the newest build of each package in its repository, so an
+exact pin would break as soon as Alpine publishes the next fix. The web runtime
+therefore uses minimum versions (`apk add 'pkg>=fixed-version'`): the build
+still fails closed when the fixed version is unavailable, and nothing else is
+upgraded. Remove these floors once the pinned `node` base image includes them.
+JavaScript transitive dependencies are raised the same way with a major-scoped
+`pnpm.overrides` entry (for example `cross-spawn@7`).
+
+Current OS-package and transitive remediations (verify the fixed version in the
+distribution index or OSV before changing any of them):
+
+| Advisory | Package(s) | Fixed version | Where |
+|---|---|---|---|
+| CVE-2025-6020 | libpam-modules, libpam-modules-bin, libpam-runtime, libpam0g | 1.5.2-6+deb12u3 (exact) | `apps/api/Dockerfile`, both stages |
+| CVE-2026-124851 | libzstd1 | 1.5.4+dfsg2-5+deb12u1 (exact) | `apps/api/Dockerfile`, both stages |
+| CVE-2026-85091 | zlib1g | 1:1.2.13.dfsg-1+deb12u1 (exact) | `apps/api/Dockerfile`, both stages |
+| CVE-2026-140044 | busybox, busybox-binsh, ssl_client | ≥ 1.37.0-r32 | `apps/web/Dockerfile` runtime |
+| CVE-2026-107494, CVE-2026-124709 | libcrypto3, libssl3 | ≥ 3.5.10-r0 | `apps/web/Dockerfile` runtime |
+| CVE-2026-137199 (GHSA-ghv9-86vm-4v8m) | cross-spawn (build tooling, via eslint and @ionic/utils-subprocess) | ≥ 7.1.0 (resolves 7.1.2) | root `package.json` `pnpm.overrides` |
+
 Because Gitleaks scans every fetched ref, a release branch's security run can
 report a finding that exists only on another branch (for example `dev`). The
 candidate's `.gitleaksignore` must then carry that fingerprint too.
