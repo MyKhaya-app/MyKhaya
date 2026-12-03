@@ -38,6 +38,7 @@ file_store_volume_mounts() {
       support-attachments) key=support_attachment_data ;;
       vehicle-photos) key=vehicle_photo_data ;;
       meal-images) key=meal_image_data ;;
+      legal-evidence) key=legal_evidence_data ;;
       *) echo "Unknown file store: $store" >&2; return 1 ;;
     esac
     volume="$(docker volume ls -q \

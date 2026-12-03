@@ -70,7 +70,7 @@ the old key as compromised.
 2. Record current image digests and migration revision.
 3. Pull the candidate images, run migrations, then replace services with health-based ordering.
 4. Exercise login, Home membership and a cross-Home denial check.
-5. To roll back, restore prior image digests. If a migration is not backward compatible, stop writes and restore the verified pre-upgrade database backup. Never improvise schema rollback against live data.
+5. To roll back a release **without** migrations, restore prior image digests. After a schema-changing release, prior images cannot start against the migrated database (their migrate step cannot locate the newer revision, and readiness requires the exact revision), so roll forward, or recover the verified pre-upgrade backup **into a fresh database** as in [Fresh-database recovery](backup-and-restore.md#fresh-database-recovery), keeping the failed database. Never restore over the migrated database, and never improvise schema rollback against live data.
 
 ## Release ownership
 

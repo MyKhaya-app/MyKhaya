@@ -143,9 +143,32 @@ class SensitiveDataInfrastructureTests(unittest.TestCase):
         assert stores is not None
         self.assertEqual(
             set(stores.group(1).split()),
-            {"avatars", "support-attachments", "vehicle-photos", "meal-images"},
+            {"avatars", "support-attachments", "vehicle-photos", "meal-images", "legal-evidence"},
         )
         self.assertNotIn("home-migrations", stores.group(1))
+        restore_files = (ROOT / "infrastructure/scripts/restore-files.sh").read_text(encoding="utf-8")
+        restored = re.search(r'^file_stores="([^"]+)"', restore_files, re.M)
+        assert restored is not None
+        self.assertEqual(restored.group(1), stores.group(1))
+        volumes = (ROOT / "infrastructure/scripts/file-store-volumes.sh").read_text(encoding="utf-8")
+        self.assertIn("legal-evidence) key=legal_evidence_data ;;", volumes)
+
+    def test_restore_files_accepts_archives_made_before_a_store_was_added(self) -> None:
+        restore_files = (ROOT / "infrastructure/scripts/restore-files.sh").read_text(encoding="utf-8")
+        # The archive's own member list decides which stores are extracted.
+        self.assertIn("tar -tf -", restore_files)
+        self.assertIn('left unchanged."', restore_files)
+        self.assertLess(restore_files.index("tar -tf -"), restore_files.index("-xf - $file_stores"))
+
+    def test_restore_refuses_a_populated_target_at_another_revision(self) -> None:
+        # pg_restore --clean over a newer schema fails part-way (Phase 7A).
+        self.assertIn("--table=alembic_version", self.restore)
+        self.assertIn("Refusing to restore over a populated database", self.restore)
+        self.assertLess(
+            self.restore.index("Refusing to restore over a populated database"),
+            self.restore.index("--clean --if-exists"),
+        )
+        self.assertIn("The restore FAILED part-way", self.restore)
 
     def test_backup_checks_each_producer_status(self) -> None:
         self.assertIn('echo $? > "$status_dir/pg_dump"', self.backup)

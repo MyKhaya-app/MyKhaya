@@ -44,8 +44,11 @@ manifest="$backup_dir/mykhaya-${stamp}.manifest"
 # application containers, and Compose volume key). Home Migration packages
 # (/data/home-migrations) are deliberately excluded: they are short-lived
 # plaintext Home copies purged after use, and backing them up would preserve
-# them far beyond that lifecycle.
-file_stores="avatars support-attachments vehicle-photos meal-images"
+# them far beyond that lifecycle. legal-evidence holds the immutable legal
+# acceptance evidence PDFs (authoritative records whose SHA-256 is stored in
+# the database, not regenerable byte for byte) and, under vehicle-reports/,
+# the Driveway report PDFs referenced by notification deliveries.
+file_stores="avatars support-attachments vehicle-photos meal-images legal-evidence"
 . "$(dirname "$0")/file-store-volumes.sh"
 status_dir="$(mktemp -d)"
 trap 'rm -rf "$status_dir"; rm -f "$backup_dir"/*.partial' EXIT
