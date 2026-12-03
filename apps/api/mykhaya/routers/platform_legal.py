@@ -424,9 +424,7 @@ async def publish_version(
     # Serialize publication for this document. This also makes sequence and
     # supersession deterministic when two PCC operators act concurrently.
     await db.execute(
-        select(LegalDocument.id)
-        .where(LegalDocument.id == document_id)
-        .with_for_update()
+        select(LegalDocument.id).where(LegalDocument.id == document_id).with_for_update()
     )
     currently_published = await db.scalar(
         select(LegalDocumentVersion).where(
@@ -531,9 +529,7 @@ async def unpublish_version(
             status.HTTP_409_CONFLICT, "Only a published version can be unpublished."
         )
     await db.execute(
-        select(LegalDocument.id)
-        .where(LegalDocument.id == document_id)
-        .with_for_update()
+        select(LegalDocument.id).where(LegalDocument.id == document_id).with_for_update()
     )
     version.status = LegalDocumentVersionStatus.unpublished
     version.superseded_at = None
@@ -598,13 +594,17 @@ async def archive_document(
 ) -> PlatformLegalDocumentResponse:
     require_recent_auth(context, settings)
     document = await _load_document(db, document_id)
-    if document.acceptance_required and await db.scalar(
-        select(LegalDocumentVersion.id).where(
-            LegalDocumentVersion.document_id == document_id,
-            LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
-            LegalDocumentVersion.is_test.is_(False),
+    if (
+        document.acceptance_required
+        and await db.scalar(
+            select(LegalDocumentVersion.id).where(
+                LegalDocumentVersion.document_id == document_id,
+                LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
+                LegalDocumentVersion.is_test.is_(False),
+            )
         )
-    ) is not None:
+        is not None
+    ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "Unpublish the required legal version before archiving this document.",

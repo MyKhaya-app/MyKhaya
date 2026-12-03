@@ -76,13 +76,15 @@ async def current_published_version(
     equality lookup, not a "latest by date" guess."""
     today = datetime.now(UTC).date()
     return await db.scalar(
-        select(LegalDocumentVersion).where(
+        select(LegalDocumentVersion)
+        .where(
             LegalDocumentVersion.document_id == document.id,
             LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
             LegalDocumentVersion.is_test.is_(is_test),
             (LegalDocumentVersion.effective_date.is_(None))
             | (LegalDocumentVersion.effective_date <= today),
-        ).order_by(
+        )
+        .order_by(
             LegalDocumentVersion.effective_date.desc().nullslast(),
             LegalDocumentVersion.version_sequence.desc(),
         )
@@ -421,9 +423,7 @@ async def validate_signup_acceptances(
             or the client sent something stale/incorrect).
     """
     required = await required_adult_documents(db, beta=beta)
-    submitted_by_key = {
-        canonical_document_key(key): version_id for key, version_id in submitted
-    }
+    submitted_by_key = {canonical_document_key(key): version_id for key, version_id in submitted}
     resolved: list[ResolvedSignupAcceptance] = []
     for document in required:
         current = await current_published_version(db, document)

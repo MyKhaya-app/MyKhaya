@@ -65,8 +65,7 @@ async def archive_document(admin: AsyncClient, document_id: str) -> None:
         withdrawn = await admin_unsafe(
             admin,
             "POST",
-            f"/api/v1/platform/legal/documents/{document_id}/versions/"
-            f"{published['id']}/unpublish",
+            f"/api/v1/platform/legal/documents/{document_id}/versions/{published['id']}/unpublish",
             json={"reason": "Automated test cleanup"},
         )
         assert withdrawn.status_code == 200, withdrawn.text
