@@ -2063,6 +2063,16 @@ class LegalDocumentScope(StrEnum):
     founding_beta = "founding_beta"
 
 
+class LegalDocumentPurpose(StrEnum):
+    """Stable functional slots; document keys remain administrator metadata."""
+
+    terms = "terms"
+    privacy = "privacy"
+    cookies = "cookies"
+    children_privacy = "children_privacy"
+    founding_beta_terms = "founding_beta_terms"
+
+
 class LegalActionVerb(StrEnum):
     """The verb PCC/consumer UI should use for an adult-audience document's
     user_acceptance/user_acknowledgement record — e.g. Terms are "accepted",
@@ -2210,6 +2220,28 @@ class LegalDocument(UuidTimeMixin, Base):
     # in which case it never appears as "required"/"pending" for any user.
     acceptance_required: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LegalDocumentAssignment(UuidTimeMixin, Base):
+    """The PCC-selected document for one fixed platform legal purpose."""
+
+    __tablename__ = "legal_document_assignments"
+    __table_args__ = (UniqueConstraint("purpose", name="uq_legal_assignment_purpose"),)
+
+    purpose: Mapped[LegalDocumentPurpose] = mapped_column(
+        Enum(
+            LegalDocumentPurpose,
+            name="legal_document_purpose",
+            values_callable=lambda enum: [item.value for item in enum],
+        ),
+        unique=True,
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("legal_documents.id", ondelete="RESTRICT"), index=True
+    )
+    updated_by_administrator_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("platform_administrators.id", ondelete="SET NULL")
+    )
 
 
 class LegalDocumentVersion(UuidTimeMixin, Base):

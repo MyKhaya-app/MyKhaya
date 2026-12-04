@@ -24,6 +24,49 @@ from collections.abc import AsyncIterator  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
+import pytest_asyncio  # noqa: E402
+
+
+@pytest_asyncio.fixture(autouse=True, scope="session")
+async def configured_legal_test_baseline() -> AsyncIterator[None]:
+    """Provide a valid non-gating functional configuration for ordinary tests.
+
+    The production default is fail-closed when a required purpose is missing.
+    Most unrelated API tests create users without exercising legal acceptance,
+    so the shared test database assigns the migrated Terms and Privacy document
+    IDs but marks those seeded draft documents non-gating. The published
+    Founding Beta document is also assigned because beta journey tests resolve
+    its acceptance policy through the functional-purpose assignment. Legal-
+    specific tests replace assignments with their own immutable IDs and restore
+    this baseline.
+    """
+    from sqlalchemy import delete, select
+
+    from mykhaya.db import SessionFactory
+    from mykhaya.models import LegalDocument, LegalDocumentAssignment
+
+    async with SessionFactory() as db:
+        baseline = (
+            await db.scalars(
+                select(LegalDocument).where(
+                    LegalDocument.key.in_(
+                        ["terms", "privacy", "founding_beta_terms"]
+                    )
+                )
+            )
+        ).all()
+        await db.execute(delete(LegalDocumentAssignment))
+        for document in baseline:
+            document.archived_at = None
+            document.acceptance_required = document.key == "founding_beta_terms"
+            db.add(
+                LegalDocumentAssignment(
+                    purpose=document.key,
+                    document_id=document.id,
+                )
+            )
+        await db.commit()
+    yield
 
 
 @pytest.fixture(autouse=True)

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from test_child_login import _child_login, _configure_login, _high_limits, _make_home_with_child
 from test_journey import ORIGIN, create_verified_user, unsafe
 from test_platform_support import ADMIN_ORIGIN, admin_factory, admin_login, admin_unsafe
@@ -30,6 +30,7 @@ from mykhaya.models import (
     LegalActionVerb,
     LegalAudience,
     LegalDocument,
+    LegalDocumentAssignment,
     LegalDocumentScope,
     LegalDocumentVersion,
     LegalDocumentVersionStatus,
@@ -43,6 +44,8 @@ from mykhaya.platform_schemas import AcceptanceUserRow, PlatformLoginRequest
 __all__ = [
     "admin_factory",
     "_archive_adult_legal_documents_after_test",
+    "assign_document_purpose",
+    "clear_document_purpose",
 ]  # re-exported fixtures, see tests/test_platform_support.py
 
 
@@ -60,13 +63,59 @@ async def _archive_adult_legal_documents_after_test() -> AsyncIterator[None]:
     Archiving here, after every test, keeps that requirement scoped to the
     test that actually wants it instead of leaking across the whole
     session."""
+    baseline_ids: set[uuid.UUID] = set()
+    async with SessionFactory() as db:
+        # Keep ordinary journey/auth fixtures usable without smuggling a
+        # document key into application code.  The migrated seed documents are
+        # deliberately assigned by immutable ID, but are non-gating in this
+        # shared baseline; tests that exercise acceptance assign their own
+        # arbitrary-key document with the required purpose.
+        baseline = (
+            await db.scalars(
+                select(LegalDocument).where(LegalDocument.key.in_(["terms", "privacy"]))
+            )
+        ).all()
+        for document in baseline:
+            baseline_ids.add(document.id)
+            document.archived_at = None
+            document.acceptance_required = False
+        await db.execute(delete(LegalDocumentAssignment))
+        purposes = {"terms": "terms", "privacy": "privacy"}
+        for document in baseline:
+            db.add(
+                LegalDocumentAssignment(
+                    purpose=purposes[document.key], document_id=document.id
+                )
+            )
+        await db.commit()
+
     yield
     async with SessionFactory() as db:
+        # Assignment rows are deliberately test-scoped as well.  Keeping an
+        # assignment to a document that this fixture archives would correctly
+        # make later signup tests fail closed, but would also leak the test's
+        # configuration into unrelated cases.
+        await db.execute(delete(LegalDocumentAssignment))
         await db.execute(
             update(LegalDocument)
-            .where(LegalDocument.archived_at.is_(None))
+            .where(
+                LegalDocument.archived_at.is_(None),
+                LegalDocument.id.not_in(baseline_ids),
+            )
             .values(archived_at=datetime.now(UTC))
         )
+        baseline = (
+            await db.scalars(
+                select(LegalDocument).where(LegalDocument.id.in_(baseline_ids))
+            )
+        ).all()
+        for document in baseline:
+            db.add(
+                LegalDocumentAssignment(
+                    purpose={"terms": "terms", "privacy": "privacy"}[document.key],
+                    document_id=document.id,
+                )
+            )
         await db.commit()
 
 
@@ -74,7 +123,36 @@ def unique(prefix: str) -> str:
     return f"{prefix}-{datetime.now(UTC).strftime('%H%M%S%f')}"
 
 
-def test_legacy_terms_key_acceptance_satisfies_canonical_terms_version() -> None:
+async def assign_document_purpose(document_id: str | uuid.UUID, purpose: str) -> None:
+    async with SessionFactory() as db:
+        assignment = await db.scalar(
+            select(LegalDocumentAssignment).where(
+                LegalDocumentAssignment.purpose == purpose
+            )
+        )
+        if assignment is None:
+            db.add(
+                LegalDocumentAssignment(
+                    purpose=purpose,
+                    document_id=uuid.UUID(str(document_id)),
+                )
+            )
+        else:
+            assignment.document_id = uuid.UUID(str(document_id))
+        await db.commit()
+
+
+async def clear_document_purpose(purpose: str) -> None:
+    async with SessionFactory() as db:
+        await db.execute(
+            delete(LegalDocumentAssignment).where(
+                LegalDocumentAssignment.purpose == purpose
+            )
+        )
+        await db.commit()
+
+
+def test_legacy_terms_key_acceptance_does_not_satisfy_canonical_terms_version() -> None:
     legacy_version = LegalDocumentVersion(
         id=uuid.uuid4(),
         document_id=uuid.uuid4(),
@@ -114,12 +192,12 @@ def test_legacy_terms_key_acceptance_satisfies_canonical_terms_version() -> None
         action_verb=LegalActionVerb.accept,
     )
     assert status.required is True
-    assert status.satisfied is True
+    assert status.satisfied is False
 
 
-def test_terms_identity_is_canonical_for_legacy_clients() -> None:
+def test_terms_identity_keys_are_not_aliases() -> None:
     assert canonical_document_key("terms") == "terms"
-    assert canonical_document_key("terms_and_conditions") == "terms"
+    assert canonical_document_key("terms_and_conditions") == "terms_and_conditions"
 
 
 @pytest.fixture
@@ -150,6 +228,7 @@ async def create_and_publish_document(
     reacceptance_scope: str = "new_users_only",
     scope: str = "global",
     acceptance_required: bool = True,
+    purpose: str | None = None,
 ) -> dict[str, Any]:
     created = await admin_unsafe(
         admin,
@@ -181,6 +260,8 @@ async def create_and_publish_document(
         json={"reacceptance_scope": reacceptance_scope, "reason": "Publishing for test coverage"},
     )
     assert published.status_code == 200, published.text
+    if purpose is not None:
+        await assign_document_purpose(document["id"], purpose)
     return {"document": document, "version": published.json()}
 
 
@@ -433,9 +514,16 @@ async def test_adult_acceptance_scenarios_1_through_4(
 
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
-    terms = await create_and_publish_document(admin_client, terms_key, "Terms", "adult", "accept")
+    terms = await create_and_publish_document(
+        admin_client, terms_key, "Terms", "adult", "accept", purpose="terms"
+    )
     privacy = await create_and_publish_document(
-        admin_client, privacy_key, "Privacy Policy", "adult", "acknowledge"
+        admin_client,
+        privacy_key,
+        "Privacy Policy",
+        "adult",
+        "acknowledge",
+        purpose="privacy",
     )
 
     # 1. Accept Terms v1.0.
@@ -589,7 +677,12 @@ async def test_guardian_authorisation_and_child_acknowledgement_are_recorded_ind
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
     doc = await create_and_publish_document(
-        admin_client, key, "Family & Children's Privacy Notice", "child", "accept"
+        admin_client,
+        key,
+        "Family & Children's Privacy Notice",
+        "child",
+        "accept",
+        purpose="children_privacy",
     )
 
     suffix = unique("fam")
@@ -618,6 +711,7 @@ async def test_guardian_authorisation_and_child_acknowledgement_are_recorded_ind
     assert configured.status_code == 200
 
     guardian_status = await unsafe(client, "GET", "/api/v1/legal/status")
+    assert guardian_status.status_code == 200, guardian_status.text
     child_entry = next(
         c
         for c in guardian_status.json()["children"]
@@ -681,7 +775,7 @@ async def test_historical_acceptance_survives_supersession_and_cannot_be_edited(
 
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
-    v1 = await create_and_publish_document(admin_client, key, "Terms", "adult")
+    v1 = await create_and_publish_document(admin_client, key, "Terms", "adult", purpose="terms")
 
     accept = await unsafe(
         client,

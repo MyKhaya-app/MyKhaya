@@ -12,6 +12,7 @@ import { usePathname } from "next/navigation";
 const TABS = [
   { label: "Overview", href: "/legal" },
   { label: "Documents", href: "/legal/documents" },
+  { label: "Assignments", href: "/legal/assignments" },
   { label: "Acceptance", href: "/legal/acceptance" },
   { label: "Privacy Requests", href: "/legal/privacy-requests" },
   { label: "Data & Retention", href: "/legal/retention" },

@@ -18,6 +18,8 @@ from test_legal import (
     admin_factory,
     admin_login,
     admin_unsafe,
+    assign_document_purpose,
+    clear_document_purpose,
     client,
     create_and_publish_document,
 )
@@ -105,7 +107,12 @@ async def test_public_legal_metadata_exposes_global_and_founding_beta_contracts(
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
     terms = await create_and_publish_document(
-        admin_client, unique("terms"), "Terms & Conditions", "adult", scope="global"
+        admin_client,
+        unique("arbitrary-terms"),
+        "Terms & Conditions",
+        "adult",
+        scope="global",
+        purpose="terms",
     )
     beta_terms = await create_and_publish_document(
         admin_client,
@@ -114,6 +121,7 @@ async def test_public_legal_metadata_exposes_global_and_founding_beta_contracts(
         "adult",
         scope="founding_beta",
         version="1.1",
+        purpose="founding_beta_terms",
     )
     response = await unsafe(client, "GET", "/api/v1/legal/documents")
     assert response.status_code == 200
@@ -134,9 +142,16 @@ async def test_signup_records_exact_displayed_version_with_correct_record_types(
     privacy_key = unique("privacy")
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
-    terms = await create_and_publish_document(admin_client, terms_key, "Terms", "adult", "accept")
+    terms = await create_and_publish_document(
+        admin_client, terms_key, "Terms", "adult", "accept", purpose="terms"
+    )
     privacy = await create_and_publish_document(
-        admin_client, privacy_key, "Privacy Policy", "adult", "acknowledge"
+        admin_client,
+        privacy_key,
+        "Privacy Policy",
+        "adult",
+        "acknowledge",
+        purpose="privacy",
     )
 
     email = f"{unique('signup')}@example.com"
@@ -168,7 +183,9 @@ async def test_signup_missing_required_acceptance_is_rejected(
     terms_key = unique("terms")
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
-    await create_and_publish_document(admin_client, terms_key, "Terms", "adult", "accept")
+    await create_and_publish_document(
+        admin_client, terms_key, "Terms", "adult", "accept", purpose="terms"
+    )
 
     email = f"{unique('missing')}@example.com"
     response = await register(client, email, "Missing Acceptance")
@@ -190,7 +207,9 @@ async def test_signup_fails_safely_when_policy_changes_mid_signup(
     terms_key = unique("terms")
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
-    v1 = await create_and_publish_document(admin_client, terms_key, "Terms", "adult", "accept")
+    v1 = await create_and_publish_document(
+        admin_client, terms_key, "Terms", "adult", "accept", purpose="terms"
+    )
 
     # Republish a v2 while "signup" still holds the v1 id.
     draft2 = await admin_unsafe(
@@ -233,6 +252,7 @@ async def test_signup_fails_safely_when_required_document_has_no_published_versi
         json={"key": key, "display_name": "Terms", "audience": "adult", "action_verb": "accept"},
     )
     assert created.status_code == 201  # acceptance_required=True by default, never published
+    await assign_document_purpose(created.json()["id"], "terms")
 
     email = f"{unique('misconfig')}@example.com"
     response = await register(client, email, "Misconfigured Signup")
@@ -248,7 +268,9 @@ async def test_authenticated_user_can_read_current_exact_version_before_reaccept
     key = unique("terms")
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
-    first = await create_and_publish_document(admin_client, key, "Terms", "adult", "accept")
+    first = await create_and_publish_document(
+        admin_client, key, "Terms", "adult", "accept", purpose="terms"
+    )
     email = f"{unique('current-version')}@example.com"
     registered = await register(
         client,
@@ -284,7 +306,7 @@ async def test_managed_child_cannot_record_adult_acceptance(
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
     adult = await create_and_publish_document(
-        admin_client, unique("terms"), "Terms", "adult", "accept"
+        admin_client, unique("arbitrary-adult"), "Terms", "adult", "accept", purpose="terms"
     )
     group_id, membership_id, home_code = await _make_home_with_child(
         client,
@@ -331,7 +353,12 @@ async def test_enabling_child_login_requires_guardian_authorisation_when_configu
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
     doc = await create_and_publish_document(
-        admin_client, key, "Family & Children's Privacy Notice", "child", "accept"
+        admin_client,
+        key,
+        "Family & Children's Privacy Notice",
+        "child",
+        "accept",
+        purpose="children_privacy",
     )
 
     try:
@@ -363,6 +390,7 @@ async def test_enabling_child_login_requires_guardian_authorisation_when_configu
         )
         assert allowed.status_code == 200, allowed.text
     finally:
+        await clear_document_purpose("children_privacy")
         await archive_document(admin_client, doc["document"]["id"])
 
 
@@ -374,7 +402,12 @@ async def test_managed_child_session_cannot_submit_guardian_authorisation(
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
     doc = await create_and_publish_document(
-        admin_client, key, "Family & Children's Privacy Notice", "child", "accept"
+        admin_client,
+        key,
+        "Family & Children's Privacy Notice",
+        "child",
+        "accept",
+        purpose="children_privacy",
     )
     try:
         suffix = unique("imp")
@@ -421,6 +454,7 @@ async def test_managed_child_session_cannot_submit_guardian_authorisation(
         finally:
             app.dependency_overrides.pop(get_settings, None)
     finally:
+        await clear_document_purpose("children_privacy")
         await archive_document(admin_client, doc["document"]["id"])
 
 
@@ -447,7 +481,12 @@ async def test_unrelated_adult_cannot_authorise_a_child_they_do_not_guard(
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
     doc = await create_and_publish_document(
-        admin_client, key, "Family & Children's Privacy Notice", "child", "accept"
+        admin_client,
+        key,
+        "Family & Children's Privacy Notice",
+        "child",
+        "accept",
+        purpose="children_privacy",
     )
     suffix = unique("stranger")
     _group_id, membership_id, _home_code = await _make_home_with_child(client, suffix)
@@ -480,7 +519,9 @@ async def test_historical_version_visible_to_the_user_who_accepted_it_only(
     key = unique("terms")
     owner = await admin_factory(PlatformRole.owner)
     await admin_login(admin_client, owner)
-    v1 = await create_and_publish_document(admin_client, key, "Terms", "adult", "accept")
+    v1 = await create_and_publish_document(
+        admin_client, key, "Terms", "adult", "accept", purpose="terms"
+    )
 
     email = f"{unique('history')}@example.com"
     registered = await register(

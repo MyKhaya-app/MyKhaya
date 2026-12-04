@@ -46,7 +46,7 @@ describe("Legal & Privacy content", () => {
     render(<LegalPrivacyContent />);
     expect(await screen.findByText("Terms & Conditions")).toBeInTheDocument();
     expect(screen.getByText("No version recorded")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Terms & Conditions/ })).toHaveAttribute("href", "/settings/legal?document=terms");
+    expect(screen.getByRole("link", { name: /Terms & Conditions/ })).toHaveAttribute("href", "/legal/terms");
     expect(screen.getByText(/Version 1.0/)).toBeInTheDocument();
   });
 

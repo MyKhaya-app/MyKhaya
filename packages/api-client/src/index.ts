@@ -32,6 +32,7 @@ export type LegalAcceptanceContext =
 export type LegalPlatform = "web" | "ios" | "android";
 
 export type PublicLegalDocumentSummary = {
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   key: string;
   display_name: string;
   audience: LegalAudience;
@@ -44,6 +45,7 @@ export type PublicLegalDocumentSummary = {
 };
 
 export type PublicLegalDocumentContent = {
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   key: string;
   display_name: string;
   version: string;
@@ -54,6 +56,7 @@ export type PublicLegalDocumentContent = {
 };
 
 export type LegalDocumentStatus = {
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   document_key: string;
   display_name: string;
   audience: LegalAudience;
@@ -71,6 +74,7 @@ export type LegalDocumentStatus = {
 
 export type ChildLegalStatus = {
   child_membership_id: string;
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   document_key: string;
   display_name: string;
   guardian_authorisation: LegalDocumentStatus | null;

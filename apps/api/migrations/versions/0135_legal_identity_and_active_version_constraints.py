@@ -1,4 +1,4 @@
-"""Canonicalise Terms identity and enforce one active legal version."""
+"""Preserve legal identities and enforce one active legal version."""
 
 from collections.abc import Sequence
 
@@ -16,56 +16,13 @@ def upgrade() -> None:
 
     # The enum is additive. Existing rows retain their exact status and IDs.
     bind.execute(
-        sa.text(
-            "ALTER TYPE legal_document_version_status "
-            "ADD VALUE IF NOT EXISTS 'unpublished'"
-        )
+        sa.text("ALTER TYPE legal_document_version_status ADD VALUE IF NOT EXISTS 'unpublished'")
     )
 
-    # If only the legacy identity exists, promote that same row in place.
-    # This preserves its document ID, every version ID and every acceptance FK.
-    bind.execute(
-        sa.text(
-            """
-            UPDATE legal_documents AS legacy
-               SET key = 'terms'
-             WHERE legacy.key = 'terms_and_conditions'
-               AND NOT EXISTS (
-                   SELECT 1 FROM legal_documents AS canonical WHERE canonical.key = 'terms'
-               )
-            """
-        )
-    )
-
-    # When both identities exist, retain the canonical row. If it has no
-    # history yet, move the legacy versions to it; otherwise archive the
-    # legacy registry row without deleting any historical version.
-    bind.execute(
-        sa.text(
-            """
-            UPDATE legal_document_versions AS version
-               SET document_id = canonical.id
-              FROM legal_documents AS canonical
-              JOIN legal_documents AS legacy
-                ON legacy.key = 'terms_and_conditions'
-             WHERE canonical.key = 'terms'
-               AND version.document_id = legacy.id
-               AND NOT EXISTS (
-                   SELECT 1 FROM legal_document_versions AS existing
-                    WHERE existing.document_id = canonical.id
-               )
-            """
-        )
-    )
-    bind.execute(
-        sa.text(
-            """
-            UPDATE legal_documents
-               SET archived_at = COALESCE(archived_at, now())
-             WHERE key = 'terms_and_conditions'
-            """
-        )
-    )
+    # Do not infer identity equivalence from keys. Both `terms` and
+    # `terms_and_conditions` may be legitimate independent registries; their
+    # versions, acceptances and evidence must never be moved or archived by a
+    # migration. Functional assignment is the explicit reconciliation point.
 
     # Repair pre-existing duplicate published/scheduled rows deterministically
     # before adding the database uniqueness guards. The newest immutable

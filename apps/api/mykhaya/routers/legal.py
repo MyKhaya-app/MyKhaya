@@ -16,7 +16,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import exists, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mykhaya.config import Settings, get_settings
@@ -24,7 +24,7 @@ from mykhaya.db import get_db
 from mykhaya.dependencies import AuthContext, auth_context, require_adult_session
 from mykhaya.legal import (
     ActionRecordStatus,
-    canonical_document_key,
+    assigned_documents,
     child_document_status,
     child_profile_by_membership_id,
     current_published_version,
@@ -32,6 +32,7 @@ from mykhaya.legal import (
     guardian_document_status,
     is_guardian_of,
     own_child_profile,
+    resolve_assigned_document,
     resolve_document,
     user_document_status,
 )
@@ -54,7 +55,7 @@ from mykhaya.models import (
     LegalActionVerb,
     LegalAudience,
     LegalDocument,
-    LegalDocumentScope,
+    LegalDocumentPurpose,
     LegalDocumentVersion,
     LegalDocumentVersionStatus,
     LegalRecordType,
@@ -66,9 +67,13 @@ router = APIRouter(prefix="/legal", tags=["legal"])
 
 
 def _status_response(
-    record: ActionRecordStatus, *, is_test: bool = False
+    record: ActionRecordStatus,
+    *,
+    is_test: bool = False,
+    purpose: LegalDocumentPurpose | None = None,
 ) -> LegalDocumentStatusResponse:
     return LegalDocumentStatusResponse(
+        purpose=purpose,
         document_key=record.document_key,
         display_name=record.display_name,
         audience=record.audience,
@@ -87,17 +92,15 @@ def _status_response(
 
 @router.get("/documents", response_model=list[PublicLegalDocumentSummary])
 async def public_documents(db: AsyncSession = Depends(get_db)) -> list[PublicLegalDocumentSummary]:
-    documents = (
-        await db.scalars(select(LegalDocument).where(LegalDocument.archived_at.is_(None)))
-    ).all()
     result = []
-    for document in documents:
+    for purpose, document in await assigned_documents(db):
         current = await current_published_version(db, document)
         if current is None:
             continue
         result.append(
             PublicLegalDocumentSummary(
-                key=canonical_document_key(document.key),
+                purpose=purpose,
+                key=document.key,
                 display_name=document.display_name,
                 audience=document.audience,
                 scope=document.scope,
@@ -121,8 +124,17 @@ async def public_document_content(
     current = await current_published_version(db, document)
     if current is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That document has not been published yet.")
+    purpose = next(
+        (
+            purpose
+            for purpose, assigned in await assigned_documents(db)
+            if assigned.id == document.id
+        ),
+        None,
+    )
     return PublicLegalDocumentContent(
-        key=canonical_document_key(document.key),
+        purpose=purpose,
+        key=document.key,
         display_name=document.display_name,
         version=current.version,
         effective_date=current.effective_date,
@@ -149,29 +161,31 @@ async def legal_status(
         profile = await own_child_profile(db, auth.user.id)
         child_self: ChildLegalStatusResponse | None = None
         if profile is not None:
-            child_documents = (
-                await db.scalars(
-                    select(LegalDocument).where(
-                        LegalDocument.audience == LegalAudience.child,
-                        LegalDocument.archived_at.is_(None),
-                    )
+            child_documents = [
+                (purpose, document)
+                for purpose, document in await assigned_documents(
+                    db, [LegalDocumentPurpose.children_privacy]
                 )
-            ).all()
+                if document.audience == LegalAudience.child
+            ]
             # A managed child is expected to have exactly one applicable
             # Family & Children's Privacy Notice; if more than one such
             # document type ever exists, the first outstanding one governs
             # action_required and is what `child_self` reports.
-            for child_document in child_documents:
+            for purpose, child_document in child_documents:
                 acknowledgement = await child_document_status(
                     db, profile.id, child_document, is_test=test_user
                 )
                 if not acknowledgement.satisfied or child_self is None:
                     child_self = ChildLegalStatusResponse(
                         child_membership_id=profile.membership_id,
+                        purpose=purpose,
                         document_key=child_document.key,
                         display_name=child_document.display_name,
                         guardian_authorisation=None,
-                        child_acknowledgement=_status_response(acknowledgement, is_test=test_user),
+                        child_acknowledgement=_status_response(
+                            acknowledgement, is_test=test_user, purpose=purpose
+                        ),
                     )
                     if not acknowledgement.satisfied:
                         break
@@ -181,45 +195,55 @@ async def legal_status(
             documents=[], children=[], child_self=child_self, action_required=action_required
         )
 
-    adult_documents = (
-        await db.scalars(
-            select(LegalDocument).where(
-                LegalDocument.audience == LegalAudience.adult,
-                LegalDocument.archived_at.is_(None),
-                or_(
-                    LegalDocument.scope == LegalDocumentScope.global_,
-                    (
-                        (LegalDocument.scope == LegalDocumentScope.founding_beta)
-                        & exists(
-                            select(BetaEnrollment.id).where(
-                                BetaEnrollment.joined_user_id == auth.user.id
-                            )
-                        )
-                    ),
-                ),
+    purposes = [LegalDocumentPurpose.terms, LegalDocumentPurpose.privacy]
+    if await db.scalar(
+        select(BetaEnrollment.id).where(BetaEnrollment.joined_user_id == auth.user.id)
+    ):
+        purposes.append(LegalDocumentPurpose.founding_beta_terms)
+    adult_documents = [
+        (purpose, document)
+        for purpose, document in await assigned_documents(db, purposes)
+        if document.audience == LegalAudience.adult
+    ]
+    required_purposes = [LegalDocumentPurpose.terms]
+    if LegalDocumentPurpose.founding_beta_terms in purposes:
+        required_purposes.append(LegalDocumentPurpose.founding_beta_terms)
+    for purpose in required_purposes:
+        required_document = await resolve_assigned_document(db, purpose)
+        if (
+            required_document is None
+            or (
+                required_document.acceptance_required
+                and await current_published_version(
+                    db, required_document, is_test=test_user
+                )
+                is None
             )
-        )
-    ).all()
+        ):
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Required legal configuration is temporarily unavailable.",
+            )
     documents = [
         _status_response(
             await user_document_status(db, auth.user.id, document, is_test=test_user),
             is_test=test_user,
+            purpose=purpose,
         )
-        for document in adult_documents
+        for purpose, document in adult_documents
     ]
 
     children: list[ChildLegalStatusResponse] = []
     guarded = await guardian_children(db, auth.user.id)
     if guarded:
-        child_documents = (
-            await db.scalars(
-                select(LegalDocument).where(
-                    LegalDocument.audience == LegalAudience.child,
-                    LegalDocument.archived_at.is_(None),
-                )
+        child_documents = [
+            (purpose, document)
+            for purpose, document in await assigned_documents(
+                db, [LegalDocumentPurpose.children_privacy]
             )
-        ).all()
-        for child_document in child_documents:
+            if document.audience == LegalAudience.child
+        ]
+        for purpose, child_document in child_documents:
             for profile in guarded:
                 guardian_status = await guardian_document_status(
                     db, profile.id, child_document, is_test=test_user
@@ -227,9 +251,12 @@ async def legal_status(
                 children.append(
                     ChildLegalStatusResponse(
                         child_membership_id=profile.membership_id,
+                        purpose=purpose,
                         document_key=child_document.key,
                         display_name=child_document.display_name,
-                        guardian_authorisation=_status_response(guardian_status, is_test=test_user),
+                        guardian_authorisation=_status_response(
+                            guardian_status, is_test=test_user, purpose=purpose
+                        ),
                         child_acknowledgement=None,
                     )
                 )

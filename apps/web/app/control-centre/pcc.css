@@ -4137,6 +4137,26 @@
 .pcc-root .cc-legal-card { background: var(--cc-surface); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); padding: 1rem 1.1rem; }
 .pcc-root .cc-legal-card strong { display: block; font-size: 1.8rem; line-height: 1.1; }
 .pcc-root .cc-legal-card span { color: var(--cc-text-muted); font-size: 0.8rem; }
+.pcc-root .cc-legal-assignment-cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+.pcc-root .cc-legal-assignment-card { background: var(--cc-surface); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); display: flex; flex-direction: column; gap: 1rem; min-width: 0; padding: 1.15rem; }
+.pcc-root .cc-legal-assignment-heading > div { align-items: center; display: flex; gap: .6rem; justify-content: space-between; }
+.pcc-root .cc-legal-assignment-heading h2 { font-size: 1.05rem; margin: 0; }
+.pcc-root .cc-legal-assignment-heading p { color: var(--cc-text-muted); margin: .4rem 0 0; }
+.pcc-root .cc-legal-assignment-card label { display: grid; gap: .45rem; }
+.pcc-root .cc-legal-assignment-card label > span, .pcc-root .cc-legal-assignment-review label > span { color: var(--cc-text-muted); font-size: .78rem; font-weight: 700; }
+.pcc-root .cc-legal-assignment-card input, .pcc-root .cc-legal-assignment-card select, .pcc-root .cc-legal-assignment-review textarea { box-sizing: border-box; max-width: 100%; min-width: 0; width: 100%; }
+.pcc-root .cc-legal-assignment-details { display: grid; gap: .55rem; margin: 0; }
+.pcc-root .cc-legal-assignment-details div { display: flex; gap: .75rem; justify-content: space-between; min-width: 0; }
+.pcc-root .cc-legal-assignment-details dt { color: var(--cc-text-muted); }
+.pcc-root .cc-legal-assignment-details dd { margin: 0; max-width: 65%; overflow-wrap: anywhere; text-align: right; }
+.pcc-root .cc-legal-assignment-actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: flex-end; margin-top: 1.25rem; }
+.pcc-root .cc-legal-assignment-review { background: var(--cc-surface); border: 2px solid var(--cc-accent); border-radius: var(--cc-radius-md); margin-top: 1.5rem; padding: 1.15rem; }
+.pcc-root .cc-legal-assignment-review label { display: grid; gap: .45rem; margin-top: 1rem; }
+@media (max-width: 680px) {
+  .pcc-root .cc-legal-assignment-heading > div, .pcc-root .cc-legal-assignment-details div { align-items: flex-start; flex-direction: column; gap: .25rem; }
+  .pcc-root .cc-legal-assignment-details dd { max-width: 100%; text-align: left; }
+  .pcc-root .cc-legal-assignment-actions > button { flex: 1 1 100%; }
+}
 
 .pcc-root .cc-legal-tabs { border-bottom: 1px solid var(--cc-border); display: flex; gap: 0.5rem; margin-bottom: 1.25rem; }
 .pcc-root .cc-legal-tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--cc-text-muted); cursor: pointer; font-size: 0.86rem; font-weight: 650; padding: 0.6rem 0.75rem; }

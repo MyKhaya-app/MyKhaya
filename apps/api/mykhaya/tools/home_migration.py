@@ -183,6 +183,7 @@ ENVIRONMENT_LOCAL_TABLES = {
     "feature_flags",
     "legal_acceptance_evidence",
     "legal_acceptances",
+    "legal_document_assignments",
     "legal_document_versions",
     "legal_documents",
     "monitor_alerts",

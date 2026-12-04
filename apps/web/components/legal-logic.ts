@@ -52,6 +52,39 @@ export type LegalDocument = {
   scheduled_version?: LegalDocumentVersionSummary | null;
 };
 
+export type LegalDocumentPurpose =
+  | "terms"
+  | "privacy"
+  | "cookies"
+  | "children_privacy"
+  | "founding_beta_terms";
+
+export type LegalAssignmentOption = {
+  id: string;
+  key: string;
+  display_name: string;
+  audience: LegalAudience;
+  scope: LegalDocumentScope;
+  acceptance_required: boolean;
+  current_version: string | null;
+  current_version_id: string | null;
+  status: LegalVersionStatus | null;
+  eligible: boolean;
+  ineligible_reason: string | null;
+};
+
+export type LegalAssignment = {
+  purpose: LegalDocumentPurpose;
+  label: string;
+  description: string;
+  required_classification: "Required" | "Conditional";
+  public_path: string;
+  assignment_id: string | null;
+  document: LegalAssignmentOption | null;
+  options: LegalAssignmentOption[];
+  updated_at: string | null;
+};
+
 export function versionStatusLabel(status: LegalVersionStatus): string {
   switch (status) {
     case "draft":

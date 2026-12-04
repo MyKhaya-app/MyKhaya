@@ -10,6 +10,11 @@ export default defineConfig({
     extraHTTPHeaders: process.env.PLAYWRIGHT_HOST_HEADER
       ? { Host: process.env.PLAYWRIGHT_HOST_HEADER }
       : undefined,
+    // Keep browser-level API mocks authoritative across browser projects.
+    // The production PWA service worker intentionally passes API requests
+    // through, but WebKit/mobile can otherwise retain a controller between
+    // navigations and bypass page.route() during legal-flow tests.
+    serviceWorkers: "block",
     trace: "retain-on-failure",
   },
   projects: [

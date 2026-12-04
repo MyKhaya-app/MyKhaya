@@ -9,7 +9,7 @@ import { LegalMarkdown } from "@/components/legal-markdown";
 // backend's actual document keys — "children" reads better in a URL than
 // "children_privacy", but the backend key is the source of truth for
 // which document that is, not this route.
-const SLUG_TO_KEY: Record<string, string> = {
+const SLUG_TO_PURPOSE: Record<string, string> = {
   terms: "terms",
   privacy: "privacy",
   children: "children_privacy",
@@ -32,16 +32,16 @@ export default function PublicLegalDocumentPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = use(params);
-  const key = SLUG_TO_KEY[slug];
+  const purpose = SLUG_TO_PURPOSE[slug];
   const [document, setDocument] = useState<PublicLegalDocumentContent | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!key) return;
+    if (!purpose) return;
     setDocument(null);
     setError("");
     api
-      .publicLegalDocument(key)
+      .publicLegalDocument(purpose)
       .then(setDocument)
       .catch((cause: unknown) =>
         setError(
@@ -50,23 +50,23 @@ export default function PublicLegalDocumentPage({
             : "This document could not be loaded right now. Please try again shortly.",
         ),
       );
-  }, [key]);
+  }, [purpose]);
 
   return (
     <MarketingChrome>
       <main className="standard-page legal-document-page">
-        {!key && (
+        {!purpose && (
           <div className="page-heading">
             <h1>Document not found</h1>
             <p className="muted">That legal document doesn&rsquo;t exist.</p>
           </div>
         )}
-        {key && !document && !error && (
+        {purpose && !document && !error && (
           <p role="status" className="muted">
             Loading…
           </p>
         )}
-        {key && error === "not_published" && (
+        {purpose && error === "not_published" && (
           <div className="page-heading">
             <h1>Not yet available</h1>
             <p className="muted">
@@ -75,7 +75,7 @@ export default function PublicLegalDocumentPage({
             </p>
           </div>
         )}
-        {key && error && error !== "not_published" && (
+        {purpose && error && error !== "not_published" && (
           <div className="page-heading">
             <h1>Something went wrong</h1>
             <p className="muted">{error}</p>
