@@ -59,6 +59,19 @@ export type LegalDocumentPurpose =
   | "children_privacy"
   | "founding_beta_terms";
 
+/** Stable public routes for functional legal purposes. */
+export const LEGAL_PUBLIC_PATH_BY_PURPOSE: Record<LegalDocumentPurpose, string> = {
+  terms: "/legal/terms",
+  privacy: "/legal/privacy",
+  children_privacy: "/legal/children",
+  cookies: "/legal/cookies",
+  founding_beta_terms: "/legal/founding-beta-terms",
+};
+
+export function legalPublicPath(purpose: LegalDocumentPurpose): string {
+  return LEGAL_PUBLIC_PATH_BY_PURPOSE[purpose];
+}
+
 export type LegalAssignmentOption = {
   id: string;
   key: string;
