@@ -76,6 +76,25 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Assignment rows are operational configuration. Preserve them rather
-    # than silently deleting the selected legal identity during rollback.
-    return
+    # This revision owns the assignment table. Remove the operational
+    # configuration before earlier legal migrations remove their seeded
+    # document identities; otherwise the foreign key correctly prevents that
+    # older downgrade from deleting its documents. Legal versions,
+    # acceptances and evidence are owned by their respective tables and are
+    # not touched here.
+    bind = op.get_bind()
+    if sa.inspect(bind).has_table("legal_document_assignments"):
+        op.drop_index(
+            "ix_legal_document_assignments_document_id",
+            table_name="legal_document_assignments",
+        )
+        op.drop_table("legal_document_assignments")
+    purpose = postgresql.ENUM(
+        "terms",
+        "privacy",
+        "cookies",
+        "children_privacy",
+        "founding_beta_terms",
+        name="legal_document_purpose",
+    )
+    purpose.drop(bind, checkfirst=True)
