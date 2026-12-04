@@ -25,6 +25,25 @@ its exact SHA.
 | `container-image` | Trivy 0.64.1 | The built `api` (runtime target; also runs worker, scheduler and migrations) and `web` images, including OS packages | HIGH or CRITICAL with a fix available |
 | `security-gate` | — | Aggregates the jobs above | Any job not successful |
 
+### Temporary FastAPI/OpenTelemetry compatibility constraint
+
+`apps/api/pyproject.toml` temporarily constrains `opentelemetry-api` to
+`>=1.45.3,<1.46`. FastAPI 0.165.x currently calls the OpenTelemetry logging API
+with positional arguments, while OpenTelemetry 1.46 makes the corresponding
+parameters keyword-only. Without the constraint, a clean resolver installation
+can produce a runtime `TypeError` on an otherwise ordinary API request.
+
+This is a compatibility boundary, not a security suppression. The constraint
+must remain in place until a FastAPI release is confirmed to use the compatible
+OpenTelemetry logging call. Removal requires, in a fresh API image, a passing
+minimal telemetry request regression test, the full API suite, `pip-audit`, and
+the complete Quality and Security workflows on the exact candidate SHA. Any
+future OpenTelemetry upgrade must also retain a clean Trivy runtime-image scan.
+
+Do not widen or remove this constraint solely because a newer package resolves;
+update it only after the compatibility checks above pass and this note is
+reviewed alongside the dependency change.
+
 ### Container image findings
 
 `container-image` covers what `filesystem` can't see: packages that come from
