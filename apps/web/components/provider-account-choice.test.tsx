@@ -11,6 +11,7 @@ import {
 
 const terms: PublicLegalDocumentSummary = {
   key: "terms",
+  purpose: "terms",
   display_name: "Terms & Conditions",
   audience: "adult",
   scope: "global",
@@ -24,6 +25,7 @@ const terms: PublicLegalDocumentSummary = {
 const notice: PublicLegalDocumentSummary = {
   ...terms,
   key: "privacy",
+  purpose: "privacy",
   display_name: "Privacy Notice",
   action_verb: "acknowledge",
   acceptance_required: false,
