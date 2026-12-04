@@ -49,9 +49,7 @@ async def configured_legal_test_baseline() -> AsyncIterator[None]:
         baseline = (
             await db.scalars(
                 select(LegalDocument).where(
-                    LegalDocument.key.in_(
-                        ["terms", "privacy", "founding_beta_terms"]
-                    )
+                    LegalDocument.key.in_(["terms", "privacy", "founding_beta_terms"])
                 )
             )
         ).all()

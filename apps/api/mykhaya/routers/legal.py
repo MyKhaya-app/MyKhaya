@@ -210,15 +210,9 @@ async def legal_status(
         required_purposes.append(LegalDocumentPurpose.founding_beta_terms)
     for purpose in required_purposes:
         required_document = await resolve_assigned_document(db, purpose)
-        if (
-            required_document is None
-            or (
-                required_document.acceptance_required
-                and await current_published_version(
-                    db, required_document, is_test=test_user
-                )
-                is None
-            )
+        if required_document is None or (
+            required_document.acceptance_required
+            and await current_published_version(db, required_document, is_test=test_user) is None
         ):
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE,

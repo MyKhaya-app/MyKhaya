@@ -82,11 +82,7 @@ async def _archive_adult_legal_documents_after_test() -> AsyncIterator[None]:
         await db.execute(delete(LegalDocumentAssignment))
         purposes = {"terms": "terms", "privacy": "privacy"}
         for document in baseline:
-            db.add(
-                LegalDocumentAssignment(
-                    purpose=purposes[document.key], document_id=document.id
-                )
-            )
+            db.add(LegalDocumentAssignment(purpose=purposes[document.key], document_id=document.id))
         await db.commit()
 
     yield
@@ -105,9 +101,7 @@ async def _archive_adult_legal_documents_after_test() -> AsyncIterator[None]:
             .values(archived_at=datetime.now(UTC))
         )
         baseline = (
-            await db.scalars(
-                select(LegalDocument).where(LegalDocument.id.in_(baseline_ids))
-            )
+            await db.scalars(select(LegalDocument).where(LegalDocument.id.in_(baseline_ids)))
         ).all()
         for document in baseline:
             db.add(
@@ -126,9 +120,7 @@ def unique(prefix: str) -> str:
 async def assign_document_purpose(document_id: str | uuid.UUID, purpose: str) -> None:
     async with SessionFactory() as db:
         assignment = await db.scalar(
-            select(LegalDocumentAssignment).where(
-                LegalDocumentAssignment.purpose == purpose
-            )
+            select(LegalDocumentAssignment).where(LegalDocumentAssignment.purpose == purpose)
         )
         if assignment is None:
             db.add(
@@ -145,9 +137,7 @@ async def assign_document_purpose(document_id: str | uuid.UUID, purpose: str) ->
 async def clear_document_purpose(purpose: str) -> None:
     async with SessionFactory() as db:
         await db.execute(
-            delete(LegalDocumentAssignment).where(
-                LegalDocumentAssignment.purpose == purpose
-            )
+            delete(LegalDocumentAssignment).where(LegalDocumentAssignment.purpose == purpose)
         )
         await db.commit()
 
