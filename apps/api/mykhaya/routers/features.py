@@ -212,7 +212,10 @@ async def update_household_feature(
 ) -> HouseholdModuleResponse:
     await require_capability(group_id, Capability.features_manage, auth, db)
     definition = module_definition(feature.value)
-    if not definition.household_toggleable:
+    # home_override_allowed=False (per-person capabilities, ADR 0015) is
+    # refused independently of release state, so promoting such a module
+    # later can never open a Home-level override path by accident.
+    if not definition.household_toggleable or not definition.home_override_allowed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     if not body.enabled:
         dependents = await enabled_dependents(db, group_id, definition.id)

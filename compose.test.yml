@@ -83,4 +83,11 @@ services:
         MYKHAYA_ADMIN_ALLOWED_NETWORKS: '["127.0.0.0/8","::1/128"]',
         MYKHAYA_ADMIN_MFA_REQUIRED: "false",
         MYKHAYA_TRUSTED_PROXY_CIDRS: '["172.16.0.0/24"]',
+        # Do not allow workstation/provider configuration from .env to alter
+        # deterministic configuration and production-guard tests.
+        MYKHAYA_FCM_DELIVERY_CONFIGURED: "false",
+        MYKHAYA_FCM_PROJECT_ID: "",
+        MYKHAYA_FCM_CLIENT_EMAIL: "",
+        MYKHAYA_FCM_PRIVATE_KEY: "",
+        MYKHAYA_FCM_PRIVATE_KEY_FILE: "",
       }

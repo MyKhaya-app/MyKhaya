@@ -79,6 +79,8 @@ export default function LegalDocumentsPage() {
           <CcBadge tone={versionStatusTone(row.published_version.status)}>
             {versionStatusLabel(row.published_version.status)}
           </CcBadge>
+        ) : row.scheduled_version ? (
+          <CcBadge tone="info">Scheduled</CcBadge>
         ) : (
           <CcBadge tone="neutral">Not published</CcBadge>
         ),
@@ -114,6 +116,8 @@ export default function LegalDocumentsPage() {
             ? "Edit draft"
             : row.published_version
               ? "View"
+            : row.scheduled_version
+              ? "View scheduled"
               : "Create version"}
         </Link>
       ),

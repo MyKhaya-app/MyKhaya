@@ -29,6 +29,7 @@ from mykhaya.models import (
     SupportTicketStatus,
     SupportTicketType,
 )
+from mykhaya.themes import AvailabilityReason, ThemeKey
 
 
 class StrictModel(BaseModel):
@@ -305,6 +306,74 @@ class UserBirthdayUpdate(StrictModel):
     @model_validator(mode="after")
     def check_valid_date(self) -> "UserBirthdayUpdate":
         _validate_birthday(self.birth_month, self.birth_day)
+        return self
+
+
+class AppearanceThemeOption(BaseModel):
+    key: ThemeKey
+    name: str
+    seasonal: bool
+    # Whether this theme can be chosen today (in the person's effective
+    # timezone). Classic is always available.
+    available: bool
+    # The instant the current availability ends (local midnight at the end of
+    # the window), or null when unbounded or unavailable.
+    available_until: datetime | None = None
+    # True for a seasonal theme the person is not entitled to choose in the
+    # requested Home (Free plan, or no entitlement there). Classic is never
+    # locked. A locked theme may still be previewed.
+    locked: bool = False
+    # The authoritative reason this theme can or cannot be chosen today, in
+    # the person's effective timezone (mykhaya.themes.AvailabilityReason):
+    # available, subscription_restricted, theme_disabled, scheduled or
+    # outside_window. Classic is always "available". Clients must treat an
+    # unknown value as "not available right now".
+    availability_reason: AvailabilityReason = AvailabilityReason.available
+    # The next local date (YYYY-MM-DD) the theme becomes available, when it
+    # is not available today and a later window is scheduled; otherwise null.
+    available_from: date | None = None
+
+
+class AppearanceResponse(BaseModel):
+    """The signed-in person's own app-theme state. Never another person's."""
+
+    seasonal_themes_enabled: bool
+    # Whether the person holds the seasonal-themes entitlement (Family or
+    # Ultimate) in the requested Home, resolved by mykhaya.entitlements.
+    seasonal_themes_entitled: bool
+    # A seasonal theme the person chose that still applies today; null once
+    # it expires, is switched off by the platform, or was never chosen.
+    selected_theme: ThemeKey | None
+    # What the app should show now. Classic whenever anything is uncertain.
+    effective_theme: ThemeKey
+    themes: list[AppearanceThemeOption]
+    evaluated_at: datetime
+    # Do not rely on this response after this instant: re-evaluate, and show
+    # Classic if that is impossible. Never later than the next local midnight
+    # and at most mykhaya.themes.MAX_EVALUATION_TTL after evaluated_at.
+    valid_until: datetime
+    # The IANA timezone the evaluation used (the person's effective timezone).
+    timezone: str
+
+
+class AppearanceUpdate(StrictModel):
+    """Omit a field to leave it unchanged. `selected_theme: null` or
+    "classic" restores Classic."""
+
+    seasonal_themes_enabled: bool | None = None
+    selected_theme: ThemeKey | None = None
+    # The active Home, whose entitlement decides eligibility. Not a change
+    # target: it is never written anywhere except as the selection's context.
+    home_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def check_not_empty(self) -> "AppearanceUpdate":
+        if not self.model_fields_set - {"home_id"}:
+            raise ValueError("Provide seasonal_themes_enabled or selected_theme.")
+        if "seasonal_themes_enabled" in self.model_fields_set and (
+            self.seasonal_themes_enabled is None
+        ):
+            raise ValueError("seasonal_themes_enabled must be true or false.")
         return self
 
 

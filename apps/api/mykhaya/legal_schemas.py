@@ -13,6 +13,7 @@ from mykhaya.models import (
     LegalAcceptanceContext,
     LegalActionVerb,
     LegalAudience,
+    LegalDocumentPurpose,
     LegalDocumentScope,
     LegalDocumentVersionStatus,
     LegalPlatform,
@@ -24,6 +25,7 @@ from mykhaya.schemas import StrictModel
 
 
 class PublicLegalDocumentSummary(BaseModel):
+    purpose: LegalDocumentPurpose | None = None
     key: str
     display_name: str
     audience: LegalAudience
@@ -36,6 +38,7 @@ class PublicLegalDocumentSummary(BaseModel):
 
 
 class PublicLegalDocumentContent(BaseModel):
+    purpose: LegalDocumentPurpose | None = None
     key: str
     display_name: str
     version: str
@@ -46,6 +49,7 @@ class PublicLegalDocumentContent(BaseModel):
 
 
 class LegalDocumentStatusResponse(BaseModel):
+    purpose: LegalDocumentPurpose | None = None
     document_key: str
     display_name: str
     audience: LegalAudience
@@ -63,6 +67,7 @@ class LegalDocumentStatusResponse(BaseModel):
 
 class ChildLegalStatusResponse(BaseModel):
     child_membership_id: uuid.UUID
+    purpose: LegalDocumentPurpose | None = None
     document_key: str
     display_name: str
     guardian_authorisation: LegalDocumentStatusResponse | None
@@ -124,6 +129,7 @@ class PlatformLegalDocumentResponse(BaseModel):
     archived_at: datetime | None
     published_version: PlatformLegalDocumentVersionSummary | None = None
     test_published_version: PlatformLegalDocumentVersionSummary | None = None
+    scheduled_version: PlatformLegalDocumentVersionSummary | None = None
     draft_version: PlatformLegalDocumentVersionSummary | None = None
 
 
@@ -131,7 +137,7 @@ class PlatformLegalDocumentVersionSummary(BaseModel):
     id: uuid.UUID
     version: str
     version_sequence: int
-    status: LegalDocumentVersionStatus
+    status: LegalDocumentVersionStatus | None
     effective_date: date | None
     published_at: datetime | None
     updated_at: datetime
@@ -173,6 +179,50 @@ class PlatformLegalPublishRequest(StrictModel):
 
 class PlatformLegalArchiveRequest(StrictModel):
     reason: str = Field(min_length=10, max_length=500)
+
+
+class PlatformLegalUnpublishRequest(StrictModel):
+    reason: str = Field(min_length=10, max_length=500)
+
+
+class PlatformLegalAssignmentOption(BaseModel):
+    id: uuid.UUID
+    key: str
+    display_name: str
+    audience: LegalAudience
+    scope: LegalDocumentScope
+    acceptance_required: bool
+    current_version: str | None
+    current_version_id: uuid.UUID | None
+    status: LegalDocumentVersionStatus
+    eligible: bool
+    ineligible_reason: str | None = None
+
+
+class PlatformLegalAssignmentResponse(BaseModel):
+    purpose: LegalDocumentPurpose
+    label: str
+    description: str
+    required_classification: str
+    public_path: str
+    assignment_id: uuid.UUID | None
+    document: PlatformLegalAssignmentOption | None
+    options: list[PlatformLegalAssignmentOption]
+    updated_at: datetime | None
+
+
+class PlatformLegalAssignmentUpdate(StrictModel):
+    document_id: uuid.UUID
+    expected_updated_at: datetime | None = None
+    reason: str = Field(min_length=10, max_length=500)
+
+
+class PlatformLegalAssignmentChange(PlatformLegalAssignmentUpdate):
+    purpose: LegalDocumentPurpose
+
+
+class PlatformLegalAssignmentsUpdate(StrictModel):
+    changes: list[PlatformLegalAssignmentChange] = Field(min_length=1, max_length=5)
 
 
 PlatformLegalDocumentResponse.model_rebuild()

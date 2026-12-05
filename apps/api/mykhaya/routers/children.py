@@ -46,6 +46,7 @@ from mykhaya.security import (
     normalise_child_username,
     password_hash,
 )
+from mykhaya.themes import clear_user_theme_preferences
 
 router = APIRouter(prefix="/groups/{group_id}/children", tags=["children"])
 
@@ -558,6 +559,7 @@ async def anonymise_child(
     user = await db.get(User, membership.user_id)
     assert user is not None
     await _revoke_user_access(db, user.id)
+    await clear_user_theme_preferences(db, user.id)
     await db.delete(profile)
     membership.removed_at = datetime.now(UTC)
     user.display_name = "Removed child"

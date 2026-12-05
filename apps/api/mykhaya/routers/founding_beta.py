@@ -46,7 +46,11 @@ from mykhaya.founding_beta_schemas import (
     BetaWaitlistResponsePage,
     SignupStateResponse,
 )
-from mykhaya.legal import current_published_version, user_document_status
+from mykhaya.legal import (
+    current_published_version,
+    resolve_assigned_document,
+    user_document_status,
+)
 from mykhaya.legal_evidence import queue_acceptance_evidence
 from mykhaya.models import (
     BetaEnrollment,
@@ -63,6 +67,7 @@ from mykhaya.models import (
     LegalAcceptanceContext,
     LegalActionVerb,
     LegalDocument,
+    LegalDocumentPurpose,
     LegalDocumentScope,
     LegalPlatform,
     LegalRecordType,
@@ -224,17 +229,11 @@ async def inspect_invitation(
     )
 
 
-BETA_TERMS_KEY = "founding_beta_terms"
-
-
 async def _beta_terms_document(db: AsyncSession) -> LegalDocument | None:
-    return await db.scalar(
-        select(LegalDocument).where(
-            LegalDocument.key == BETA_TERMS_KEY,
-            LegalDocument.scope == LegalDocumentScope.founding_beta,
-            LegalDocument.archived_at.is_(None),
-        )
-    )
+    document = await resolve_assigned_document(db, LegalDocumentPurpose.founding_beta_terms)
+    if document is None or document.scope != LegalDocumentScope.founding_beta:
+        return None
+    return document
 
 
 async def _beta_terms_status(db: AsyncSession, user_id: uuid.UUID) -> BetaTermsStatus | None:

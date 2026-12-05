@@ -7,7 +7,8 @@ export type LegalVersionStatus =
   | "draft"
   | "scheduled"
   | "published"
-  | "superseded";
+  | "superseded"
+  | "unpublished";
 export type LegalReacceptanceScope =
   | "none"
   | "new_users_only"
@@ -48,6 +49,53 @@ export type LegalDocument = {
   published_version: LegalDocumentVersionSummary | null;
   test_published_version?: LegalDocumentVersionSummary | null;
   draft_version: LegalDocumentVersionSummary | null;
+  scheduled_version?: LegalDocumentVersionSummary | null;
+};
+
+export type LegalDocumentPurpose =
+  | "terms"
+  | "privacy"
+  | "cookies"
+  | "children_privacy"
+  | "founding_beta_terms";
+
+/** Stable public routes for functional legal purposes. */
+export const LEGAL_PUBLIC_PATH_BY_PURPOSE: Record<LegalDocumentPurpose, string> = {
+  terms: "/legal/terms",
+  privacy: "/legal/privacy",
+  children_privacy: "/legal/children",
+  cookies: "/legal/cookies",
+  founding_beta_terms: "/legal/founding-beta-terms",
+};
+
+export function legalPublicPath(purpose: LegalDocumentPurpose): string {
+  return LEGAL_PUBLIC_PATH_BY_PURPOSE[purpose];
+}
+
+export type LegalAssignmentOption = {
+  id: string;
+  key: string;
+  display_name: string;
+  audience: LegalAudience;
+  scope: LegalDocumentScope;
+  acceptance_required: boolean;
+  current_version: string | null;
+  current_version_id: string | null;
+  status: LegalVersionStatus | null;
+  eligible: boolean;
+  ineligible_reason: string | null;
+};
+
+export type LegalAssignment = {
+  purpose: LegalDocumentPurpose;
+  label: string;
+  description: string;
+  required_classification: "Required" | "Conditional";
+  public_path: string;
+  assignment_id: string | null;
+  document: LegalAssignmentOption | null;
+  options: LegalAssignmentOption[];
+  updated_at: string | null;
 };
 
 export function versionStatusLabel(status: LegalVersionStatus): string {
@@ -60,6 +108,8 @@ export function versionStatusLabel(status: LegalVersionStatus): string {
       return "Published";
     case "superseded":
       return "Superseded";
+    case "unpublished":
+      return "Unpublished";
   }
 }
 
@@ -73,6 +123,8 @@ export function versionStatusTone(status: LegalVersionStatus): CcBadgeTone {
       return "success";
     case "superseded":
       return "neutral";
+    case "unpublished":
+      return "warning";
   }
 }
 

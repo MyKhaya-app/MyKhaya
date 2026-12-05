@@ -58,6 +58,8 @@ py() { docker exec -i "$(cid "$1")" python - ; }
 state() { sed -n 1p "$ROOT/$1" 2>/dev/null || echo absent; }
 ready() { curl -fsS -H 'Host: localhost' http://127.0.0.1:8089/api/v1/health/ready >/dev/null 2>&1; }
 ATTEST="MYKHAYA_DEV_ATTEST=backup-restored keys-escrowed"
+# shellcheck source=infrastructure/tests/fresh_recovery_rehearsal.sh
+. "$REPO/infrastructure/tests/fresh_recovery_rehearsal.sh"
 
 # --- Synthetic credentials --------------------------------------------------------
 install -d -o root -g 10001 -m 0750 /etc/mykhaya/keys/field /etc/mykhaya/keys/apple
@@ -159,6 +161,8 @@ asyncio.run(seed())
 print(encrypt_sensitive_value("SYNTHETICVIN", binding=vin_binding(uuid.UUID(int=7)), keyring=get_field_keyring()))
 PY
 must "encrypted test data written" '[ -s "$WORK/envelope" ]'
+echo "== 1a. Fresh-database recovery, legacy configuration"
+fresh_recovery legacy
 deploy env MYKHAYA_DEV_SECRETS=1 sh infrastructure/scripts/dev-deploy.sh up
 check "Docker Secrets refused without F-03" 'says "needs MYKHAYA_DEV_CONFIG_ROOT"'
 tool "$ATTEST" cutover
@@ -336,6 +340,9 @@ docker run -d --name leak --label com.docker.compose.project=mykhaya --label com
 sudo python3 -I -B $REPO/infrastructure/scripts/dev_secrets_migration.py scan --root $ROOT >"$WORK/out" 2>&1
 check "the exposure scan catches a leaked secret" 'says "leak: secret_key appears in Docker metadata"'
 docker rm -f leak >/dev/null
+echo "== 6a. Fresh-database recovery, Docker Secrets active"
+fresh_recovery docker-secrets MYKHAYA_DEV_CONFIG_ROOT=$ROOT MYKHAYA_DEV_SECRETS=1
+check "Docker Secrets stay active after the recovery" '[ "$(state .secrets-state)" = active ]'
 
 echo "== 7. Rollback from active, restore and second cutover"
 PHRASE="ROLL BACK DEV" tool rollback

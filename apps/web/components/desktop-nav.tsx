@@ -10,6 +10,7 @@ import {
   type PrimaryNavDestination,
 } from "./primary-nav-destinations";
 import { Logo } from "./logo";
+import { useThemePresentation } from "./themes/app-theme";
 
 const ICONS: Record<PrimaryNavDestination["id"], typeof Home> = {
   home: Home,
@@ -27,11 +28,12 @@ export function DesktopNav({
 }) {
   const items = primaryNavDestinationsFor(principalType, familyAccess);
   const path = usePathname();
+  const { logoSrc } = useThemePresentation();
 
   return (
     <nav className="desktop-nav" aria-label="Primary navigation">
       <div className="desktop-nav-brand" aria-hidden="true">
-        <span className="desktop-nav-brand-mark"><Logo compact /></span>
+        <span className="desktop-nav-brand-mark"><Logo compact src={logoSrc} /></span>
         <span>MyKhaya</span>
       </div>
       <div className="desktop-nav-links">

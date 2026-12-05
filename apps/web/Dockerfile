@@ -43,6 +43,14 @@ RUN addgroup -S -g 10001 mykhaya && adduser -S -u 10001 -G mykhaya mykhaya
 # every fixable finding in the image scan, so they aren't shipped.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
 	/usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+# Alpine security updates newer than the pinned base image: BusyBox
+# CVE-2026-140044 (busybox, busybox-binsh, ssl_client) and OpenSSL
+# CVE-2026-107494 / CVE-2026-124709 (libcrypto3, libssl3). Minimum versions,
+# not a blanket upgrade: the build fails closed if they are unavailable. Drop
+# these once the node base image ships them.
+RUN apk add --no-cache \
+	'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+	'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 WORKDIR /app
 COPY --from=builder --chown=mykhaya:mykhaya /workspace/apps/web/.next/standalone ./
 COPY --from=builder --chown=mykhaya:mykhaya /workspace/apps/web/.next/static ./apps/web/.next/static

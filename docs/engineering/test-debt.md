@@ -49,3 +49,23 @@ with `TypeError: Cannot read properties of undefined (reading 'configured')`.
 These are pre-existing fixture/test-contract failures, not analytics regressions.
 They do not block the analytics Phase 4 work, but should be remediated before
 claiming the full repository suite is green.
+
+## Unexplained, unreproduced observations (recorded 2026-12-01)
+
+These have not been resolved. Later runs passing does not explain them.
+Investigate only if they recur or can be tied to a cause.
+
+- **Web suite: first-run test-file load failures.** One full
+  `pnpm --filter @mykhaya/web test` run reported four files failing to load
+  at file level (`components/app-shell.test.tsx`,
+  `app/help-support/page.test.tsx`,
+  `app/control-centre/communications/page.test.tsx`,
+  `app/driveway/report/vehicle-report.test.tsx`), with no error captured.
+  All four passed on their own, and in two immediate full re-runs (238/238
+  files). None of the four exercises Seasonal Themes code directly.
+- **Responsive audit: parallel sign-in.** With `--jobs=4` against a
+  disposable e2e stack, two of four audit workers reported "Sign-in did not
+  reach /home", although all four `POST /auth/login` calls returned 200. An
+  immediate re-run with the same settings authenticated on all workers. It
+  is likely client-side timing with four browsers starting at once, but this
+  is not confirmed.

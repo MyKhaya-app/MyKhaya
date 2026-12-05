@@ -24,9 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mykhaya.config import Settings, get_settings
 from mykhaya.db import get_db
-from mykhaya.legal import next_version_sequence
+from mykhaya.legal import current_published_version, next_version_sequence
 from mykhaya.legal_schemas import (
     PlatformLegalArchiveRequest,
+    PlatformLegalAssignmentOption,
+    PlatformLegalAssignmentResponse,
+    PlatformLegalAssignmentsUpdate,
+    PlatformLegalAssignmentUpdate,
     PlatformLegalDocumentCreate,
     PlatformLegalDocumentResponse,
     PlatformLegalDocumentVersionDetail,
@@ -34,11 +38,14 @@ from mykhaya.legal_schemas import (
     PlatformLegalDraftCreate,
     PlatformLegalDraftUpdate,
     PlatformLegalPublishRequest,
+    PlatformLegalUnpublishRequest,
 )
 from mykhaya.legal_test_mode import configuration
 from mykhaya.models import (
     LegalAcceptance,
     LegalDocument,
+    LegalDocumentAssignment,
+    LegalDocumentPurpose,
     LegalDocumentVersion,
     LegalDocumentVersionStatus,
 )
@@ -61,6 +68,16 @@ async def _load_version(db: AsyncSession, version_id: uuid.UUID) -> LegalDocumen
     if version is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That document version could not be found.")
     return version
+
+
+async def _assigned_purpose(
+    db: AsyncSession, document_id: uuid.UUID
+) -> LegalDocumentPurpose | None:
+    return await db.scalar(
+        select(LegalDocumentAssignment.purpose).where(
+            LegalDocumentAssignment.document_id == document_id
+        )
+    )
 
 
 async def _acceptance_count(db: AsyncSession, version_id: uuid.UUID) -> int:
@@ -115,6 +132,13 @@ async def _document_response(
             LegalDocumentVersion.status == LegalDocumentVersionStatus.draft,
         )
     )
+    scheduled = await db.scalar(
+        select(LegalDocumentVersion).where(
+            LegalDocumentVersion.document_id == document.id,
+            LegalDocumentVersion.status == LegalDocumentVersionStatus.scheduled,
+            LegalDocumentVersion.is_test.is_(False),
+        )
+    )
     return PlatformLegalDocumentResponse(
         id=document.id,
         key=document.key,
@@ -128,6 +152,7 @@ async def _document_response(
         test_published_version=(
             await _version_summary(db, test_published) if test_published else None
         ),
+        scheduled_version=await _version_summary(db, scheduled) if scheduled else None,
         draft_version=await _version_summary(db, draft) if draft else None,
     )
 
@@ -245,6 +270,9 @@ async def create_draft(
     exists. Either way the published version (if any) is left untouched;
     see the module docstring."""
     document = await _load_document(db, document_id)
+    await db.execute(
+        select(LegalDocument.id).where(LegalDocument.id == document_id).with_for_update()
+    )
     existing_draft = await db.scalar(
         select(LegalDocumentVersion).where(
             LegalDocumentVersion.document_id == document_id,
@@ -404,6 +432,11 @@ async def publish_version(
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a draft version can be published.")
 
     now = datetime.now(UTC)
+    # Serialize publication for this document. This also makes sequence and
+    # supersession deterministic when two PCC operators act concurrently.
+    await db.execute(
+        select(LegalDocument.id).where(LegalDocument.id == document_id).with_for_update()
+    )
     currently_published = await db.scalar(
         select(LegalDocumentVersion).where(
             LegalDocumentVersion.document_id == document_id,
@@ -411,6 +444,28 @@ async def publish_version(
             LegalDocumentVersion.is_test.is_(body.is_test),
         )
     )
+    effective_date = (
+        body.effective_date if body.effective_date is not None else version.effective_date
+    )
+    if effective_date is not None and effective_date > datetime.now(UTC).date():
+        version.status = LegalDocumentVersionStatus.scheduled
+        version.is_test = body.is_test
+        version.effective_date = effective_date
+        version.reacceptance_scope = body.reacceptance_scope
+        await db.flush()
+        await db.commit()
+        await db.refresh(version)
+        summary = await _version_summary(db, version)
+        return PlatformLegalDocumentVersionDetail(
+            **summary.model_dump(),
+            content_markdown=version.content_markdown,
+            created_by_administrator_id=version.created_by_administrator_id,
+            updated_by_administrator_id=version.updated_by_administrator_id,
+            published_by_administrator_id=version.published_by_administrator_id,
+            superseded_at=version.superseded_at,
+            superseded_by_version_id=version.superseded_by_version_id,
+        )
+
     if currently_published is not None:
         currently_published.status = LegalDocumentVersionStatus.superseded
         currently_published.superseded_at = now
@@ -430,8 +485,8 @@ async def publish_version(
     version.published_at = now
     version.published_by_administrator_id = context.administrator.id
     version.reacceptance_scope = body.reacceptance_scope
-    if body.effective_date is not None:
-        version.effective_date = body.effective_date
+    if effective_date is not None:
+        version.effective_date = effective_date
     await db.flush()
     platform_audit(
         db,
@@ -463,6 +518,89 @@ async def publish_version(
     )
 
 
+@router.post(
+    "/documents/{document_id}/versions/{version_id}/unpublish",
+    response_model=PlatformLegalDocumentVersionDetail,
+)
+async def unpublish_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: PlatformLegalUnpublishRequest,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformLegalDocumentVersionDetail:
+    require_recent_auth(context, settings)
+    version = await _load_version(db, version_id)
+    if version.document_id != document_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That document version could not be found.")
+    if version.status != LegalDocumentVersionStatus.published:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Only a published version can be unpublished."
+        )
+    assigned_purpose = await _assigned_purpose(db, document_id)
+    if assigned_purpose is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This published version is assigned to a legal purpose. "
+            "Assign an eligible replacement first.",
+        )
+    await db.execute(
+        select(LegalDocument.id).where(LegalDocument.id == document_id).with_for_update()
+    )
+    version.status = LegalDocumentVersionStatus.unpublished
+    version.superseded_at = None
+    version.superseded_by_version_id = None
+    platform_audit(
+        db,
+        request,
+        context,
+        "legal_document.unpublished",
+        "legal_document_version",
+        version.id,
+        reason=body.reason,
+    )
+    await db.commit()
+    await db.refresh(version)
+    summary = await _version_summary(db, version)
+    return PlatformLegalDocumentVersionDetail(
+        **summary.model_dump(),
+        content_markdown=version.content_markdown,
+        created_by_administrator_id=version.created_by_administrator_id,
+        updated_by_administrator_id=version.updated_by_administrator_id,
+        published_by_administrator_id=version.published_by_administrator_id,
+        superseded_at=version.superseded_at,
+        superseded_by_version_id=version.superseded_by_version_id,
+    )
+
+
+@router.post(
+    "/documents/{document_id}/versions/{version_id}/restore",
+    response_model=PlatformLegalDocumentVersionDetail,
+)
+async def restore_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: PlatformLegalPublishRequest,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformLegalDocumentVersionDetail:
+    """Restore an unpublished immutable version through the normal publisher."""
+    version = await _load_version(db, version_id)
+    if version.document_id != document_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That document version could not be found.")
+    if version.status != LegalDocumentVersionStatus.unpublished:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Only an unpublished version can be restored."
+        )
+    version.status = LegalDocumentVersionStatus.draft
+    await db.flush()
+    return await publish_version(document_id, version_id, body, request, context, db, settings)
+
+
 @router.post("/documents/{document_id}/archive", response_model=PlatformLegalDocumentResponse)
 async def archive_document(
     document_id: uuid.UUID,
@@ -474,6 +612,28 @@ async def archive_document(
 ) -> PlatformLegalDocumentResponse:
     require_recent_auth(context, settings)
     document = await _load_document(db, document_id)
+    assigned_purpose = await _assigned_purpose(db, document_id)
+    if assigned_purpose is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This document is assigned to a legal purpose. "
+            "Assign an eligible replacement before archiving it.",
+        )
+    if (
+        document.acceptance_required
+        and await db.scalar(
+            select(LegalDocumentVersion.id).where(
+                LegalDocumentVersion.document_id == document_id,
+                LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
+                LegalDocumentVersion.is_test.is_(False),
+            )
+        )
+        is not None
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Unpublish the required legal version before archiving this document.",
+        )
     document.archived_at = datetime.now(UTC)
     await db.flush()
     platform_audit(
@@ -488,3 +648,268 @@ async def archive_document(
     await db.commit()
     await db.refresh(document)
     return await _document_response(db, document)
+
+
+_ASSIGNMENT_META: dict[LegalDocumentPurpose, tuple[str, str, str, str]] = {
+    LegalDocumentPurpose.terms: (
+        "Terms & Conditions",
+        "Registration and mandatory legal acceptance.",
+        "Required",
+        "/legal/terms",
+    ),
+    LegalDocumentPurpose.privacy: (
+        "Privacy Policy",
+        "Public and in-app privacy information.",
+        "Required",
+        "/legal/privacy",
+    ),
+    LegalDocumentPurpose.cookies: (
+        "Cookie Policy",
+        "Website cookie and consent information.",
+        "Required",
+        "/legal/cookies",
+    ),
+    LegalDocumentPurpose.children_privacy: (
+        "Family & Children's Privacy Notice",
+        "Family and child privacy information.",
+        "Required",
+        "/legal/children",
+    ),
+    LegalDocumentPurpose.founding_beta_terms: (
+        "Founding Beta Terms",
+        "Founding Beta registration and participation.",
+        "Conditional",
+        "/legal/founding-beta-terms",
+    ),
+}
+
+_ASSIGNMENT_REQUIREMENTS = {
+    LegalDocumentPurpose.terms: ("adult", "global"),
+    LegalDocumentPurpose.privacy: ("adult", "global"),
+    LegalDocumentPurpose.cookies: ("adult", "global"),
+    LegalDocumentPurpose.children_privacy: ("child", "global"),
+    LegalDocumentPurpose.founding_beta_terms: ("adult", "founding_beta"),
+}
+
+
+async def _assignment_option(
+    db: AsyncSession,
+    purpose: LegalDocumentPurpose,
+    document: LegalDocument,
+) -> PlatformLegalAssignmentOption:
+    current = await current_published_version(db, document)
+    scheduled = await db.scalar(
+        select(LegalDocumentVersion)
+        .where(
+            LegalDocumentVersion.document_id == document.id,
+            LegalDocumentVersion.status == LegalDocumentVersionStatus.scheduled,
+            LegalDocumentVersion.is_test.is_(False),
+        )
+        .order_by(LegalDocumentVersion.effective_date)
+    )
+    latest = await db.scalar(
+        select(LegalDocumentVersion)
+        .where(
+            LegalDocumentVersion.document_id == document.id,
+            LegalDocumentVersion.is_test.is_(False),
+        )
+        .order_by(LegalDocumentVersion.version_sequence.desc())
+    )
+    expected_audience, expected_scope = _ASSIGNMENT_REQUIREMENTS[purpose]
+    reasons: list[str] = []
+    if document.archived_at is not None:
+        reasons.append("Archived")
+    if document.audience.value != expected_audience:
+        reasons.append("Audience does not match this purpose")
+    if document.scope.value != expected_scope:
+        reasons.append("Scope does not match this purpose")
+    if current is None:
+        reasons.append("No effective published version")
+    fallback = scheduled or latest
+    return PlatformLegalAssignmentOption(
+        id=document.id,
+        key=document.key,
+        display_name=document.display_name,
+        audience=document.audience,
+        scope=document.scope,
+        acceptance_required=document.acceptance_required,
+        current_version=current.version if current else fallback.version if fallback else None,
+        current_version_id=current.id if current else None,
+        status=current.status if current else fallback.status if fallback else None,
+        eligible=not reasons,
+        ineligible_reason="; ".join(reasons) if reasons else None,
+    )
+
+
+async def _assignment_response(
+    db: AsyncSession, purpose: LegalDocumentPurpose
+) -> PlatformLegalAssignmentResponse:
+    label, description, classification, public_path = _ASSIGNMENT_META[purpose]
+    assignment = await db.scalar(
+        select(LegalDocumentAssignment).where(LegalDocumentAssignment.purpose == purpose)
+    )
+    documents = (
+        await db.scalars(
+            select(LegalDocument).order_by(LegalDocument.display_name, LegalDocument.key)
+        )
+    ).all()
+    options = [await _assignment_option(db, purpose, document) for document in documents]
+    selected = next(
+        (option for option in options if assignment and option.id == assignment.document_id), None
+    )
+    return PlatformLegalAssignmentResponse(
+        purpose=purpose,
+        label=label,
+        description=description,
+        required_classification=classification,
+        public_path=public_path,
+        assignment_id=assignment.id if assignment else None,
+        document=selected,
+        options=options,
+        updated_at=assignment.updated_at if assignment else None,
+    )
+
+
+@router.get("/assignments", response_model=list[PlatformLegalAssignmentResponse])
+async def list_assignments(
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+) -> list[PlatformLegalAssignmentResponse]:
+    return [await _assignment_response(db, purpose) for purpose in LegalDocumentPurpose]
+
+
+@router.put("/assignments/{purpose}", response_model=PlatformLegalAssignmentResponse)
+async def update_assignment(
+    purpose: LegalDocumentPurpose,
+    body: PlatformLegalAssignmentUpdate,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformLegalAssignmentResponse:
+    require_recent_auth(context, settings)
+    document = await _load_document(db, body.document_id)
+    option = await _assignment_option(db, purpose, document)
+    if not option.eligible:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"This document cannot be assigned: {option.ineligible_reason}.",
+        )
+    assignment = await db.scalar(
+        select(LegalDocumentAssignment)
+        .where(LegalDocumentAssignment.purpose == purpose)
+        .with_for_update()
+    )
+    if assignment is not None and body.expected_updated_at is not None:
+        if assignment.updated_at != body.expected_updated_at:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "This assignment changed. Review it again."
+            )
+    previous_document_id = assignment.document_id if assignment else None
+    if assignment is None:
+        assignment = LegalDocumentAssignment(
+            purpose=purpose,
+            document_id=document.id,
+            updated_by_administrator_id=context.administrator.id,
+        )
+        db.add(assignment)
+    else:
+        assignment.document_id = document.id
+        assignment.updated_by_administrator_id = context.administrator.id
+    await db.flush()
+    platform_audit(
+        db,
+        request,
+        context,
+        "legal_document_assignment.changed",
+        "legal_document_assignment",
+        assignment.id,
+        previous={
+            "purpose": purpose.value,
+            "document_id": str(previous_document_id) if previous_document_id else None,
+        },
+        new={"purpose": purpose.value, "document_id": str(document.id), "reason": body.reason},
+    )
+    await db.commit()
+    return await _assignment_response(db, purpose)
+
+
+@router.put("/assignments", response_model=list[PlatformLegalAssignmentResponse])
+async def update_assignments(
+    body: PlatformLegalAssignmentsUpdate,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[PlatformLegalAssignmentResponse]:
+    """Apply the PCC review dialog's changes as one transaction."""
+    require_recent_auth(context, settings)
+    changes = sorted(body.changes, key=lambda change: change.purpose.value)
+    if len({change.purpose for change in changes}) != len(changes):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Each legal purpose may appear only once.")
+
+    locked: dict[LegalDocumentPurpose, LegalDocumentAssignment | None] = {}
+    documents: dict[LegalDocumentPurpose, LegalDocument] = {}
+    for change in changes:
+        await db.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    func.hashtext(f"legal-assignment:{change.purpose.value}")
+                )
+            )
+        )
+        documents[change.purpose] = await _load_document(db, change.document_id)
+        locked[change.purpose] = await db.scalar(
+            select(LegalDocumentAssignment)
+            .where(LegalDocumentAssignment.purpose == change.purpose)
+            .with_for_update()
+        )
+
+    for change in changes:
+        assignment = locked[change.purpose]
+        if assignment is not None and change.expected_updated_at is not None:
+            if assignment.updated_at != change.expected_updated_at:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, "This assignment changed. Review it again."
+                )
+        option = await _assignment_option(db, change.purpose, documents[change.purpose])
+        if not option.eligible:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"This document cannot be assigned: {option.ineligible_reason}.",
+            )
+
+    for change in changes:
+        assignment = locked[change.purpose]
+        document = documents[change.purpose]
+        previous_document_id = assignment.document_id if assignment else None
+        if assignment is None:
+            assignment = LegalDocumentAssignment(
+                purpose=change.purpose,
+                document_id=document.id,
+                updated_by_administrator_id=context.administrator.id,
+            )
+            db.add(assignment)
+        else:
+            assignment.document_id = document.id
+            assignment.updated_by_administrator_id = context.administrator.id
+        await db.flush()
+        platform_audit(
+            db,
+            request,
+            context,
+            "legal_document_assignment.changed",
+            "legal_document_assignment",
+            assignment.id,
+            previous={
+                "purpose": change.purpose.value,
+                "document_id": str(previous_document_id) if previous_document_id else None,
+            },
+            new={
+                "purpose": change.purpose.value,
+                "document_id": str(document.id),
+                "reason": change.reason,
+            },
+        )
+    await db.commit()
+    return [await _assignment_response(db, change.purpose) for change in changes]

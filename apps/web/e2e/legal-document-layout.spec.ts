@@ -53,7 +53,7 @@ function content(key: string) {
   return { key, display_name: doc?.display_name ?? key, version: doc?.current_version ?? "1.0", effective_date: "2026-09-01", published_at: "2026-08-20T00:00:00Z", change_summary: null, content_markdown: MARKDOWN };
 }
 
-async function mockApi(page: Page, { actionRequired = false } = {}) {
+async function mockApi(page: Page, { actionRequired = false, unavailableKey = "" } = {}) {
   const acceptances: unknown[] = [];
   let pending = actionRequired;
   await page.route("**/api/v1/**", async (route) => {
@@ -66,7 +66,11 @@ async function mockApi(page: Page, { actionRequired = false } = {}) {
         children: [], child_self: null, action_required: pending,
       });
     }
-    if (path.startsWith("/legal/documents/")) return json(route, content(decodeURIComponent(path.split("/").pop() ?? "")));
+    if (path.startsWith("/legal/documents/")) {
+      const key = decodeURIComponent(path.split("/").pop() ?? "");
+      if (key === unavailableKey) return json(route, { detail: "not published" }, 404);
+      return json(route, content(key));
+    }
     if (path.startsWith("/legal/versions/")) return json(route, content("terms"));
     if (path === "/legal/acceptances" && route.request().method() === "POST") {
       acceptances.push(route.request().postDataJSON());
@@ -188,6 +192,14 @@ test.describe("legal document layout", () => {
       await terms.getByRole("button", { name: "Accept and continue" }).click();
       await expect.poll(() => acceptances.length).toBe(1);
       expect(acceptances[0]).toMatchObject({ document_key: "terms", document_version_id: "v-terms" });
+    });
+
+    test(`public unavailable legal state fits at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockApi(page, { unavailableKey: "privacy" });
+      await page.goto("/legal/privacy");
+      await expect(page.getByRole("heading", { name: "Not yet available" })).toBeVisible();
+      await expectContained(page, ".legal-document-page", `${width}px unavailable public page`, 8);
     });
   }
 

@@ -29,3 +29,11 @@ backups/
 **/__pycache__/
 **/.pytest_cache/
 **/.ruff_cache/
+
+# Supplied seasonal source artwork (Seasonal Themes). Tracked in Git but
+# not used by the app, which ships only the optimised derivative under
+# apps/web/components/themes/assets/ and the iOS asset-catalogue copies, so the
+# originals are never build inputs. Exact files only: everything else in
+# public/ is still sent.
+apps/web/public/images/theme/Christmas-Light.png
+apps/web/public/images/theme/Christmas-Dark.png

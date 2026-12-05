@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime
 
 import structlog
 from fastapi import HTTPException, status
@@ -28,7 +28,8 @@ from mykhaya.models import (
     LegalActionVerb,
     LegalAudience,
     LegalDocument,
-    LegalDocumentScope,
+    LegalDocumentAssignment,
+    LegalDocumentPurpose,
     LegalDocumentVersion,
     LegalDocumentVersionStatus,
     LegalReacceptanceScope,
@@ -39,6 +40,66 @@ from mykhaya.models import (
 log = structlog.get_logger("legal")
 
 
+def canonical_document_key(key: str) -> str:
+    """Keep administrator-configured keys unchanged for compatibility."""
+    return key
+
+
+async def resolve_assigned_document(
+    db: AsyncSession,
+    purpose: LegalDocumentPurpose,
+    *,
+    include_archived: bool = False,
+) -> LegalDocument | None:
+    assignment = await db.scalar(
+        select(LegalDocumentAssignment).where(LegalDocumentAssignment.purpose == purpose)
+    )
+    if assignment is None:
+        return None
+    document = await db.get(LegalDocument, assignment.document_id)
+    if document is None or (document.archived_at is not None and not include_archived):
+        return None
+    return document
+
+
+async def resolve_assignment_for_key(
+    db: AsyncSession, key: str, *, include_archived: bool = False
+) -> LegalDocument | None:
+    try:
+        purpose = LegalDocumentPurpose(key)
+    except ValueError:
+        purpose = None
+    if purpose is not None:
+        return await resolve_assigned_document(db, purpose, include_archived=include_archived)
+    statement = select(LegalDocument).where(LegalDocument.key == key)
+    if not include_archived:
+        statement = statement.where(LegalDocument.archived_at.is_(None))
+    return await db.scalar(statement)
+
+
+async def assigned_documents(
+    db: AsyncSession,
+    purposes: list[LegalDocumentPurpose] | None = None,
+) -> list[tuple[LegalDocumentPurpose, LegalDocument]]:
+    statement = (
+        select(LegalDocumentAssignment, LegalDocument)
+        .join(LegalDocument, LegalDocument.id == LegalDocumentAssignment.document_id)
+        .where(LegalDocument.archived_at.is_(None))
+        .order_by(LegalDocumentAssignment.purpose)
+    )
+    if purposes:
+        statement = statement.where(LegalDocumentAssignment.purpose.in_(purposes))
+    rows = await db.execute(statement)
+    return [(row.LegalDocumentAssignment.purpose, row.LegalDocument) for row in rows]
+
+
+async def resolve_document(
+    db: AsyncSession, key: str, *, include_archived: bool = False
+) -> LegalDocument | None:
+    """Resolve a functional route first, then an administrator key."""
+    return await resolve_assignment_for_key(db, key, include_archived=include_archived)
+
+
 async def current_published_version(
     db: AsyncSession, document: LegalDocument, *, is_test: bool = False
 ) -> LegalDocumentVersion | None:
@@ -46,13 +107,64 @@ async def current_published_version(
     version of a document is ever `published` at a time (publishing a new
     one supersedes whichever version held that status), so this is a plain
     equality lookup, not a "latest by date" guess."""
+    today = datetime.now(UTC).date()
     return await db.scalar(
-        select(LegalDocumentVersion).where(
+        select(LegalDocumentVersion)
+        .where(
             LegalDocumentVersion.document_id == document.id,
             LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
             LegalDocumentVersion.is_test.is_(is_test),
+            (LegalDocumentVersion.effective_date.is_(None))
+            | (LegalDocumentVersion.effective_date <= today),
+        )
+        .order_by(
+            LegalDocumentVersion.effective_date.desc().nullslast(),
+            LegalDocumentVersion.version_sequence.desc(),
         )
     )
+
+
+async def activate_due_legal_versions(db: AsyncSession, *, today: date | None = None) -> int:
+    """Idempotently activate every due scheduled version.
+
+    The scheduler can safely repeat this after downtime. Row locks and the
+    active-version uniqueness constraint make concurrent runs converge.
+    """
+    effective_today = today or datetime.now(UTC).date()
+    due = list(
+        (
+            await db.scalars(
+                select(LegalDocumentVersion)
+                .where(
+                    LegalDocumentVersion.status == LegalDocumentVersionStatus.scheduled,
+                    LegalDocumentVersion.effective_date.is_not(None),
+                    LegalDocumentVersion.effective_date <= effective_today,
+                )
+                .order_by(LegalDocumentVersion.version_sequence)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+    )
+    activated = 0
+    for version in due:
+        current = await db.scalar(
+            select(LegalDocumentVersion)
+            .where(
+                LegalDocumentVersion.document_id == version.document_id,
+                LegalDocumentVersion.status == LegalDocumentVersionStatus.published,
+                LegalDocumentVersion.is_test.is_(version.is_test),
+            )
+            .with_for_update()
+        )
+        now = datetime.now(UTC)
+        if current is not None and current.id != version.id:
+            current.status = LegalDocumentVersionStatus.superseded
+            current.superseded_at = now
+            current.superseded_by_version_id = version.id
+        version.status = LegalDocumentVersionStatus.published
+        version.published_at = version.published_at or now
+        activated += 1
+    return activated
 
 
 async def next_version_sequence(db: AsyncSession, document_id: uuid.UUID) -> int:
@@ -106,7 +218,6 @@ async def _records_with_versions(
     document_id: uuid.UUID,
     where_clause: ColumnElement[bool],
     *,
-    compatible_document_keys: tuple[str, ...] = (),
     is_test: bool = False,
 ) -> list[tuple[LegalAcceptance, LegalDocumentVersion]]:
     rows = await db.execute(
@@ -114,8 +225,7 @@ async def _records_with_versions(
         .join(LegalDocumentVersion, LegalDocumentVersion.id == LegalAcceptance.document_version_id)
         .join(LegalDocument, LegalDocument.id == LegalDocumentVersion.document_id)
         .where(
-            (LegalDocumentVersion.document_id == document_id)
-            | LegalDocument.key.in_(compatible_document_keys),
+            LegalDocumentVersion.document_id == document_id,
             where_clause,
             LegalDocumentVersion.is_test.is_(is_test),
         )
@@ -141,7 +251,6 @@ async def user_document_status(
         (LegalAcceptance.user_id == user_id)
         & (LegalAcceptance.record_type == record_type)
         & LegalAcceptance.child_profile_id.is_(None),
-        compatible_document_keys=("terms_and_conditions",) if document.key == "terms" else (),
         is_test=is_test,
     )
     return _status_from_records(document, current, records, action_verb=document.action_verb)
@@ -190,7 +299,7 @@ def _status_from_records(
     last_acceptance, last_version = records[0] if records else (None, None)
     if current is None or not document.acceptance_required:
         return ActionRecordStatus(
-            document_key=document.key,
+            document_key=canonical_document_key(document.key),
             display_name=document.display_name,
             audience=document.audience,
             action_verb=verb,
@@ -207,21 +316,9 @@ def _status_from_records(
     satisfied_directly = any(
         acceptance.document_version_id == current.id for acceptance, _ in records
     )
-    # The original Terms model used `terms_and_conditions` as its document
-    # key. A migration to the canonical `terms` key must preserve a valid
-    # acceptance of the same published version without manufacturing a new
-    # row. Context is deliberately not part of this identity: it records where
-    # acceptance happened, not whether the document/version was accepted.
-    compatible_terms_version = document.key == "terms" and any(
-        version.version == current.version for _, version in records
-    )
-    satisfied = (
-        satisfied_directly
-        or compatible_terms_version
-        or _grandfathered(current.reacceptance_scope, bool(records))
-    )
+    satisfied = satisfied_directly or _grandfathered(current.reacceptance_scope, bool(records))
     return ActionRecordStatus(
-        document_key=document.key,
+        document_key=canonical_document_key(document.key),
         display_name=document.display_name,
         audience=document.audience,
         action_verb=verb,
@@ -297,19 +394,20 @@ async def required_adult_documents(db: AsyncSession, *, beta: bool = False) -> l
     published; see `validate_signup_acceptances`, which treats "required
     but nothing published" as a configuration error, not as "not
     required"."""
-    rows = await db.scalars(
-        select(LegalDocument).where(
-            LegalDocument.audience == LegalAudience.adult,
-            LegalDocument.acceptance_required.is_(True),
-            LegalDocument.archived_at.is_(None),
-            LegalDocument.scope.in_(
-                [LegalDocumentScope.global_, LegalDocumentScope.founding_beta]
-                if beta
-                else [LegalDocumentScope.global_]
-            ),
-        )
-    )
-    return list(rows)
+    purposes = [LegalDocumentPurpose.terms, LegalDocumentPurpose.privacy]
+    if beta:
+        purposes.append(LegalDocumentPurpose.founding_beta_terms)
+    documents: list[LegalDocument] = []
+    for purpose in purposes:
+        document = await resolve_assigned_document(db, purpose)
+        if document is None:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Required legal configuration is incomplete. Please try again shortly.",
+            )
+        if document.audience == LegalAudience.adult and document.acceptance_required:
+            documents.append(document)
+    return documents
 
 
 @dataclass(frozen=True)
@@ -344,7 +442,7 @@ async def validate_signup_acceptances(
             or the client sent something stale/incorrect).
     """
     required = await required_adult_documents(db, beta=beta)
-    submitted_by_key = dict(submitted)
+    submitted_by_key = {key: version_id for key, version_id in submitted}
     resolved: list[ResolvedSignupAcceptance] = []
     for document in required:
         current = await current_published_version(db, document)
@@ -388,14 +486,8 @@ async def guardian_authorisation_satisfied(db: AsyncSession, child_profile_id: u
     exactly when Children's Privacy hasn't been published yet), otherwise
     True only once a guardian has authorised the current published
     version."""
-    documents = await db.scalars(
-        select(LegalDocument).where(
-            LegalDocument.audience == LegalAudience.child,
-            LegalDocument.acceptance_required.is_(True),
-            LegalDocument.archived_at.is_(None),
-        )
-    )
-    for document in documents:
+    document = await resolve_assigned_document(db, LegalDocumentPurpose.children_privacy)
+    if document is not None and document.acceptance_required:
         status_result = await guardian_document_status(db, child_profile_id, document)
         if not status_result.satisfied:
             return False

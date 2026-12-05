@@ -391,8 +391,8 @@ export default function Onboarding() {
     const saving = pricing ? savingLabelFor(pricing, billingInterval) : null;
     const bestValue = pricing ? isBestValueInterval(pricing, billingInterval) : false;
     const paidCheckoutLegalReady = Boolean(
-      legalDocuments?.some((document) => document.key === "terms" && document.current_version_id) &&
-      legalDocuments?.some((document) => document.key === "privacy" && document.current_version_id),
+      legalDocuments?.some((document) => (document.purpose ?? document.key) === "terms" && document.current_version_id) &&
+      legalDocuments?.some((document) => (document.purpose ?? document.key) === "privacy" && document.current_version_id),
     );
     return (
       <main className="onboarding">

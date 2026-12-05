@@ -18,7 +18,8 @@ vi.mock("@mykhaya/api-client", async (importOriginal) => {
 const { api } = await import("@mykhaya/api-client");
 
 const terms = {
-  key: "terms",
+  key: "terms_nov26",
+  purpose: "terms",
   display_name: "Terms & Conditions",
   audience: "adult",
   current_version: "1.0",
@@ -46,14 +47,14 @@ describe("Legal & Privacy content", () => {
     render(<LegalPrivacyContent />);
     expect(await screen.findByText("Terms & Conditions")).toBeInTheDocument();
     expect(screen.getByText("No version recorded")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Terms & Conditions/ })).toHaveAttribute("href", "/settings/legal?document=terms");
+    expect(screen.getByRole("link", { name: /Terms & Conditions/ })).toHaveAttribute("href", "/legal/terms");
     expect(screen.getByText(/Version 1.0/)).toBeInTheDocument();
   });
 
   it("shows recorded status without the old awkward none wording", async () => {
     (api.publicLegalDocuments as ReturnType<typeof vi.fn>).mockResolvedValue([terms]);
     (api.legalStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
-      documents: [{ document_key: "terms", display_name: "Terms & Conditions", action_verb: "accept", current_version_id: "v1", current_version_label: "1.0", effective_date: "2026-09-01", required: true, satisfied: true, last_version_label: "1.0", last_version_id: "v1", last_accepted_at: "2026-09-29T14:32:00Z", is_test: false }],
+      documents: [{ document_key: "terms_nov26", purpose: "terms", display_name: "Terms & Conditions", action_verb: "accept", current_version_id: "v1", current_version_label: "1.0", effective_date: "2026-09-01", required: true, satisfied: true, last_version_label: "1.0", last_version_id: "v1", last_accepted_at: "2026-09-29T14:32:00Z", is_test: false }],
       children: [], child_self: null, action_required: false,
     });
     render(<LegalPrivacyContent />);

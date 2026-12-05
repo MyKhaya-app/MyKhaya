@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import type { BillingStatus } from "@mykhaya/shared-types";
 import { SettingsPage } from "./settings-page";
+import type { NativeIconState } from "./native-app-icon";
 
 // Coverage for the grouped More menu (consolidating Home settings' old
 // "Khaya Control Centre" entry and its standalone hub route — see
@@ -47,6 +48,16 @@ vi.mock("@mykhaya/api-client", async (importOriginal) => {
   };
 });
 
+// The native Home Screen icon (iOS only). Off by default: the web, Android
+// and older iOS builds have no AppIcon plugin and make no bridge call.
+let iconAvailable = false;
+let deviceIcon: Promise<NativeIconState | null> = Promise.resolve({ supported: true, current: "classic" });
+const readIcon = vi.fn(() => deviceIcon);
+vi.mock("./native-app-icon", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./native-app-icon")>();
+  return { ...actual, nativeAppIconAvailable: () => iconAvailable, readNativeAppIcon: () => readIcon() };
+});
+
 const { api } = await import("@mykhaya/api-client");
 
 function deferred<T>() {
@@ -73,6 +84,7 @@ function mockModuleState(
     mealsEntitled?: boolean;
     drivewayFeatureOn?: boolean;
     drivewayEntitled?: boolean;
+    appThemesFeatureOn?: boolean;
   } = {},
 ) {
   const {
@@ -86,6 +98,8 @@ function mockModuleState(
     mealsEntitled = true,
     drivewayFeatureOn = true,
     drivewayEntitled = true,
+    // Off by default: every pre-existing test sees the original More layout.
+    appThemesFeatureOn = false,
   } = overrides;
   (api.featureMatrix as ReturnType<typeof vi.fn>).mockResolvedValue({
     features: [
@@ -94,6 +108,7 @@ function mockModuleState(
       { feature: "shopping", enabled: listsFeatureOn },
       { feature: "meals", enabled: mealsFeatureOn },
       { feature: "driveway", enabled: drivewayFeatureOn },
+      { feature: "app_themes", enabled: appThemesFeatureOn },
     ],
   });
   (api.billingStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -112,6 +127,8 @@ beforeEach(() => {
   (api.billingStatus as ReturnType<typeof vi.fn>).mockReset();
   (api.featureMatrix as ReturnType<typeof vi.fn>).mockReset();
   mockModuleState();
+  iconAvailable = false;
+  deviceIcon = Promise.resolve({ supported: true, current: "classic" });
   global.fetch = vi.fn().mockRejectedValue(new Error("no build info in tests"));
 });
 
@@ -657,5 +674,202 @@ describe("More — Driveway module state", () => {
     render(<SettingsPage />);
     await screen.findByRole("heading", { name: "Home settings" });
     expect(screen.queryByRole("heading", { name: "Driveway" })).not.toBeInTheDocument();
+  });
+});
+
+describe("More — App Themes (Seasonal Themes Phase 3)", () => {
+  function youRows(container: HTMLElement) {
+    const youGroup = Array.from(container.querySelectorAll(".more-group")).find(
+      (group) => group.querySelector(".more-group-label")?.textContent === "You",
+    )!;
+    return Array.from(youGroup.querySelectorAll(".more-row-text h2")).map((el) => el.textContent);
+  }
+
+  it("adds exactly one row, immediately after Profile and before Security, when App Themes is on", async () => {
+    mockModuleState({ appThemesFeatureOn: true });
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "App Themes" });
+    expect(youRows(container)).toEqual([
+      "Profile",
+      "App Themes",
+      "Security",
+      "Legal & Privacy",
+      "Notifications",
+      "Notification settings",
+      "Calendar settings",
+    ]);
+    const row = screen.getByRole("heading", { name: "App Themes" }).closest("a")!;
+    expect(row).toHaveAttribute("href", "/settings/themes");
+    expect(row).toHaveClass("more-row");
+    expect(within(row).getByText("Personalise the look and feel of MyKhaya")).toBeInTheDocument();
+    expect(row.querySelector(".more-icon-tile svg")).not.toBeNull();
+    expect(row.querySelector(".more-row-lock")).toBeNull();
+  });
+
+  it("keeps the original More layout when App Themes is off", async () => {
+    mockModuleState({ appThemesFeatureOn: false });
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    expect(screen.queryByRole("heading", { name: "App Themes" })).not.toBeInTheDocument();
+    expect(youRows(container)).toEqual([
+      "Profile",
+      "Security",
+      "Legal & Privacy",
+      "Notifications",
+      "Notification settings",
+      "Calendar settings",
+    ]);
+  });
+
+  it("does not change any other group or row", async () => {
+    mockModuleState({ appThemesFeatureOn: false });
+    const off = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    const before = Array.from(off.container.querySelectorAll(".more-row-text h2")).map((el) => el.textContent);
+    off.unmount();
+    mockModuleState({ appThemesFeatureOn: true });
+    const on = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "App Themes" });
+    const after = Array.from(on.container.querySelectorAll(".more-row-text h2")).map((el) => el.textContent);
+    expect(after.filter((name) => name !== "App Themes")).toEqual(before);
+  });
+
+  it("is never locked: Free can open App Themes to preview", async () => {
+    mockModuleState({ appThemesFeatureOn: true, listsEntitled: false, mealsEntitled: false });
+    render(<SettingsPage />);
+    const row = (await screen.findByRole("heading", { name: "App Themes" })).closest("a")!;
+    expect(row).not.toHaveClass("more-row-locked");
+  });
+
+  it("is offered to a managed Child as well (cosmetic; eligibility is decided on the page)", async () => {
+    authUser = { id: "child-1", display_name: "Riley", principal_type: "managed_child" };
+    mockModuleState({ appThemesFeatureOn: true });
+    render(<SettingsPage />);
+    expect(await screen.findByRole("heading", { name: "App Themes" })).toBeInTheDocument();
+  });
+
+  it("is hidden, not a dead link, when Home access cannot be loaded", async () => {
+    (api.featureMatrix as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("down"));
+    const { container } = render(<SettingsPage />);
+    await waitFor(() => expect(container.querySelector(".more-row-skeleton")).toBeNull());
+    expect(screen.queryByRole("heading", { name: "App Themes" })).not.toBeInTheDocument();
+  });
+});
+
+describe("More — App Themes Classic icon restoration (Seasonal Themes Phase 6, Option A)", () => {
+  const ORIGINAL_YOU = ["Profile", "Security", "Legal & Privacy", "Notifications", "Notification settings", "Calendar settings"];
+  function youRows(container: HTMLElement) {
+    const youGroup = Array.from(container.querySelectorAll(".more-group")).find(
+      (group) => group.querySelector(".more-group-label")?.textContent === "You",
+    )!;
+    return Array.from(youGroup.querySelectorAll(".more-row-text h2")).map((el) => el.textContent);
+  }
+  function settled(container: HTMLElement) {
+    return waitFor(() => expect(container.querySelector(".more-row-skeleton")).toBeNull());
+  }
+
+  it("keeps the existing App Themes row, in place and unchanged, while App Themes is off and this iPhone shows Christmas", async () => {
+    iconAvailable = true;
+    deviceIcon = Promise.resolve({ supported: true, current: "christmas" });
+    const { container } = render(<SettingsPage />);
+    const row = (await screen.findByRole("heading", { name: "App Themes" })).closest("a")!;
+    expect(youRows(container)).toEqual(["Profile", "App Themes", ...ORIGINAL_YOU.slice(1)]);
+    expect(row).toHaveAttribute("href", "/settings/themes");
+    expect(row).toHaveClass("more-row");
+    expect(row).not.toHaveClass("more-row-locked");
+    expect(within(row).getByText("Personalise the look and feel of MyKhaya")).toBeInTheDocument();
+    expect(readIcon).toHaveBeenCalledTimes(1);
+  });
+
+  it("also keeps it when Home access cannot be loaded, so a temporary failure doesn't block restoration", async () => {
+    iconAvailable = true;
+    deviceIcon = Promise.resolve({ supported: true, current: "christmas" });
+    (api.featureMatrix as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("down"));
+    render(<SettingsPage />);
+    expect(await screen.findByRole("heading", { name: "App Themes" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the device shows the Classic icon", { supported: true, current: "classic" as const }],
+    ["the device icon is not one this build recognises", { supported: true, current: "unknown" as const }],
+    ["the device can't use alternate icons", { supported: false, current: "classic" as const }],
+    ["the native read fails", null],
+  ])("keeps the original More layout when App Themes is off and %s", async (_label, state) => {
+    iconAvailable = true;
+    deviceIcon = Promise.resolve(state);
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    await settled(container);
+    expect(youRows(container)).toEqual(ORIGINAL_YOU);
+  });
+
+  it("makes no bridge call on the web, Android or an older iOS build, and keeps the original layout", async () => {
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    await settled(container);
+    expect(readIcon).not.toHaveBeenCalled();
+    expect(youRows(container)).toEqual(ORIGINAL_YOU);
+  });
+
+  it("holds the row as a placeholder (never a flash of the row) until iOS answers", async () => {
+    iconAvailable = true;
+    let answer!: (state: NativeIconState | null) => void;
+    deviceIcon = new Promise((resolve) => (answer = resolve));
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    expect(container.querySelector(".more-group .more-row-skeleton")).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "App Themes" })).not.toBeInTheDocument();
+    answer({ supported: true, current: "classic" });
+    await settled(container);
+    expect(youRows(container)).toEqual(ORIGINAL_YOU);
+  });
+
+  it("reads the device once when More opens, not on re-render", async () => {
+    iconAvailable = true;
+    deviceIcon = Promise.resolve({ supported: true, current: "christmas" });
+    const view = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "App Themes" });
+    view.rerender(<SettingsPage />);
+    view.rerender(<SettingsPage />);
+    expect(readIcon).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the one ordinary row when App Themes is on, and makes no bridge call on module pages", async () => {
+    iconAvailable = true;
+    mockModuleState({ appThemesFeatureOn: true });
+    const more = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "App Themes" });
+    expect(screen.getAllByRole("heading", { name: "App Themes" })).toHaveLength(1);
+    more.unmount();
+    readIcon.mockClear();
+    render(
+      <SettingsPage title="Profile">
+        <p>page</p>
+      </SettingsPage>,
+    );
+    await screen.findByText("page");
+    expect(readIcon).not.toHaveBeenCalled();
+  });
+
+  it("drops the row the next time More opens after Classic was restored", async () => {
+    iconAvailable = true;
+    deviceIcon = Promise.resolve({ supported: true, current: "christmas" });
+    const first = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "App Themes" });
+    first.unmount();
+    deviceIcon = Promise.resolve({ supported: true, current: "classic" });
+    const { container } = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    await settled(container);
+    expect(youRows(container)).toEqual(ORIGINAL_YOU);
+    expect(readIcon).toHaveBeenCalledTimes(2);
+  });
+
+  it("still hides the row from a managed Child only by the existing rules (it is gate: all)", async () => {
+    authUser = { id: "child-1", display_name: "Riley", principal_type: "managed_child" };
+    iconAvailable = true;
+    deviceIcon = Promise.resolve({ supported: true, current: "christmas" });
+    render(<SettingsPage />);
+    expect(await screen.findByRole("heading", { name: "App Themes" })).toBeInTheDocument();
   });
 });

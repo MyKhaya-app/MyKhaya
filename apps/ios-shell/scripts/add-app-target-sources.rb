@@ -17,6 +17,7 @@ FILES = %w[
   SystemSettingsPlugin.swift
   NativePushEnvironmentPlugin.swift
   NativeExternalAuthPlugin.swift
+  AppIconPlugin.swift
   MainViewController.swift
 ].freeze
 # WidgetSnapshot.swift/WidgetSnapshotStore.swift used to be copied here as

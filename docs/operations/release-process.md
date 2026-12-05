@@ -44,6 +44,19 @@ Production rollback is therefore backup/forward-recovery based; do not run an
 Alembic downgrade against live production data merely to force older code to
 run.
 
+Migrations `0133_app_themes_feature_key` and `0134_app_themes` (Seasonal
+Themes) add the `app_themes` value to the `feature_key` type and seed a disabled
+`app_themes` feature flag. Code from before them reads every feature-flag row
+through a strict enum, so once 0134 commits the previous release's feature
+matrix and PCC Modules fail and its readiness check reports a revision
+mismatch; a code-only rollback is not possible. A failure inside 0134 leaves
+revision 0132 plus the unused enum value, which previous code tolerates. Deploy
+them with the maintenance-mode recovery boundary in
+[DEV deployment](dev-deployment.md#failure-behavior-and-rollback); recovery is
+roll-forward or a fresh-database restore. The 0134 → 0132 downgrade (it removes
+only the three theme tables and the flag row) is an emergency contingency that
+needs separate Owner approval.
+
 Current release evidence must distinguish repository/CI results from operator
 evidence. Production provider settings, branch protection, deployed SHAs,
 backup restore results and live monitoring remain unverified until an

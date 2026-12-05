@@ -6,6 +6,7 @@ import { ChevronRight, Cookie, FileText, Info, Shield, Users } from "lucide-reac
 import { api, type LegalDocumentStatus, type LegalStatusResponse, type PublicLegalDocumentSummary } from "@mykhaya/api-client";
 import type { User } from "@mykhaya/shared-types";
 import { LEGAL_DOCUMENT_DESCRIPTION, presentAdultLegalStatus, presentGuardianLegalStatus } from "@/components/legal-status-presentation";
+import { legalPublicPath, type LegalDocumentPurpose } from "@/components/legal-logic";
 
 const ICONS: Record<string, typeof FileText> = { terms: FileText, privacy: Shield, children_privacy: Users, cookies: Cookie };
 
@@ -17,17 +18,19 @@ function dateLabel(value: string | null) {
 
 function rowsFor(documents: PublicLegalDocumentSummary[], status: LegalStatusResponse, user: User | null) {
   if (user?.principal_type === "managed_child") {
-    const document = documents.find((item) => item.key === "children_privacy");
+    const document = documents.find((item) => item.purpose === "children_privacy");
     if (!document) return [];
     const entry = status.child_self?.child_acknowledgement;
     return [{ document, entry, presentation: entry ? presentAdultLegalStatus(entry) : { label: "No version recorded", dateLabel: null, tone: "neutral" as const }, isTest: Boolean(entry?.is_test) }];
   }
-  return documents.map((document) => {
+  return documents.filter((document) => document.purpose).map((document) => {
     if (document.audience === "adult") {
-      const entry = status.documents.find((item) => item.document_key === document.key);
+      const purpose = document.purpose as LegalDocumentPurpose;
+      const entry = status.documents.find((item) => (item.purpose ?? item.document_key) === purpose);
       return { document, entry, presentation: entry ? presentAdultLegalStatus(entry) : { label: "No version recorded", dateLabel: null, tone: "neutral" as const }, isTest: Boolean(entry?.is_test) };
     }
-    const entries = status.children.filter((child) => child.document_key === document.key && child.guardian_authorisation).map((child) => child.guardian_authorisation as LegalDocumentStatus);
+    const purpose = document.purpose as LegalDocumentPurpose;
+    const entries = status.children.filter((child) => (child.purpose ?? child.document_key) === purpose && child.guardian_authorisation).map((child) => child.guardian_authorisation as LegalDocumentStatus);
     return { document, entry: undefined, presentation: presentGuardianLegalStatus(entries), isTest: entries.some((entry) => Boolean(entry.is_test)) };
   });
 }
@@ -55,9 +58,9 @@ export function LegalPrivacyContent() {
     {error && <p className="notice error" role="alert">{error}</p>}
     {!error && (!documents || !status) && <p role="status" className="muted">Loading…</p>}
     {!error && documents && status && rows.length === 0 && <div className="legal-empty-state"><span className="more-icon-tile cream" aria-hidden="true"><FileText size={18} strokeWidth={1.75} /></span><div><h3>No legal documents published yet</h3><p className="muted">Your current legal documents will appear here when they become available.</p></div></div>}
-    {rows.length > 0 && <div className="legal-document-rows">{rows.map(({ document, presentation, isTest }) => { const Icon = ICONS[document.key] ?? FileText; return <Link className="legal-document-row" href={`/settings/legal?document=${encodeURIComponent(document.key)}`} key={document.key}>
+    {rows.length > 0 && <div className="legal-document-rows">{rows.map(({ document, presentation, isTest }) => { const purpose = document.purpose as LegalDocumentPurpose; const Icon = ICONS[purpose] ?? FileText; return <Link className="legal-document-row" href={legalPublicPath(purpose)} key={purpose}>
       <span className="more-icon-tile sage" aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span>
-      <span className="legal-document-row-copy"><strong>{document.display_name}</strong><span>{LEGAL_DOCUMENT_DESCRIPTION[document.key] ?? ""}</span><small>Version {document.current_version ?? "Not published"}{dateLabel(document.effective_date) ? ` · Effective ${dateLabel(document.effective_date)}` : ""}</small></span>
+      <span className="legal-document-row-copy"><strong>{document.display_name}</strong><span>{LEGAL_DOCUMENT_DESCRIPTION[purpose] ?? ""}</span><small>Version {document.current_version ?? "Not published"}{dateLabel(document.effective_date) ? ` · Effective ${dateLabel(document.effective_date)}` : ""}</small></span>
       <span className="legal-document-row-status">{isTest && <span className="legal-status-pill test">TEST</span>}<span className={`legal-status-pill ${presentation.tone}`}>{presentation.label}</span>{presentation.dateLabel && <small>{presentation.dateLabel}</small>}</span>
       <ChevronRight size={19} aria-hidden="true" />
     </Link>; })}</div>}

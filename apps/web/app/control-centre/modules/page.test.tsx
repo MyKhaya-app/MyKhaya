@@ -354,3 +354,25 @@ describe("Modules & Features — confirmation and mutation", () => {
     expect(post).toHaveBeenCalledWith("/auth/reauthenticate", { password: "hunter2" });
   });
 });
+
+describe("Modules & Features — App Themes classification", () => {
+  it("App Themes is a global platform capability, never a Family module", async () => {
+    get.mockResolvedValue([
+      ...modules,
+      {
+        key: "app_themes",
+        name: "App themes",
+        description: "Optional personal seasonal themes.",
+        category: "Personal",
+        dependencies: [],
+        enabled: false,
+        release_state: "internal",
+      },
+    ]);
+    render(<ModulesPage />);
+    await screen.findByText("App themes");
+    const row = rowFor("App themes");
+    expect(within(row).getByText("Platform capability")).toBeInTheDocument();
+    expect(within(row).queryByText("Family module")).not.toBeInTheDocument();
+  });
+});

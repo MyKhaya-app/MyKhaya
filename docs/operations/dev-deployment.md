@@ -130,33 +130,53 @@ SSH or NetBird tunnel if remote operator access is necessary; do not bind it pub
 
 ## Backups
 
-Run `make backup`, verify the resulting gzip file, and copy it off-host using encrypted
-transport and storage. A backup is only dependable after a documented restore test; see
-`docs/operations/backup-and-restore.md`. PostgreSQL is authoritative. Redis is disposable
-coordination state and is not a database backup.
+Run `make backup`. It writes an age-encrypted database dump, an age-encrypted archive of
+the file stores (including `legal-evidence`) and a manifest; check each artefact's
+SHA-256 against the manifest and its `age-encryption.org/v1` header, then copy them
+off-host using encrypted transport and storage. A backup is only dependable after a
+documented restore test; see `docs/operations/backup-and-restore.md`. PostgreSQL is
+authoritative. Redis is disposable coordination state and is not a database backup.
 
 ## Failure behavior and rollback
 
 Image builds complete before any currently running container is replaced. If a build
 fails, the old stack continues to run. Migrations run before new API, worker, scheduler,
-or web containers are started. If a migration fails, rollout stops and the previous app
-containers remain in place. Alembic and PostgreSQL normally make each migration
-transactional, but an unsuccessful migration still requires inspection: check the
-`migrate` output, the Alembic revision, and database health before retrying.
+or web containers are started, but the previous containers **keep serving while
+migrations run** and until each is replaced. If a migration fails, rollout stops and the
+previous app containers remain in place. Alembic runs the whole upgrade as one
+transaction (except statements a migration runs in an autocommit block, such as `ALTER
+TYPE … ADD VALUE`), so a failure normally leaves the previous revision; still check the
+`migrate` output, `select version_num from alembic_version` and database health before
+retrying.
 
-The update command prints the previous commit as its rollback reference. For a
-code-only rollback where the migrated schema is backward-compatible:
+**Code-only rollback does not work after a schema-changing release.** The previous
+image's `migrate` step stops with `Can't locate revision`, so `make dev-up` from the
+previous commit fails before starting anything, and the previous API's readiness check
+requires the exact migration revision it was built with. Do not run an Alembic
+downgrade against live data to force old code to work: a downgrade is an emergency
+contingency that needs separate Owner approval, the confirmed current revision, the exact
+migration range, a verified backup, quiesced writers, a data-loss assessment, the exact
+commands and a recorded policy exception.
 
-```sh
-git switch --detach PREVIOUS_COMMIT
-MYKHAYA_DEV_ALLOW_NON_DEV_BRANCH=1 make dev-up
-```
+For a schema-changing update:
+
+1. Turn on maintenance mode, stop the worker and scheduler, and take and verify the
+   backup as the recovery boundary
+   ([Fresh-database recovery](backup-and-restore.md#fresh-database-recovery), step 1).
+   Maintenance mode alone does not stop background writers or PCC.
+2. Run `make dev-update`. The maintenance screen stays up while images build and
+   migrations run (the build happens inside the update; there is no separate
+   pre-build command), and the new API, worker and scheduler start in maintenance.
+3. Verify, then turn maintenance off. If the deployment cannot be completed or
+   rolled forward, recover **into a fresh database** as documented there. Never run
+   `make restore` over the migrated database: `restore.sh` refuses a populated target
+   at a different revision because that restore fails part-way and leaves a mixed
+   database. Reconcile notifications before the worker starts, keep the failed
+   database, and then deploy the previous commit with
+   `MYKHAYA_DEV_ALLOW_NON_DEV_BRANCH=1 make dev-up`.
 
 After the incident, return the checkout to the supported update path with `git switch
-dev`. Do not run an Alembic downgrade against live data merely to force old code to work.
-If the new schema is not backward-compatible, stop writes and restore the verified
-pre-update PostgreSQL backup, then deploy the previous commit. This is why backups must
-precede schema-changing updates.
+dev`.
 
 `make dev-down` uses `docker compose stop`; it does not remove containers, networks, or
 persistent volumes.

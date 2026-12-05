@@ -1,17 +1,6 @@
 import Link from "next/link";
 import type { PublicLegalDocumentSummary } from "@mykhaya/api-client";
-
-export const LEGAL_PAGE_BY_KEY: Record<string, string> = {
-  terms: "/legal/terms",
-  privacy: "/legal/privacy",
-  children_privacy: "/legal/children",
-  cookies: "/legal/cookies",
-  founding_beta_terms: "/legal/founding-beta-terms",
-};
-
-export function legalPageHref(key: string): string {
-  return LEGAL_PAGE_BY_KEY[key] ?? `/legal/${key}`;
-}
+import { legalPublicPath, type LegalDocumentPurpose } from "./legal-logic";
 
 /** The documents a new account must accept: one checkbox each. Unchanged
  *  rule, shared so /register and the Apple/Google choice step cannot drift. */
@@ -61,18 +50,18 @@ export function SignupLegalConsent({
             onChange={(event) => onChange(document.key, event.target.checked)}
           />
           <span>
-            I agree to the <Link href={legalPageHref(document.key)}>{document.display_name}</Link>{" "}
+            I agree to the {document.purpose ? <Link href={legalPublicPath(document.purpose as LegalDocumentPurpose)}>{document.display_name}</Link> : document.display_name}{" "}
             ({document.current_version ? `v${document.current_version}` : "current version"}).
           </span>
         </label>
       ))}
       <p className="signup-consent-notices">
-        Read our <Link href={legalPageHref("privacy")}>Privacy Notice</Link>,{" "}
-        <Link href={legalPageHref("children_privacy")}>Family &amp; Children&rsquo;s Privacy Notice</Link>{" "}
-        and <Link href={legalPageHref("cookies")}>Cookie Policy</Link>.
+        Read our <Link href={legalPublicPath("privacy")}>Privacy Notice</Link>,{" "}
+        <Link href={legalPublicPath("children_privacy")}>Family &amp; Children&rsquo;s Privacy Notice</Link>{" "}
+        and <Link href={legalPublicPath("cookies")}>Cookie Policy</Link>.
         {betaTermsNote && (
           <>
-            {" "}You&rsquo;ll review the <Link href={legalPageHref("founding_beta_terms")}>Founding Beta Terms</Link>{" "}
+            {" "}You&rsquo;ll review the <Link href={legalPublicPath("founding_beta_terms")}>Founding Beta Terms</Link>{" "}
             {betaTermsNote === "email" ? "after verifying your email." : "before your Home is enrolled."}
           </>
         )}

@@ -32,6 +32,7 @@ export type LegalAcceptanceContext =
 export type LegalPlatform = "web" | "ios" | "android";
 
 export type PublicLegalDocumentSummary = {
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   key: string;
   display_name: string;
   audience: LegalAudience;
@@ -44,6 +45,7 @@ export type PublicLegalDocumentSummary = {
 };
 
 export type PublicLegalDocumentContent = {
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   key: string;
   display_name: string;
   version: string;
@@ -54,6 +56,7 @@ export type PublicLegalDocumentContent = {
 };
 
 export type LegalDocumentStatus = {
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   document_key: string;
   display_name: string;
   audience: LegalAudience;
@@ -71,6 +74,7 @@ export type LegalDocumentStatus = {
 
 export type ChildLegalStatus = {
   child_membership_id: string;
+  purpose?: "terms" | "privacy" | "cookies" | "children_privacy" | "founding_beta_terms" | null;
   document_key: string;
   display_name: string;
   guardian_authorisation: LegalDocumentStatus | null;
@@ -509,6 +513,20 @@ export class MyKhayaClient {
   }
 
   me = () => this.request<User>("/users/me");
+  /** The signed-in person's own app theme, evaluated in the active Home
+   * (its entitlement decides seasonal eligibility). 404 means the App Themes
+   * capability is switched off: callers show Classic, not an error. */
+  appearance = (homeId: string | null) =>
+    this.request<import("@mykhaya/shared-types").Appearance>(
+      homeId
+        ? `/users/me/appearance?home_id=${encodeURIComponent(homeId)}`
+        : "/users/me/appearance",
+    );
+  updateAppearance = (body: import("@mykhaya/shared-types").AppearanceUpdate) =>
+    this.request<import("@mykhaya/shared-types").Appearance>("/users/me/appearance", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
   buildInfo = () =>
     this.request<{
       version: string;

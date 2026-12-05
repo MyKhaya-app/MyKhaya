@@ -2018,6 +2018,21 @@ html.native-shell .bottom-nav {
   padding: max(1.75rem, var(--safe-top)) max(1.25rem, var(--safe-right)) 2.5rem
     max(1.25rem, var(--safe-left));
 }
+.legal-document-page {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.legal-document-page > .page-heading {
+  align-items: flex-start;
+  min-width: 0;
+}
+.legal-document-page > .page-heading h1,
+.legal-document-page > .page-heading p {
+  max-width: 100%;
+  min-width: 0;
+}
 /* One coherent safe-area strategy (see --safe-top/--safe-bottom/--safe-left/
    --safe-right, defined once in :root above): every top-level page
    container applies its own inset directly with `max()` against its
@@ -2117,6 +2132,84 @@ html.native-shell .home-section-overlap {
   box-shadow:
     0 0 0 2px var(--colour-forest),
     0 0 0 3.5px rgb(255 254 251 / 85%);
+}
+/* Seasonal Home hero decoration (Christmas tree; Owner-approved Phase 5
+   slot, see docs/architecture/app-themes.md). Only a seasonal theme renders
+   .home-hero-decoration, and every rule here is keyed to it, so Classic
+   gets no new computed value.
+   - Out of flow inside .home-family-strip: bottom-aligned with the avatars,
+     right-aligned to the hero's content edge, so it never reaches the first
+     card that tucks into the hero and nothing moves. pointer-events: none.
+   - Making the strip and avatars positioned changes paint order only (no
+     geometry): a family row that reaches the tree is drawn in front of it.
+   - It shrinks with the screen and steps aside (display: none) where the
+     family row needs the room; see the thresholds below. */
+.home-family-strip:has(> .home-hero-decoration) {
+  position: relative;
+}
+.home-family-strip:has(> .home-hero-decoration) > .avatar {
+  position: relative;
+}
+.home-hero-decoration {
+  aspect-ratio: 1;
+  bottom: 0;
+  height: auto;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  /* Phones: 56px at 320 wide, 80px from about 344 wide. The cap keeps it
+     beside the date and avatar rows, clear of the name. */
+  width: clamp(56px, calc(100vw - 264px), 80px);
+}
+/* Browser/PWA tablet and desktop: spans from the greeting to the avatars. */
+@media (min-width: 760px) {
+  .app-shell:not(.native-shell-app) .home-hero-decoration {
+    width: clamp(96px, 11vw, 148px);
+  }
+}
+/* Native expanded one-row hero: beside the avatars, at row height. */
+.app-shell.native-shell-app.native-wide-viewport .home-hero-decoration {
+  bottom: auto;
+  right: calc(100% + 0.75rem);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 52px;
+}
+/* Native compact rail (avatars share the date row): above the avatars. */
+.app-shell.native-shell-app.native-compact-rail .home-hero-decoration {
+  bottom: calc(100% + 0.25rem);
+  width: 56px;
+}
+/* Step aside when the family row needs the room. Thresholds: 44px avatars
+   with a 0.6rem gap against the tree's drawn left edge at each size.
+   Avatars are <span>s and the tree an <svg>, so :nth-of-type counts
+   avatars only. */
+@media (max-width: 389px) {
+  .home-family-strip:has(> .avatar:nth-of-type(5)) > .home-hero-decoration {
+    display: none;
+  }
+}
+@media (max-width: 433px) {
+  .home-family-strip:has(> .avatar:nth-of-type(6)) > .home-hero-decoration {
+    display: none;
+  }
+}
+@media (max-width: 759px) {
+  .home-family-strip:has(> .avatar:nth-of-type(7)) > .home-hero-decoration {
+    display: none;
+  }
+}
+@media (max-width: 1279px) {
+  .home-family-strip:has(> .avatar:nth-of-type(8)) > .home-hero-decoration {
+    display: none;
+  }
+}
+/* Native one-row hero: the date and Home name share the row, so below
+   1000px there is not reliably room beside the avatars. */
+@media (max-width: 999px) {
+  .app-shell.native-shell-app.native-wide-viewport .home-hero-decoration {
+    display: none;
+  }
 }
 .home-hero p {
   color: rgb(255 254 251 / 82%);
@@ -14151,5 +14244,173 @@ a.family-feed-row {
   html.native-shell .app-shell:has(.drv-report) .app-content-scroll-region {
     display: block;
     overflow: visible;
+  }
+}
+
+/* --- App Themes settings (Seasonal Themes Phase 3) --------------------------
+   New, page-scoped classes only: the Profile "Seasonal themes" card and the
+   /settings/themes page. Nothing here changes an existing selector, a design
+   token or shell geometry. Mobile-first; one min-width enhancement. */
+.profile-themes-card {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+}
+.app-themes-preference {
+  display: grid;
+  gap: 0.6rem;
+}
+.app-themes-switch-row {
+  justify-content: space-between;
+}
+.app-themes-switch-row > span {
+  min-width: 0;
+}
+.app-themes-switch-row small {
+  color: var(--colour-muted);
+  line-height: 1.45;
+}
+.app-themes-switch-row .switch {
+  margin-top: 0.2rem;
+}
+.app-themes-skeleton-text {
+  display: grid;
+  flex: 1;
+}
+.app-themes-locked {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.app-themes-locked p {
+  margin: 0;
+}
+.app-themes-inline-notice {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+}
+.app-themes-page .card + .card,
+.app-themes-page .card + .app-themes-list {
+  margin-top: var(--space-card-stack);
+}
+.app-themes-current h2,
+.app-themes-page .card h2 {
+  margin-top: 0;
+}
+.app-themes-current-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 0;
+}
+.app-themes-current .muted {
+  margin: 0.4rem 0 0;
+}
+.app-themes-list {
+  display: grid;
+  gap: var(--space-card-stack);
+}
+.app-themes-list-heading {
+  margin: 0.5rem 0 0;
+}
+.app-themes-option {
+  align-items: start;
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: 64px minmax(0, 1fr);
+  padding: 1rem;
+}
+.app-themes-preview {
+  align-items: center;
+  aspect-ratio: 1;
+  background: var(--colour-cream-light);
+  border-radius: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  justify-content: center;
+  overflow: hidden;
+  width: 64px;
+}
+.app-themes-preview img {
+  display: block;
+  height: 44px;
+  object-fit: contain;
+  width: 44px;
+}
+.app-themes-preview-placeholder {
+  background: var(--colour-sand);
+  color: var(--colour-muted);
+}
+.app-themes-preview-placeholder span {
+  font-size: 0.62rem;
+  line-height: 1.1;
+  text-align: center;
+}
+.app-themes-option-text {
+  min-width: 0;
+}
+.app-themes-option-text h3 {
+  margin: 0;
+}
+.app-themes-option-text p {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+.app-themes-availability {
+  font-size: 0.92rem;
+}
+.app-themes-status {
+  align-items: center;
+  color: var(--colour-muted);
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 600;
+  gap: 0.35rem;
+}
+.app-themes-status-in_use {
+  color: var(--colour-forest);
+}
+.app-themes-upgrade {
+  margin-top: 0.6rem;
+}
+.app-themes-option-action {
+  grid-column: 1 / -1;
+}
+.app-themes-option-action button {
+  width: 100%;
+}
+.app-themes-loading {
+  display: grid;
+}
+/* Home Screen icon card (Seasonal Themes Phase 6, iOS only): it follows the
+   themes list or the "not available" card, so it carries its own card gap.
+   Its options sit inside the card, so they drop the standalone option
+   padding to line up with the card's text. */
+.app-themes-home-screen {
+  margin-top: var(--space-card-stack);
+}
+.app-themes-home-screen h2 {
+  margin-top: 0;
+}
+.app-themes-home-screen .app-themes-option {
+  padding: 0.75rem 0 0;
+}
+.app-themes-home-screen .app-themes-inline-notice p {
+  margin: 0;
+}
+@media (min-width: 760px) {
+  .app-themes-option {
+    align-items: center;
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+  }
+  .app-themes-preview {
+    width: 72px;
+  }
+  .app-themes-option-action {
+    grid-column: auto;
+  }
+  .app-themes-option-action button {
+    width: auto;
   }
 }

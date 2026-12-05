@@ -344,7 +344,8 @@ describe("About — Service Status link", () => {
 });
 
 const termsDoc = {
-  key: "terms",
+  key: "terms_nov26",
+  purpose: "terms",
   display_name: "Terms & Conditions",
   audience: "adult" as const,
   action_verb: "accept" as const,
@@ -356,6 +357,7 @@ const termsDoc = {
 const privacyDoc = {
   ...termsDoc,
   key: "privacy",
+  purpose: "privacy",
   display_name: "Privacy Policy",
   action_verb: "acknowledge" as const,
   current_version_id: "v-privacy-1",
@@ -363,6 +365,7 @@ const privacyDoc = {
 const childrenDoc = {
   ...termsDoc,
   key: "children_privacy",
+  purpose: "children_privacy",
   display_name: "Family & Children's Privacy",
   audience: "child" as const,
   current_version_id: "v-children-1",
@@ -593,6 +596,6 @@ describe.skip("About — retired Legal & Compliance presentation", () => {
     render(<About />);
 
     const heading = await screen.findByRole("heading", { name: "Terms & Conditions" });
-    expect(heading.closest("a")).toHaveAttribute("href", "/about/legal/terms");
+    expect(heading.closest("a")).toHaveAttribute("href", "/legal/terms");
   });
 });

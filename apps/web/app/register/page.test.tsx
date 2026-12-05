@@ -63,7 +63,8 @@ beforeEach(() => {
 });
 
 const termsDocument = {
-  key: "terms",
+  key: "terms_nov26",
+  purpose: "terms",
   display_name: "MyKhaya Terms & Conditions",
   scope: "global",
   audience: "adult",
@@ -75,6 +76,7 @@ const termsDocument = {
 
 const betaTermsDocument = {
   key: "founding_beta_terms",
+  purpose: "founding_beta_terms",
   display_name: "Founding Beta Terms",
   scope: "founding_beta",
   audience: "adult",
@@ -87,6 +89,7 @@ const betaTermsDocument = {
 const informationalDocuments = [
   {
     key: "privacy",
+    purpose: "privacy",
     display_name: "Privacy Notice",
     scope: "global",
     audience: "adult",
@@ -97,6 +100,7 @@ const informationalDocuments = [
   },
   {
     key: "children_privacy",
+    purpose: "children_privacy",
     display_name: "Family & Children's Privacy Notice",
     scope: "global",
     audience: "adult",
@@ -107,6 +111,7 @@ const informationalDocuments = [
   },
   {
     key: "cookies",
+    purpose: "cookies",
     display_name: "Cookie Policy",
     scope: "global",
     audience: "adult",
@@ -309,6 +314,16 @@ describe("Founding Beta registration with a valid Beta invitation, past a non-em
 });
 
 describe("registration legal acceptance", () => {
+  it("links an assigned document by functional purpose, not its configurable key", async () => {
+    publicLegalDocuments.mockResolvedValue([termsDocument]);
+    render(<Register />);
+
+    const link = await screen.findByRole("link", { name: "MyKhaya Terms & Conditions" });
+    expect(link).toHaveAttribute("href", "/legal/terms");
+    expect(screen.getByLabelText("I agree to the MyKhaya Terms & Conditions (v1.0)."))
+      .toBeInTheDocument();
+  });
+
   it("keeps the redesigned field order, legal hint and password toggle accessible", async () => {
     publicLegalDocuments.mockResolvedValue([termsDocument]);
     render(<Register />);

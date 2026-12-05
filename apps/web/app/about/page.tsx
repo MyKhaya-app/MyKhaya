@@ -23,6 +23,7 @@ import {
   presentAdultLegalStatus,
   presentGuardianLegalStatus,
 } from "@/components/legal-status-presentation";
+import { legalPublicPath, type LegalDocumentPurpose } from "@/components/legal-logic";
 
 const LEGAL_ROW_ICON: Record<string, typeof FileText> = {
   terms: FileText,
@@ -118,6 +119,7 @@ function useLegalCompliance() {
   type Row = {
     key: string;
     documentKey: string;
+    purpose: LegalDocumentPurpose;
     displayName: string;
     version: string;
     description: string;
@@ -130,15 +132,16 @@ function useLegalCompliance() {
     if (isChild) {
       // A managed child never sees adult Terms/contract documents — only
       // their own Family & Children's Privacy acknowledgement (§11/§18).
-      const childDoc = documents.find((doc) => doc.key === "children_privacy");
+      const childDoc = documents.find((doc) => (doc.purpose ?? doc.key) === "children_privacy");
       const ack = legalStatus.child_self?.child_acknowledgement;
-      if (childDoc && ack) {
+      if (childDoc?.purpose && ack) {
         rows.push({
-          key: "children_privacy",
+          key: childDoc.purpose,
           documentKey: childDoc.key,
+          purpose: childDoc.purpose,
           displayName: childDoc.display_name,
           version: childDoc.current_version ?? "—",
-          description: LEGAL_DOCUMENT_DESCRIPTION[childDoc.key] ?? "",
+            description: LEGAL_DOCUMENT_DESCRIPTION[childDoc.purpose] ?? "",
           presentation: presentAdultLegalStatus(ack),
           isTest: Boolean(ack.is_test),
         });
@@ -146,14 +149,17 @@ function useLegalCompliance() {
     } else {
       for (const doc of documents) {
         if (doc.audience === "adult") {
-          const entry = legalStatus.documents.find((d) => d.document_key === doc.key);
+          const purpose = doc.purpose;
+          if (!purpose) continue;
+          const entry = legalStatus.documents.find((d) => (d.purpose ?? d.document_key) === purpose);
           if (!entry) continue;
           rows.push({
-            key: doc.key,
+            key: purpose,
             documentKey: doc.key,
+            purpose,
             displayName: doc.display_name,
             version: doc.current_version ?? "—",
-            description: LEGAL_DOCUMENT_DESCRIPTION[doc.key] ?? "",
+            description: LEGAL_DOCUMENT_DESCRIPTION[purpose] ?? "",
             presentation: presentAdultLegalStatus(entry),
             isTest: Boolean(entry.is_test),
           });
@@ -162,15 +168,18 @@ function useLegalCompliance() {
           // an adult: shown as their own guardian_authorisation status,
           // aggregated across every child they guard — never as though the
           // adult personally "accepted" it (§15 distinction preserved).
+          const purpose = doc.purpose;
+          if (!purpose) continue;
           const guardianEntries = legalStatus.children
-            .filter((child) => child.document_key === doc.key && child.guardian_authorisation)
+            .filter((child) => (child.purpose ?? child.document_key) === purpose && child.guardian_authorisation)
             .map((child) => child.guardian_authorisation as LegalDocumentStatus);
           rows.push({
-            key: doc.key,
+            key: purpose,
             documentKey: doc.key,
+            purpose,
             displayName: doc.display_name,
             version: doc.current_version ?? "—",
-            description: LEGAL_DOCUMENT_DESCRIPTION[doc.key] ?? "",
+            description: LEGAL_DOCUMENT_DESCRIPTION[purpose] ?? "",
             presentation: presentGuardianLegalStatus(guardianEntries),
             isTest: guardianEntries.some((entry) => Boolean(entry.is_test)),
           });
@@ -336,7 +345,7 @@ export default function About() {
                 return (
                   <Link
                     className="more-row more-row-with-status"
-                    href={`/about/legal/${encodeURIComponent(row.documentKey)}`}
+                    href={legalPublicPath(row.purpose)}
                     key={row.key}
                   >
                     <span className="more-icon-tile sage" aria-hidden="true">

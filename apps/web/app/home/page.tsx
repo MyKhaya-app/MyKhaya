@@ -46,6 +46,7 @@ import {
 import { dueCountdownSuffix, nudgeCardDateLabel } from "./routine-utils";
 import { HomeHeroDate } from "./home-hero-date";
 import { Logo } from "@/components/logo";
+import { useThemePresentation } from "@/components/themes/app-theme";
 import {
   FALLBACK_TIMEZONE,
   calendarDateAfter,
@@ -258,6 +259,7 @@ export default function HomePage() {
   // AppShell) on the browser desktop/tablet shell — never both, to avoid
   // duplicating the same shortcuts. See docs/design/layout-and-navigation.md.
   const desktopShellActive = useDesktopShellActive();
+  const { logoSrc, HomeHeroDecoration } = useThemePresentation();
   const [user, setUser] = useState<User | null>(null);
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [upcoming, setUpcoming] = useState<EventOccurrence[]>([]);
@@ -487,7 +489,7 @@ export default function HomePage() {
               shallow one-row hero carries the Home icon and the Home name
               itself, since AppHeader collapses there. */}
           <Link className="app-header-logo home-hero-logo" href="/home" aria-label="Go to Home">
-            <Logo compact />
+            <Logo compact src={logoSrc} />
           </Link>
           <p className="home-hero-eyebrow">🌿 {greeting()},</p>
           <h1>{user?.display_name?.split(" ")[0] ?? "there"}</h1>
@@ -498,6 +500,9 @@ export default function HomePage() {
           </p>
           {members.length > 0 && (
             <div className="home-family-strip" aria-label="Your family">
+              {/* Seasonal decoration only (aria-hidden, out of flow): see
+                  .home-hero-decoration in styles.css. Classic has none. */}
+              {HomeHeroDecoration && <HomeHeroDecoration />}
               {members.map((member) => (
                 <Avatar
                   key={member.user_id}

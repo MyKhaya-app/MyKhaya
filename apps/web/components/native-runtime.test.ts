@@ -5,11 +5,12 @@ vi.mock("@capacitor/core", () => ({
   Capacitor: {
     isNativePlatform: vi.fn(),
     getPlatform: vi.fn(),
+    isPluginAvailable: vi.fn(),
   },
 }));
 
 import { Capacitor } from "@capacitor/core";
-import { isNativeShell, isPlatformControlCentre, isPlatformControlCentreHost, nativePlatform } from "./native-runtime";
+import { isNativeShell, isPlatformControlCentre, isPlatformControlCentreHost, nativePlatform, nativePluginAvailable } from "./native-runtime";
 
 describe("isNativeShell", () => {
   afterEach(() => {
@@ -62,5 +63,26 @@ describe("platform surface detection", () => {
   it("supports the server-side root-layout boundary", () => {
     expect(isPlatformControlCentreHost("admin.dev.mykhaya.app:443")).toBe(true);
     expect(isPlatformControlCentreHost("dev.mykhaya.app")).toBe(false);
+  });
+});
+
+describe("nativePluginAvailable", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("asks Capacitor only inside the native shell", () => {
+    vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
+    expect(nativePluginAvailable("AppIcon")).toBe(false);
+    expect(Capacitor.isPluginAvailable).not.toHaveBeenCalled();
+  });
+
+  it("reports whether the installed native build registered the plugin", () => {
+    vi.mocked(Capacitor.isNativePlatform).mockReturnValue(true);
+    vi.mocked(Capacitor.isPluginAvailable).mockReturnValue(false);
+    expect(nativePluginAvailable("AppIcon")).toBe(false);
+    vi.mocked(Capacitor.isPluginAvailable).mockReturnValue(true);
+    expect(nativePluginAvailable("AppIcon")).toBe(true);
+    expect(Capacitor.isPluginAvailable).toHaveBeenCalledWith("AppIcon");
   });
 });

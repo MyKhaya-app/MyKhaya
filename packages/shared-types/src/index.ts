@@ -1693,3 +1693,55 @@ export interface GuestVerifyPayload {
 export interface GuestVerifyResponse {
   recipient_name: string;
 }
+
+// Personal app themes — mirrors mykhaya.schemas AppearanceThemeOption /
+// AppearanceResponse / AppearanceUpdate and mykhaya.themes.ThemeKey
+// (GET/PUT /users/me/appearance). See docs/architecture/app-themes.md.
+export type ThemeKey = "classic" | "christmas";
+export interface AppearanceThemeOption {
+  key: ThemeKey;
+  name: string;
+  seasonal: boolean;
+  // Selectable today in the person's effective timezone (Classic always).
+  available: boolean;
+  // End of the current availability, or null when unbounded/unavailable.
+  available_until: string | null;
+  // A seasonal theme the person is not entitled to choose in this Home.
+  locked: boolean;
+  // The server's authoritative reason, in the person's effective timezone
+  // (mykhaya.themes.AvailabilityReason). Optional for older servers; treat
+  // a missing or unknown value as "not available right now".
+  availability_reason?: AvailabilityReason | (string & {});
+  // Next local date (YYYY-MM-DD) the theme becomes available, or null.
+  available_from?: string | null;
+}
+// Precedence (first match): subscription_restricted, theme_disabled,
+// available, scheduled, outside_window. The global app_themes switch being
+// off is a 404, and client asset support is decided by the client.
+export type AvailabilityReason =
+  | "available"
+  | "subscription_restricted"
+  | "theme_disabled"
+  | "scheduled"
+  | "outside_window";
+export interface Appearance {
+  seasonal_themes_enabled: boolean;
+  // Family/Ultimate entitlement in the requested (active) Home.
+  seasonal_themes_entitled: boolean;
+  // A still-valid personal choice, or null.
+  selected_theme: ThemeKey | null;
+  // What the server says should show now; Classic whenever uncertain.
+  effective_theme: ThemeKey;
+  themes: AppearanceThemeOption[];
+  evaluated_at: string;
+  // Do not rely on this answer after valid_until (measured from receipt as
+  // valid_until − evaluated_at, never against the device clock).
+  valid_until: string;
+  timezone: string;
+}
+export interface AppearanceUpdate {
+  seasonal_themes_enabled?: boolean;
+  selected_theme?: ThemeKey | null;
+  // The active Home whose entitlement decides eligibility (context only).
+  home_id?: string | null;
+}

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mykhaya.config import Settings, get_settings
 from mykhaya.db import get_db
 from mykhaya.legal import (
+    assigned_documents,
     child_document_status,
     current_published_version,
     guardian_document_status,
@@ -126,13 +127,7 @@ async def _legal_documents(
     *,
     is_test: bool = False,
 ) -> tuple[list[LegalDocument], list[LegalDocumentVersion]]:
-    documents = list(
-        await db.scalars(
-            select(LegalDocument)
-            .where(LegalDocument.archived_at.is_(None))
-            .order_by(LegalDocument.key)
-        )
-    )
+    documents = [document for _, document in await assigned_documents(db)]
     versions: list[LegalDocumentVersion] = []
     for document in documents:
         current = await current_published_version(db, document, is_test=is_test)
@@ -157,16 +152,11 @@ async def _user_row(
     *,
     is_test: bool = False,
 ) -> AcceptanceUserRow:
-    documents = list(
-        await db.scalars(
-            select(LegalDocument)
-            .where(
-                LegalDocument.archived_at.is_(None),
-                LegalDocument.audience == ("child" if child_profile else "adult"),
-            )
-            .order_by(LegalDocument.key)
-        )
-    )
+    documents = [
+        document
+        for _, document in await assigned_documents(db)
+        if document.audience == ("child" if child_profile else "adult")
+    ]
     document_statuses = []
     for document in documents:
         current = (

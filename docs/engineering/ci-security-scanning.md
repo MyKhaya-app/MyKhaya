@@ -25,6 +25,25 @@ its exact SHA.
 | `container-image` | Trivy 0.64.1 | The built `api` (runtime target; also runs worker, scheduler and migrations) and `web` images, including OS packages | HIGH or CRITICAL with a fix available |
 | `security-gate` | — | Aggregates the jobs above | Any job not successful |
 
+### Temporary FastAPI/OpenTelemetry compatibility constraint
+
+`apps/api/pyproject.toml` temporarily constrains `opentelemetry-api` to
+`>=1.45.3,<1.46`. FastAPI 0.165.x currently calls the OpenTelemetry logging API
+with positional arguments, while OpenTelemetry 1.46 makes the corresponding
+parameters keyword-only. Without the constraint, a clean resolver installation
+can produce a runtime `TypeError` on an otherwise ordinary API request.
+
+This is a compatibility boundary, not a security suppression. The constraint
+must remain in place until a FastAPI release is confirmed to use the compatible
+OpenTelemetry logging call. Removal requires, in a fresh API image, a passing
+minimal telemetry request regression test, the full API suite, `pip-audit`, and
+the complete Quality and Security workflows on the exact candidate SHA. Any
+future OpenTelemetry upgrade must also retain a clean Trivy runtime-image scan.
+
+Do not widen or remove this constraint solely because a newer package resolves;
+update it only after the compatibility checks above pass and this note is
+reviewed alongside the dependency change.
+
 ### Container image findings
 
 `container-image` covers what `filesystem` can't see: packages that come from
@@ -40,6 +59,32 @@ the package, the reachability assessment, the compensating controls and a
 review date, then recheck it when Debian publishes a fix. A fixable finding is
 remediated by rebuilding on an updated base image or package, never by
 ignoring it.
+
+When a minimal package-only remediation is safer than a broad OS upgrade, the
+Dockerfile may pin the exact fixed Debian package version in every shipped stage.
+Those pins are deliberate fail-closed build inputs: when Debian supersedes the
+version, the pin must be reviewed and advanced to the next fixed version rather
+than silently resolving an unrelated package set.
+
+Alpine keeps only the newest build of each package in its repository, so an
+exact pin would break as soon as Alpine publishes the next fix. The web runtime
+therefore uses minimum versions (`apk add 'pkg>=fixed-version'`): the build
+still fails closed when the fixed version is unavailable, and nothing else is
+upgraded. Remove these floors once the pinned `node` base image includes them.
+JavaScript transitive dependencies are raised the same way with a major-scoped
+`pnpm.overrides` entry (for example `cross-spawn@7`).
+
+Current OS-package and transitive remediations (verify the fixed version in the
+distribution index or OSV before changing any of them):
+
+| Advisory | Package(s) | Fixed version | Where |
+|---|---|---|---|
+| CVE-2025-6020 | libpam-modules, libpam-modules-bin, libpam-runtime, libpam0g | 1.5.2-6+deb12u3 (exact) | `apps/api/Dockerfile`, both stages |
+| CVE-2026-124851 | libzstd1 | 1.5.4+dfsg2-5+deb12u1 (exact) | `apps/api/Dockerfile`, both stages |
+| CVE-2026-85091 | zlib1g | 1:1.2.13.dfsg-1+deb12u1 (exact) | `apps/api/Dockerfile`, both stages |
+| CVE-2026-140044 | busybox, busybox-binsh, ssl_client | ≥ 1.37.0-r32 | `apps/web/Dockerfile` runtime |
+| CVE-2026-107494, CVE-2026-124709 | libcrypto3, libssl3 | ≥ 3.5.10-r0 | `apps/web/Dockerfile` runtime |
+| CVE-2026-137199 (GHSA-ghv9-86vm-4v8m) | cross-spawn (build tooling, via eslint and @ionic/utils-subprocess) | ≥ 7.1.0 (resolves 7.1.2) | root `package.json` `pnpm.overrides` |
 
 Because Gitleaks scans every fetched ref, a release branch's security run can
 report a finding that exists only on another branch (for example `dev`). The

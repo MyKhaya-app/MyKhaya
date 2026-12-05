@@ -36,6 +36,11 @@ class ModuleDefinition:
     # Control Centre's global module/feature-flag controls are unaffected
     # (mykhaya.module_registry.feature_modules() is not filtered by this).
     home_admin_manageable: bool = True
+    # False for a capability that belongs to individual people rather than to
+    # a Home (personal app themes, ADR 0015): no per-Home FeatureOverride may
+    # be written for it, by a Home Admin or by PCC's per-Home controls. It is
+    # gated by the global FeatureFlag alone (features.platform_feature_enabled).
+    home_override_allowed: bool = True
 
     @property
     def household_toggleable(self) -> bool:
@@ -241,6 +246,23 @@ MODULES: tuple[ModuleDefinition, ...] = (
         # routers.support — rather than the per-Home
         # is_feature_enabled/require_feature path every other module uses.
         home_admin_manageable=False,
+    ),
+    ModuleDefinition(
+        FeatureKey.app_themes.value,
+        "App themes",
+        "Optional personal seasonal themes. Classic MyKhaya is always the default; "
+        "each registered theme also has its own switch and schedule.",
+        "Personal",
+        # Internal while the framework is built: Home Admins can never toggle
+        # it (household_toggleable is False) and it is seeded disabled.
+        ReleaseState.internal,
+        False,
+        # Not yet in a release; set when it first ships.
+        None,
+        # Belongs to each person, not to a Home (ADR 0015): never offered to
+        # Home Admins and never overridden per Home.
+        home_admin_manageable=False,
+        home_override_allowed=False,
     ),
 )
 

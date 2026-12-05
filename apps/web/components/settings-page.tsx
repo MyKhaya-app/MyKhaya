@@ -15,6 +15,7 @@ import {
   HelpCircle,
   ListChecks,
   Lock,
+  Palette,
   PiggyBank,
   Puzzle,
   Repeat,
@@ -29,7 +30,8 @@ import type { BillingStatus } from "@mykhaya/shared-types";
 import { useAuth } from "./auth-provider";
 import { featureEnabled, useHomeAccess } from "./home-access";
 import { AppShellContent } from "./app-shell";
-import { HeroFlower } from "./hero-flower";
+import { useThemePresentation } from "./themes/app-theme";
+import { useSeasonalIconOnDevice } from "./themes/use-seasonal-icon";
 import { useActiveHome } from "./use-active-home";
 import { SupportBackLink } from "./support-back-link";
 
@@ -72,6 +74,11 @@ interface MoreItem {
   // its own. "Family" for Family-only rows (Nudges/Meal Plans/Wishlists);
   // "Ultimate" for the premium tier (Budget, Driveway).
   requiredPlan?: "Family" | "Ultimate";
+  // App Themes only (Seasonal Themes Phase 6, restoration Option A): in an
+  // iOS build with the AppIcon plugin, keep this row while the module is off
+  // (or its state could not be loaded) if the device still shows a seasonal
+  // Home Screen icon, so the page's Classic restoration stays reachable.
+  keepForSeasonalIcon?: true;
 }
 
 interface MoreGroup {
@@ -84,6 +91,10 @@ const MORE_GROUPS: readonly MoreGroup[] = [
     label: "You",
     items: [
       { name: "Profile", detail: "Your name and account details", href: "/settings/profile", icon: CircleUserRound, tone: "sage", gate: "all" },
+      // Personal app themes: shown only while the platform has App Themes
+      // switched on (FeatureKey.app_themes in the shared feature matrix). Not
+      // plan-locked here: Free can open the page and preview themes.
+      { name: "App Themes", detail: "Personalise the look and feel of MyKhaya", href: "/settings/themes", icon: Palette, tone: "lavender", gate: "all", featureKey: "app_themes", keepForSeasonalIcon: true },
       { name: "Security", detail: "Review account and session protection", href: "/settings/security", icon: Shield, tone: "blue", gate: "adult" },
       { name: "Legal & Privacy", detail: "Review notices, terms and your recorded versions", href: "/settings/legal", icon: Scale, tone: "sage", gate: "all" },
       { name: "Notifications", detail: "See what has happened in your home", href: "/me/notifications", icon: Bell, tone: "cream", gate: "all" },
@@ -216,6 +227,8 @@ export function SettingsPage({
   backLink?: { href: string; label: string };
   children?: React.ReactNode;
 }) {
+  // The More hero's decorative slot (Classic: the original HeroFlower).
+  const { HeroDecoration } = useThemePresentation();
   // Every input below is resolved state, never a guess: the signed-in user
   // comes from AuthProvider (already settled before the shell renders), the
   // Home list from ActiveHomeProvider, and plan/feature state from the shared,
@@ -225,6 +238,8 @@ export function SettingsPage({
   const { user } = useAuth();
   const { activeHome, loading: homesLoading } = useActiveHome();
   const { access } = useHomeAccess();
+  // One native icon read when More itself opens (never on module pages).
+  const seasonalIcon = useSeasonalIconOnDevice(!children);
 
   function rowState(item: MoreItem): "show" | "pending" | "hidden" {
     if (item.gate !== "all") {
@@ -241,8 +256,13 @@ export function SettingsPage({
     if (access.state === "loading") return "pending";
     // Genuinely unavailable (or the state could not be loaded) — hidden,
     // never a dead link, matching the Home dashboard quick actions.
-    if (access.state === "error") return "hidden";
-    return featureEnabled(access.value.features, item.featureKey) ? "show" : "hidden";
+    if (access.state === "ready" && featureEnabled(access.value.features, item.featureKey)) return "show";
+    if (item.keepForSeasonalIcon) {
+      // Restoration only: null while the single native read is in flight.
+      if (seasonalIcon === null) return "pending";
+      if (seasonalIcon) return "show";
+    }
+    return "hidden";
   }
 
   function locked(item: MoreItem): boolean {
@@ -260,7 +280,7 @@ export function SettingsPage({
             <h1>More</h1>
             <p>Everything else for your home</p>
           </div>
-          <HeroFlower />
+          <HeroDecoration />
         </div>
       )}
       <main className={`standard-page${children ? " module-page" : ""}${className ? ` ${className}` : ""}`}>
