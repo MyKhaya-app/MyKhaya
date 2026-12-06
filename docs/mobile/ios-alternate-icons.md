@@ -49,6 +49,21 @@ therefore can't show App Themes or the Home Screen icon card.
   `ios/App/Config/Environment-{Dev,Prod}.xcconfig`. Sign Xcode in to that
   team for device builds; simulator builds need no signing.
 
+### Swift Package Manager lockfile
+
+The alternate-icon gate is reproducibility-sensitive. Every `xcodebuild` it
+starts passes both:
+
+```text
+-disableAutomaticPackageResolution
+-onlyUsePackageVersionsFromResolvedFile
+```
+
+This requires Xcode to use the committed
+`ios/App/CapApp-SPM/Package.resolved` without silently upgrading a package.
+The gate still checks the working tree before and after the builds, so any
+package-resolution change remains a failure rather than being discarded.
+
 ## 1. Check out the exact approved commit
 
 ```sh

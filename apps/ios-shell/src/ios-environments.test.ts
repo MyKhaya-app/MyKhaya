@@ -413,6 +413,10 @@ describe("scripts/validate-ios-environments.sh", () => {
     expect(bootstrap).not.toMatch(/git\s+(fetch|pull|checkout|switch)\b/);
     expect(bootstrap).toContain("sh scripts/validate-ios-environments.sh");
     expect(bootstrap).not.toMatch(/-scheme App\b/);
+    expect(bootstrap).toContain("XCODEBUILD_PACKAGE_FLAGS=(");
+    expect(bootstrap).toContain("-disableAutomaticPackageResolution");
+    expect(bootstrap).toContain("-onlyUsePackageVersionsFromResolvedFile");
+    expect(bootstrap).toContain('"${XCODEBUILD_PACKAGE_FLAGS[@]}"');
   });
 
   const shell = spawnSync("sh", ["-c", "exit 0"]).status === 0;

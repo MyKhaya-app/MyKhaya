@@ -347,6 +347,21 @@ xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Dev  -configuration De
 xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Prod -configuration Debug-Prod -sdk iphonesimulator build
 ```
 
+For reproducible Mac validation and archive work, append these options to
+every `xcodebuild` invocation that resolves the native Swift packages:
+
+```text
+-disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile
+```
+
+They require Xcode to use the committed
+`ios/App/CapApp-SPM/Package.resolved` without silently upgrading a package.
+Review `git status` after every build; any lockfile change is a validation
+failure and must be investigated rather than discarded. The alternate-icon
+gate and `mac-bootstrap.sh` include these options automatically. The GUI
+Archive action cannot receive these command-line flags; use the documented CLI
+archive commands when lockfile-enforced reproducibility is required.
+
 A simulator build is not evidence that signing, native runtime appearance,
 physical-device push or App Store submission works.
 

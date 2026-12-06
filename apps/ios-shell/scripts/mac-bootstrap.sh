@@ -25,6 +25,13 @@ case "$MYKHAYA_IOS_ENV" in
   production) SCHEME="MyKhaya-Prod"; CONFIGURATION="Debug-Prod"; BUNDLE_ID="app.mykhaya.mobile.prod"; DEFAULT_REF="" ;;
   *) echo "MYKHAYA_IOS_ENV must be development or production (got '$MYKHAYA_IOS_ENV')" >&2; exit 1 ;;
 esac
+# Keep bootstrap builds reproducible: use only the committed Swift package
+# versions. Intentional dependency maintenance must be performed separately
+# with explicit package resolution, never as part of this validation bootstrap.
+XCODEBUILD_PACKAGE_FLAGS=(
+  -disableAutomaticPackageResolution
+  -onlyUsePackageVersionsFromResolvedFile
+)
 MYKHAYA_IOS_REF="${MYKHAYA_IOS_REF:-$DEFAULT_REF}"
 if [ -z "$MYKHAYA_IOS_REF" ]; then
   echo "Refusing production bootstrap without MYKHAYA_IOS_REF (local branch or full 40-character commit SHA)." >&2
@@ -156,6 +163,7 @@ xcodebuild \
   -configuration "$CONFIGURATION" \
   -sdk iphonesimulator \
   -destination "platform=iOS Simulator,name=$SIM_NAME" \
+  "${XCODEBUILD_PACKAGE_FLAGS[@]}" \
   build
 
 echo "== 9. Boot the simulator, install, and launch =="

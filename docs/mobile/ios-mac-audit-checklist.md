@@ -96,16 +96,27 @@ Record pass/fail and counts for each.
 
 ## E. Builds
 
+For every command in this section, define the committed-package safeguard:
+
+```sh
+XCODEBUILD_PACKAGE_FLAGS=(-disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile)
+```
+
 1. Simulator builds of both apps:
-   `xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Dev -configuration Debug-Dev -sdk iphonesimulator build`
+   `xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Dev -configuration Debug-Dev -sdk iphonesimulator "${XCODEBUILD_PACKAGE_FLAGS[@]}" build`
    and the same for `MyKhaya-Prod`/`Debug-Prod`. Record the result and that the
    log contains "MyKhaya iOS environment OK".
 2. Device build of DEV (`MyKhaya-Dev`, a connected iPhone) from Xcode. Record
    any signing or capability warnings verbatim, without profile contents.
 3. Archive both, without uploading:
-   `xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Dev -configuration Release-Dev -archivePath build/audit/MyKhaya-Dev.xcarchive archive`
+   `xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Dev -configuration Release-Dev -archivePath build/audit/MyKhaya-Dev.xcarchive "${XCODEBUILD_PACKAGE_FLAGS[@]}" archive`
    and the same for `MyKhaya-Prod`/`Release-Prod`. Record the results.
    `build/` is ignored. Delete the archives after the audit.
+
+Xcode GUI Archive does not expose these command-line flags. Use the CLI
+commands above for a lockfile-enforced archive; if a GUI archive is used for
+visual or signing inspection, verify `Package.resolved` before and after and
+do not treat it as reproducible package-resolution evidence.
 
 ## F. Signing, entitlements and Info.plist (from the archives)
 

@@ -42,6 +42,10 @@ esac
 [ "$config" = "\${STUB_BAD_BUNDLE:-}" ] && bundle=app.mykhaya.mobile.wrong
 [ "$config" = "\${STUB_BAD_SCHEME:-}" ] && scheme=mykhaya-wrong
 mkdir -p "$product/PlugIns/MyKhayaWidgets.appex"
+# Keep the fake product strictly newer than the script's marker even on
+# filesystems with coarse timestamp resolution.
+sleep 1
+touch "$product"
 {
   echo "CFBundleIdentifier=$bundle"
   echo "CFBundleDisplayName=$display"
@@ -147,6 +151,7 @@ function run(f: ReturnType<typeof fixture>, stub: Record<string, string> = {}, a
     output: `${result.stdout}${result.stderr}`,
     summary: existsSync(summaryFile) ? readFileSync(summaryFile, "utf8") : "",
     metadata: existsSync(join(f.work, "logs", "metadata.txt")) ? readFileSync(join(f.work, "logs", "metadata.txt"), "utf8") : "",
+    calls: existsSync(f.calls) ? readFileSync(f.calls, "utf8") : "",
     builds,
   };
 }
@@ -169,6 +174,12 @@ describe.skipIf(!shellAvailable)("validate-alternate-icons.sh (script tests with
     expect(r.metadata).toContain("PASS  Debug-Dev-device: widget App Group = group.app.mykhaya.mobile");
     expect(r.metadata).toContain("PASS  Debug-Dev-device: aps-environment = development");
     expect(r.metadata).toContain("PASS  Debug-Dev-device: Sign in with Apple = Default");
+    const buildCalls = r.calls.split("\n").filter((line) => line.includes(" build"));
+    expect(buildCalls).toHaveLength(5);
+    for (const call of buildCalls) {
+      expect(call).toContain("-disableAutomaticPackageResolution");
+      expect(call).toContain("-onlyUsePackageVersionsFromResolvedFile");
+    }
     expect(r.summary).toContain("stubbed AppIcon-Christmas asset warning");
     expect(r.summary).toContain("Remaining manual validation");
   });
