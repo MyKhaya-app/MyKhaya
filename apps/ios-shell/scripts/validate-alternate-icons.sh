@@ -149,10 +149,14 @@ build() {
   set +e
   if [ "$kind" = sim ]; then
     xcodebuild -project "$SHELL_DIR/ios/App/App.xcodeproj" -scheme "$scheme" -configuration "$config" \
-      -sdk iphonesimulator -destination "$dest" -derivedDataPath "$DD" build > "$LOGS/build-$label.log" 2>&1
+      -sdk iphonesimulator -destination "$dest" -derivedDataPath "$DD" \
+      -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+      build > "$LOGS/build-$label.log" 2>&1
   else
     xcodebuild -project "$SHELL_DIR/ios/App/App.xcodeproj" -scheme "$scheme" -configuration "$config" \
-      -destination "$dest" -allowProvisioningUpdates -derivedDataPath "$DD" build > "$LOGS/build-$label.log" 2>&1
+      -destination "$dest" -allowProvisioningUpdates -derivedDataPath "$DD" \
+      -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+      build > "$LOGS/build-$label.log" 2>&1
   fi
   status=$?
   set -e

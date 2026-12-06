@@ -37,6 +37,16 @@ pnpm `10.14.0` toolchain before invoking the existing Make targets. This keeps
 tag validation equivalent to the normal quality workflow; it does not remove or
 weaken any application, migration, build or security gate.
 
+Native iOS validation and archive commands must preserve the committed Swift
+package lockfile by passing
+`-disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile`
+to `xcodebuild`. `mac-bootstrap.sh` and the alternate-icon gate apply these
+flags automatically; manual archive commands are documented in
+`docs/mobile/ios-environments.md` and `docs/mobile/ios-mac-audit-checklist.md`.
+The Xcode GUI Archive action cannot receive these command-line flags, so a GUI
+archive is not reproducible package-resolution evidence. Check
+`Package.resolved` and repository status before and after any GUI archive.
+
 Migration `0125_service_monitoring` has a deliberate downgrade limitation:
 its downgrade removes monitoring-created incidents and incident updates with
 no administrator author before restoring the historical non-null constraints.
