@@ -94,10 +94,18 @@ From Terminal:
 
 ```sh
 cd apps/ios-shell
-xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Dev  -configuration Debug-Dev  -sdk iphonesimulator build
-xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Prod -configuration Debug-Prod -sdk iphonesimulator build
-xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Prod -configuration Release-Prod -archivePath build/MyKhaya-Prod.xcarchive archive
+XCODEBUILD_PACKAGE_FLAGS=(-disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile)
+xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Dev  -configuration Debug-Dev  -sdk iphonesimulator "${XCODEBUILD_PACKAGE_FLAGS[@]}" build
+xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Prod -configuration Debug-Prod -sdk iphonesimulator "${XCODEBUILD_PACKAGE_FLAGS[@]}" build
+xcodebuild -project ios/App/App.xcodeproj -scheme MyKhaya-Prod -configuration Release-Prod -archivePath build/MyKhaya-Prod.xcarchive "${XCODEBUILD_PACKAGE_FLAGS[@]}" archive
 ```
+
+These flags require Xcode to use the committed
+`ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
+without automatically upgrading a package. Check `git status --short` after
+each build or archive and stop if the lockfile changes. Dependency maintenance
+must be performed separately with explicit package resolution and reviewed
+before committing a new lockfile.
 
 `MYKHAYA_IOS_ENV=production bash scripts/mac-bootstrap.sh` builds and launches
 PROD in the simulator instead of DEV; it changes nothing else.
