@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Users } from "lucide-react";
 import type { CalendarHighlight, EventOccurrence } from "@mykhaya/shared-types";
 import { contrastText, resolveColour } from "@mykhaya/design-tokens";
+import { useThemePresentation } from "@/components/themes/app-theme";
 import { usePrefersReducedMotion, useMonthSwipe } from "./use-month-swipe";
 import {
   addMonths,
@@ -147,6 +148,8 @@ export function MonthView({
     ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const todayKey = zonedDateKey(new Date(), timeZone);
+  // A theme's optional holiday treatment (registry.tsx); Classic has none.
+  const { holidayCell } = useThemePresentation();
   const bounds = useMemo(
     () => new Map(events.map((event) => [event.occurrence_id, eventDateBounds(event, timeZone)])),
     [events, timeZone],
@@ -206,7 +209,13 @@ export function MonthView({
                 const birthdays = dayHighlights.filter((item) => item.kind === "birthday");
                 const holidays = dayHighlights.filter((item) => item.kind === "holiday");
                 const christmas = holidays.some((item) => item.label.toLowerCase().includes("christmas"));
-                const decoration = christmas ? "🎅" : birthdays.length > 0 ? "🎂" : holidays.length > 0 ? holidays[0]?.flag_emoji : null;
+                // A theme's holiday treatment applies only to the household's
+                // own matching holiday on its date (e.g. Christmas Day).
+                const themedHoliday = holidayCell && key.endsWith(`-${holidayCell.monthDay}`)
+                  ? holidays.find((item) => holidayCell.matches(item.label))
+                  : undefined;
+                const themedDay = Boolean(themedHoliday);
+                const decoration = themedDay && holidayCell ? <holidayCell.Decoration /> : christmas ? "🎅" : birthdays.length > 0 ? "🎂" : holidays.length > 0 ? holidays[0]?.flag_emoji : null;
                 const count = events.filter((event) => {
                   const { startKey, endKey } = bounds.get(event.occurrence_id)!;
                   return startKey <= key && endKey >= key;
@@ -223,7 +232,7 @@ export function MonthView({
                 // and no risk of a bubbled click firing onDay twice.
                 return (
                   <article
-                    className={`calendar-day${dayHighlights.length ? " has-calendar-highlight" : ""}${key === todayKey ? " today" : ""}${key === selectedKey ? " selected" : ""}${day.getUTCMonth() !== focusDate.getUTCMonth() ? " outside" : ""}${(weekStartsOn === "sunday" ? index === 0 : index === 6) ? " sunday" : ""}`}
+                    className={`calendar-day${dayHighlights.length ? " has-calendar-highlight" : ""}${themedDay ? " theme-holiday-day" : ""}${key === todayKey ? " today" : ""}${key === selectedKey ? " selected" : ""}${day.getUTCMonth() !== focusDate.getUTCMonth() ? " outside" : ""}${(weekStartsOn === "sunday" ? index === 0 : index === 6) ? " sunday" : ""}`}
                     key={key}
                     style={{ gridColumn: index + 1, gridRow: "1 / -1" }}
                     role="button"
@@ -242,7 +251,17 @@ export function MonthView({
                       <span>{day.getUTCDate()}</span>
                     </span>
                     {dayHighlights.length > 0 && <span className="calendar-highlight-labels">
-                      {holidays.slice(0, 2).map((item) => <span key={`${item.source_id}-${item.label}`} title={item.label}>{item.label}</span>)}
+                      {holidays.slice(0, 2).map((item) =>
+                        holidayCell && item === themedHoliday ? (
+                          // Short on phones, full on wider layouts (CSS).
+                          <span key={`${item.source_id}-${item.label}`} className="theme-holiday-label" title={item.label}>
+                            <span className="theme-holiday-label-short">{holidayCell.shortLabel}</span>
+                            <span className="theme-holiday-label-full">{holidayCell.fullLabel}</span>
+                          </span>
+                        ) : (
+                          <span key={`${item.source_id}-${item.label}`} title={item.label}>{item.label}</span>
+                        ),
+                      )}
                       {birthdays.length > 0 && <span title={birthdays.map((item) => item.label).join(", ")}>{birthdays.length === 1 ? birthdays[0]?.label : `${birthdays.length} birthdays`}</span>}
                     </span>}
                     {hidden > 0 && (

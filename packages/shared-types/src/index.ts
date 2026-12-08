@@ -1738,10 +1738,30 @@ export interface Appearance {
   // valid_until − evaluated_at, never against the device clock).
   valid_until: string;
   timezone: string;
+  // Why the effective seasonal theme applies: the person's own choice, or
+  // PCC automatic activation (nothing stored). Null for Classic; optional
+  // for older servers.
+  activation?: AppearanceActivation | null;
+  // A seasonal welcome to show on Home, or null (optional for older servers).
+  welcome?: AppearanceWelcome | null;
+}
+export type AppearanceActivation = "selection" | "automatic";
+// A seasonal welcome (ADR 0015 amendment): part of the theme, not a
+// notification. Shown on Home until acknowledged (welcome_acknowledged).
+export interface AppearanceWelcome {
+  theme: ThemeKey;
+  season_starts_on: string;
+  // invite: offers the theme; automatic: the theme is already on.
+  mode: "invite" | "automatic";
+  // PCC-editable wording; plain text, rendered as text only.
+  title: string;
+  message: string;
 }
 export interface AppearanceUpdate {
   seasonal_themes_enabled?: boolean;
   selected_theme?: ThemeKey | null;
   // The active Home whose entitlement decides eligibility (context only).
   home_id?: string | null;
+  // Acknowledge this theme's seasonal welcome (idempotent, this season).
+  welcome_acknowledged?: ThemeKey;
 }

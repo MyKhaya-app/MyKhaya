@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mykhaya.models import PlatformTheme, PlatformThemeWindow, UserThemePreference
 from mykhaya.themes import (
     THEMES,
+    ActivationMode,
     AnnualRange,
     AvailabilityWindow,
     MonthDay,
@@ -49,6 +50,8 @@ from mykhaya.themes import (
     ThemeWindowError,
     WindowKind,
     availability,
+    effective_activation_mode,
+    next_season_of,
     validate_window,
 )
 
@@ -266,6 +269,91 @@ class EnabledChange:
     @property
     def selections_reset(self) -> bool:
         return self.reset_at != self.previous_reset_at
+
+
+@dataclass(frozen=True)
+class ActivationChange:
+    previous_mode: ActivationMode
+    previous_season: date | None
+    previous_welcome_enabled: bool
+    mode: ActivationMode
+    season: date | None
+    welcome_enabled: bool
+
+
+def activation_status(theme: ThemeKey, row: PlatformTheme | None, today: date) -> dict[str, object]:
+    """What PCC shows for a theme's activation on the reference date: the
+    stored decision, the mode actually in force, and whether an earlier
+    authorisation has lapsed (its season is over, so Manual applies)."""
+    stored = ActivationMode(row.activation_mode) if row is not None else ActivationMode.manual
+    season = row.activation_season_starts_on if row is not None else None
+    state = ThemeState(
+        enabled=bool(row.enabled) if row is not None else False,
+        activation_mode=stored,
+        activation_season_starts_on=season,
+    )
+    upcoming = next_season_of(theme, today)
+    effective = effective_activation_mode(theme, state, today)
+    return {
+        "mode": stored.value,
+        "season_starts_on": season.isoformat() if season is not None else None,
+        "effective_mode": effective.value,
+        # Authorised for a season that has ended: Manual applies until PCC
+        # authorises another season. Authorised for one not yet started:
+        # pending.
+        "lapsed": stored != ActivationMode.manual
+        and season is not None
+        and upcoming is not None
+        and season < upcoming,
+        "pending": stored != ActivationMode.manual
+        and season is not None
+        and upcoming is not None
+        and season == upcoming
+        and effective == ActivationMode.manual,
+        "next_season_starts_on": upcoming.isoformat() if upcoming is not None else None,
+        "welcome_enabled": bool(row.welcome_enabled) if row is not None else False,
+        "welcome_template": THEMES[theme].welcome_template,
+    }
+
+
+async def set_activation(
+    db: AsyncSession,
+    theme: ThemeKey,
+    mode: ActivationMode,
+    welcome_enabled: bool,
+    administrator_id: uuid.UUID,
+    reference_today: date,
+) -> ActivationChange:
+    """Set how eligible people get a seasonal theme. The caller audits and
+    commits.
+
+    Invitation and automatic activation are authorised for exactly one
+    seasonal occurrence: the season containing the reference date, or else
+    the next one. When that season ends the mode in force is Manual again
+    (worked out at evaluation time, so nothing needs to run at the end of
+    the season) and it never recurs without a new decision. Manual stores no
+    season. A request that changes nothing is refused."""
+    row = await lock_theme_row(db, theme)
+    if THEMES[theme].welcome_template is None and (
+        mode == ActivationMode.invite or welcome_enabled
+    ):
+        raise ThemeAdminError(409, f"{THEMES[theme].name} has no welcome wording.")
+    season = None if mode == ActivationMode.manual else next_season_of(theme, reference_today)
+    if mode != ActivationMode.manual and season is None:
+        raise ThemeAdminError(409, f"{THEMES[theme].name} has no season to authorise.")
+    previous_mode = ActivationMode(row.activation_mode)
+    previous_season = row.activation_season_starts_on
+    previous_welcome = bool(row.welcome_enabled)
+    if (previous_mode, previous_season, previous_welcome) == (mode, season, welcome_enabled):
+        raise ThemeAdminError(409, "Nothing would change.")
+    row.activation_mode = mode.value
+    row.activation_season_starts_on = season
+    row.welcome_enabled = welcome_enabled
+    row.updated_by = administrator_id
+    await db.flush()
+    return ActivationChange(
+        previous_mode, previous_season, previous_welcome, mode, season, welcome_enabled
+    )
 
 
 async def set_theme_enabled(

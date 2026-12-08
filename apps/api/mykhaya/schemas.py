@@ -29,7 +29,7 @@ from mykhaya.models import (
     SupportTicketStatus,
     SupportTicketType,
 )
-from mykhaya.themes import AvailabilityReason, ThemeKey
+from mykhaya.themes import ActivationMode, ActivationSource, AvailabilityReason, ThemeKey
 
 
 class StrictModel(BaseModel):
@@ -334,6 +334,21 @@ class AppearanceThemeOption(BaseModel):
     available_from: date | None = None
 
 
+class AppearanceWelcome(BaseModel):
+    """A seasonal welcome to show once (ADR 0015 amendment). Part of the
+    theme, not a notification: nothing is delivered or stored for it until
+    the person acknowledges it."""
+
+    theme: ThemeKey
+    # The season it belongs to; acknowledging records it for this season.
+    season_starts_on: date
+    # invite: offer the theme; automatic: the theme is already on.
+    mode: ActivationMode
+    # PCC-editable wording (notification template registry, rendered only).
+    title: str
+    message: str
+
+
 class AppearanceResponse(BaseModel):
     """The signed-in person's own app-theme state. Never another person's."""
 
@@ -354,6 +369,12 @@ class AppearanceResponse(BaseModel):
     valid_until: datetime
     # The IANA timezone the evaluation used (the person's effective timezone).
     timezone: str
+    # Why the effective seasonal theme applies: "selection" (the person's own
+    # choice) or "automatic" (PCC automatic activation, nothing stored);
+    # null for Classic. Additive: older clients ignore it.
+    activation: ActivationSource | None = None
+    # A seasonal welcome to show on Home, or null.
+    welcome: AppearanceWelcome | None = None
 
 
 class AppearanceUpdate(StrictModel):
@@ -365,11 +386,20 @@ class AppearanceUpdate(StrictModel):
     # The active Home, whose entitlement decides eligibility. Not a change
     # target: it is never written anywhere except as the selection's context.
     home_id: uuid.UUID | None = None
+    # Acknowledge this theme's seasonal welcome (Enjoy / Maybe later /
+    # dismiss). Idempotent; recorded for the current season only.
+    welcome_acknowledged: ThemeKey | None = None
 
     @model_validator(mode="after")
     def check_not_empty(self) -> "AppearanceUpdate":
         if not self.model_fields_set - {"home_id"}:
-            raise ValueError("Provide seasonal_themes_enabled or selected_theme.")
+            raise ValueError(
+                "Provide seasonal_themes_enabled, selected_theme or welcome_acknowledged."
+            )
+        if "welcome_acknowledged" in self.model_fields_set and (
+            self.welcome_acknowledged in (None, ThemeKey.classic)
+        ):
+            raise ValueError("welcome_acknowledged must be a seasonal theme.")
         if "seasonal_themes_enabled" in self.model_fields_set and (
             self.seasonal_themes_enabled is None
         ):

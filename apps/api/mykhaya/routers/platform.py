@@ -9048,6 +9048,7 @@ def _template_response(
         enabled=override.enabled if override else True,
         disableable=default.disableable,
         security_critical=default.security_critical,
+        deliverable=default.deliverable,
         is_stale=bool(override and override.based_on_default_version < DEFAULT_TEMPLATE_VERSION),
         updated_at=override.updated_at if override else None,
         updated_by=updated_by_name,
@@ -9287,6 +9288,13 @@ async def test_notification_template(
     require_recent_auth(context, settings)
     if template_type not in TEMPLATES:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That template does not exist.")
+    if not TEMPLATES[template_type].deliverable:
+        # Wording shown inside the app (the seasonal theme welcome) is never
+        # sent anywhere, not even as a test email. Preview shows it instead.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This wording is shown inside MyKhaya and is never sent. Use Preview instead.",
+        )
     await enforce_rate_limit(request, settings, "platform-test-template", 3, 300)
     config = await resolve_smtp_config(settings, db)
     if not config.configured:
@@ -9345,6 +9353,13 @@ async def test_send_notification(
     default = TEMPLATES.get(template_type)
     if default is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That template does not exist.")
+    if not default.deliverable:
+        # Wording shown inside the app (the seasonal theme welcome) is never
+        # sent anywhere, not even as a test. Preview shows it instead.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This wording is shown inside MyKhaya and is never sent. Use Preview instead.",
+        )
     await enforce_rate_limit(request, settings, "platform-test-template", 3, 300)
     target_user = await db.get(User, body.recipient_user_id)
     if target_user is None:

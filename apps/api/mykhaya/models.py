@@ -1487,10 +1487,23 @@ class PlatformSetting(UuidTimeMixin, Base):
 APP_THEME_KEYS_SQL = "('christmas')"
 
 
+APP_THEME_ACTIVATION_MODES_SQL = "('manual', 'invite', 'automatic')"
+
+
 class PlatformTheme(UuidTimeMixin, Base):
     __tablename__ = "platform_themes"
     __table_args__ = (
         CheckConstraint(f"theme_key IN {APP_THEME_KEYS_SQL}", name="ck_platform_themes_key"),
+        CheckConstraint(
+            f"activation_mode IN {APP_THEME_ACTIVATION_MODES_SQL}",
+            name="ck_platform_themes_activation_mode",
+        ),
+        # Invitation and automatic activation are authorised for one seasonal
+        # occurrence only; Manual has none (ADR 0015 amendment, 2026-12-07).
+        CheckConstraint(
+            "(activation_mode = 'manual') = (activation_season_starts_on IS NULL)",
+            name="ck_platform_themes_activation_season",
+        ),
     )
     theme_key: Mapped[str] = mapped_column(String(40), unique=True)
     # Per-theme kill switch, seeded off. Classic has no row and cannot be
@@ -1503,6 +1516,20 @@ class PlatformTheme(UuidTimeMixin, Base):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("platform_administrators.id", ondelete="SET NULL")
     )
+    # How eligible people get the theme: 'manual' (the default: each person
+    # chooses it), 'invite' (a one-off welcome invites them) or 'automatic'
+    # (applied without a stored choice, until they return to Classic).
+    activation_mode: Mapped[str] = mapped_column(
+        String(20), default="manual", server_default="manual"
+    )
+    # The first day of the seasonal occurrence (the theme's permitted range)
+    # that 'invite'/'automatic' was authorised for. Any other occurrence is
+    # Manual, so an authorisation lapses by itself when its season ends,
+    # with no scheduled job, and never recurs without a new PCC decision.
+    activation_season_starts_on: Mapped[date | None] = mapped_column(Date)
+    # Whether automatic activation also shows the welcome sheet. Invitation
+    # always does: the welcome is the invitation.
+    welcome_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class PlatformThemeWindow(UuidTimeMixin, Base):
@@ -2992,6 +3019,43 @@ class UserThemePreference(UuidTimeMixin, Base):
     selection_home_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("groups.id", ondelete="SET NULL"), index=True
     )
+    # When the person last set seasonal_themes_enabled themselves. A row
+    # with the switch off and this set means "explicitly switched off", which
+    # automatic activation always respects; null means never set.
+    seasonal_themes_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserSeasonalThemeState(UuidTimeMixin, Base):
+    """One person's state for one seasonal occurrence of one theme.
+
+    Keyed by (person, theme, first day of the season), so each theme and each
+    year is independent: recording one can never overwrite or invalidate
+    another, and next year starts clean. Holds only the person's own seasonal
+    decisions, never their theme choice (user_theme_preferences):
+
+    * opted_out_at: they returned to Classic during automatic activation,
+      which then stays off for the rest of that season;
+    * welcomed_at: they acknowledged the seasonal welcome, which is then not
+      shown again on any device.
+
+    PCC disabling or re-enabling the theme never touches these rows."""
+
+    __tablename__ = "user_seasonal_theme_states"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "theme_key", "season_starts_on", name="uq_user_seasonal_theme_state"
+        ),
+        CheckConstraint(
+            f"theme_key IN {APP_THEME_KEYS_SQL}", name="ck_user_seasonal_theme_states_key"
+        ),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    theme_key: Mapped[str] = mapped_column(String(40))
+    season_starts_on: Mapped[date] = mapped_column(Date)
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    welcomed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class NotificationPreferences(UuidTimeMixin, Base):

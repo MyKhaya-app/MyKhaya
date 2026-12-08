@@ -41,9 +41,10 @@ range.
 
 | Table | Owner | Purpose | Home Migration |
 | --- | --- | --- | --- |
-| `platform_themes` | platform | One row per registered seasonal theme: `enabled` kill switch (seeded false) and `selections_reset_at` | `ENVIRONMENT_LOCAL`, never transferred |
+| `platform_themes` | platform | One row per registered seasonal theme: `enabled` kill switch (seeded false), `selections_reset_at`, and (0138) `activation_mode`, `activation_season_starts_on`, `welcome_enabled` | `ENVIRONMENT_LOCAL`, never transferred |
 | `platform_theme_windows` | platform | Availability windows for a theme | `ENVIRONMENT_LOCAL`, never transferred |
-| `user_theme_preferences` | person | `seasonal_themes_enabled`, `selected_theme`, `selected_at`, `selection_starts_on`, `selection_ends_on`, `selection_home_id` (the Home whose entitlement authorised the choice; `SET NULL` on Home deletion) | `MIGRATE` with its user, opt-in only (see below) |
+| `user_theme_preferences` | person | `seasonal_themes_enabled`, `selected_theme`, `selected_at`, `selection_starts_on`, `selection_ends_on`, `selection_home_id` (the Home whose entitlement authorised the choice; `SET NULL` on Home deletion), and (0138) `seasonal_themes_changed_at` | `MIGRATE` with its user, opt-in only (see below) |
+| `user_seasonal_theme_states` | person | (0138) Per (person, theme, season): `opted_out_at`, `welcomed_at`. Unique on (`user_id`, `theme_key`, `season_starts_on`), indexed by `user_id`, `ON DELETE CASCADE` | `ENVIRONMENT_LOCAL`, never transferred |
 
 If a person has no `user_theme_preferences` row, they get Classic with
 seasonal themes off. Reading never creates a row. Database `CHECK`
@@ -197,7 +198,10 @@ pinned by `test_accepted_limitation_lapse_and_regain_unobserved_within_the_seaso
 
 ## Preference state machine
 
-The effective theme is Classic unless **all** of the following hold:
+The effective theme is Classic unless **all** of the following hold. (Since
+the 2026-12-07 amendment, PCC can also authorise *automatic activation* for
+one season, which applies a theme without a stored selection, after the same
+gates. See "Activation modes and the seasonal welcome".)
 
 1. The global `app_themes` feature flag is on. If it is off, the endpoints
    return 404.
@@ -378,15 +382,20 @@ PCC → Platform → Themes (see below).
   markup, CSS or a URL.
 - **Children.** A managed child may choose a cosmetic theme. This changes no
   capability, permission or parental control.
-- **Personal data.** Minimal: a switch, a theme key and dates.
+- **Personal data.** Minimal: a switch (and when it was last set), a theme
+  key and dates, plus per-season opt-out and welcome-acknowledgement
+  instants (`user_seasonal_theme_states`).
   - User anonymisation (`_apply_user_anonymise`) and child anonymisation
-    (`anonymise_child`) delete the row.
-  - Account deletion cascades (`ON DELETE CASCADE`).
-  - No separate retention period: the row lives exactly as long as the
-    account.
+    (`anonymise_child`) delete both, through
+    `clear_user_theme_preferences`.
+  - Account deletion cascades to both (`ON DELETE CASCADE`).
+  - No separate retention period: the rows live exactly as long as the
+    account (at most one seasonal row per theme per season).
   - Personal-data export is a designed, not yet implemented, capability
     (see `docs/security/data-subject-rights.md`). When it is built, it must
-    include this row.
+    include both.
+  - Backups are full database dumps, so both are included, and restore's
+    revision guard covers 0138 like any other migration.
 - **Logging.** Preference changes log only the resulting state, never
   another person's data.
 
@@ -403,7 +412,22 @@ PCC → Platform → Themes (see below).
   Home whose entitlement authorised it (possibly not the migrated Home, which
   would otherwise be an unresolvable cross-Home reference), and is re-chosen
   in the target.
-- The schema-coverage check (`validate_schema_coverage`) covers all three
+- `seasonal_themes_changed_at` travels with the switch, so an explicit
+  "off" stays explicit in the target. A package exported before 0138 lacks
+  it; the import applies 0138's backfill rule (`_with_switch_provenance`).
+- `user_seasonal_theme_states` is `ENVIRONMENT_LOCAL` (0138): opt-outs and
+  welcome acknowledgements belong to that environment's own activation
+  decisions and are never transferred.
+- **A person in several Homes, only one migrated.** Theme state is personal,
+  never per Home, and is never duplicated:
+  - Their preference row travels only if the import creates them in the
+    target. A matched person keeps the target's row, and nothing about
+    their other Homes is exported.
+  - Their seasonal opt-outs and acknowledgements stay in the source. In the
+    target they are treated as not yet decided, so the welcome may be
+    offered there once, and an opt-out made in the source does not carry
+    over.
+- The schema-coverage check (`validate_schema_coverage`) covers all four
   tables.
 
 ## Frontend (Phase 2): provider and Classic-only slots
@@ -632,6 +656,7 @@ theme keys return 404.
 | Add a window | `POST /platform/themes/{key}/windows` | `app_theme.window_created` |
 | Change a window | `PUT /platform/themes/{key}/windows/{id}` | `app_theme.window_updated` |
 | Delete a window | `DELETE /platform/themes/{key}/windows/{id}` | `app_theme.window_deleted` |
+| Set activation (Manual / Invite / Automatic, welcome) | `PUT /platform/themes/{key}/activation` | `app_theme.activation_updated` |
 
 Each audit record has the actor and role, the reason, the request and
 session references, previous and new values, and whether selections were
@@ -755,8 +780,9 @@ colour, navigation or component changes, and no animation.
   `pointer-events="none"`. `components/themes/christmas.test.tsx` enforces
   this.
 
-**Home hero decoration (Owner-approved new slot).** This is the only element
-a theme adds. `HomeHeroDecoration` renders inside `.home-family-strip`, and
+**Home hero decoration (Owner-approved new slot).** This was the only element
+Phase 5 added. First Snow (below) adds only the mistletoe, the countdown and
+the Christmas Day tree; its snow is a background, not an element. `HomeHeroDecoration` renders inside `.home-family-strip`, and
 `.home-hero-decoration` in `styles.css` places it out of flow:
 bottom-aligned with the avatars and right-aligned to the hero's content
 edge. It never moves an element or reaches the first card.
@@ -790,6 +816,236 @@ native app icon (see "Native iOS Home Screen icon").
 **Evidence.** `apps/web/test-results/seasonal-themes-baseline/` (git-ignored,
 local): the artwork approval checkpoint (`phase5/proposal/`) and the
 integrated visual regression (`phase5/integrated/`).
+
+### First Snow (part of Christmas)
+
+**Status: approved by the Owner for DEV validation (2026-12-08). Not yet
+accepted for PROD:** physical iOS and Android testing, and the PCC sign-in
+and MFA journey on DEV, are outstanding (see "Outstanding acceptance" under
+"Activation modes and the seasonal welcome"). First Snow is
+the internal name for further visual enhancements of the existing Christmas
+theme, from the "Option A · First snow" mockups. It is **not** a theme:
+
+- no registry entry, PCC entry, entitlement, preference, schedule, icon or
+  activation mechanism of its own;
+- people only ever see "Christmas";
+- it shows exactly when Christmas shows.
+
+**Registry slots.** It is supplied through optional `ThemePresentation`
+slots (`components/themes/registry.tsx`), so the shared screens contain no
+Christmas-specific checks. Classic supplies none of these slots, and a
+future seasonal theme can supply its own:
+
+| Slot | Used by | Christmas |
+| --- | --- | --- |
+| `greenFieldClass` | `.app-header`, `.home-hero`, `.more-hero` | `theme-first-snow` |
+| `GreetingMark` | the Home greeting, instead of 🌿 | `MistletoeIcon` (26 px; 30 px on the native wide and Duo layouts) |
+| `homeCountdown` | under the Home date | 25 December, `ChristmasCountdownPill` |
+| `holidayCell` | Month view | 25 December, the household's own Christmas holiday: `ChristmasTreeMini` instead of 🎅, a `#E2EBDF` tint, "Christmas" or "Christmas Day" |
+
+**Snow and drift: CSS backgrounds, no element.** `theme-first-snow` adds
+background-image layers to the existing green fields (app/styles.css,
+"First Snow"):
+
+- The artwork is static SVG in `components/themes/assets/`: 35 dots on a
+  header or the More hero; 70 on the phone Home hero and 95 on wider
+  layouts. The dots use a fixed seed, radii from 1.2 to 3.2 px and
+  opacities from 0.35 to 0.9. The drift is the approved 390 x 40 wave,
+  `#F4F6F3` at 0.95.
+- A flush header (Home, More) gets snow only; the hero below carries the
+  drift. On native layouts with little bottom padding, the drift is
+  shallower so it stays clear of text, the countdown and avatars.
+
+Backgrounds paint beneath every child and are clipped to the field's
+rounded corners. So:
+
+- nothing is added to the DOM, nothing is repositioned and no stacking
+  context changes;
+- the snow can never take a tap;
+- it behaves the same on the web, PWA, iOS and Android, including the
+  native short headers;
+- the existing native header bough keeps its current position on every
+  platform.
+
+PCC's theme preview shows the same artwork, through its own copy of the
+rule in `pcc.css`.
+
+**Countdown.**
+
+- It reads "{n} sleeps till Christmas" ("1 sleep" on the 24th) from 1 to
+  24 December and is hidden from the 25th.
+- It is counted in the household timezone: the primary Home calendar's, or
+  else the theme's evaluation timezone.
+- It shares the Home date's existing scheduler (`components/day-clock.ts`,
+  extracted unchanged from `HomeHeroDate`): local midnight, a bounded
+  one-minute recheck, focus, visibility and native resume. So Christmas
+  adds no timer of its own, and Classic does no countdown work at all.
+
+**Layout impact.** Only the countdown is in flow (Owner decision,
+2026-12-07):
+
+- While it shows, the Home hero is taller by the pill's height (about 42 px
+  on a phone).
+- The native grid heroes gain a countdown row, keyed to a
+  `.home-hero-countdown` class that is present only while the pill shows.
+- Switching to Christmas causes one small layout shift (about 0.017) as the
+  pill appears; the Owner accepted this.
+- Classic is unchanged.
+
+`styles-app-themes-guard.test.ts` ("First Snow CSS safeguard") keeps
+`.theme-first-snow` rules to background properties, every other First Snow
+rule to its own elements, and forbids `:has()` and positioning.
+
+## Activation modes and the seasonal welcome
+
+ADR 0015 amendment (Owner, 2026-12-07). Code: `mykhaya.themes`
+(`effective_activation_mode`, `season_of`, `evaluate`),
+`mykhaya.theme_admin.set_activation`,
+`PUT /api/v1/platform/themes/{key}/activation`, and on the client
+`components/themes/seasonal-welcome.tsx`.
+
+**Modes.** Set per theme in PCC → Platform → Themes → Activation:
+
+| Mode | What eligible people get | Welcome |
+| --- | --- | --- |
+| Manual (default) | Nothing until they choose it (as before) | None |
+| Invite | Nothing until they choose it | Once: "Enable Christmas theme" / "Maybe later" |
+| Automatic | The theme, without a stored choice | Optional (`welcome_enabled`): "Enjoy Christmas!" / "Return to Classic" |
+
+**Authorisation is for one season.**
+
+- Invite and Automatic store the first day of the season they were
+  authorised for (`activation_season_starts_on`). That is the theme's
+  permitted season containing the PCC reference date, or else the next one.
+- In any other season the mode in force is Manual. This is worked out on
+  every evaluation, so no job resets it, nothing depends on the platform
+  being up when the season ends, and it never recurs next year.
+- PCC shows the stored mode with a **Pending** badge (authorised for a
+  season that has not started) or a **Lapsed** badge (its season has
+  ended, so Manual applies). An operator authorises the next season by
+  choosing Invite or Automatic again.
+
+**Precedence.** The existing gates come first and are unchanged: the global
+`app_themes` switch (404 when off), entitlement in the active Home, the
+theme switch, the availability window, and the client's ability to draw the
+theme. After those, first match wins:
+
+1. A valid explicit selection (as before; `activation: "selection"`).
+2. Classic, if the person switched seasonal themes off themselves. The
+   switch has an explicit off once `seasonal_themes_changed_at` is set;
+   rows from before 0138 were backfilled because only that switch ever
+   created them.
+3. Classic, if they returned to Classic during automatic activation this
+   season (an opt-out).
+4. The theme, if Automatic is in force for this season. Nothing is stored
+   (`activation: "automatic"`, `selected_theme` stays null).
+5. Classic.
+
+**Per-season state.** Opt-outs and welcome acknowledgements are kept in
+`user_seasonal_theme_states`, one row per (person, theme, season):
+
+- One theme's or season's record can never affect another's, and every
+  year starts clean.
+- Records are written only by the person's own actions, as an atomic
+  `INSERT … ON CONFLICT` that keeps the first instant.
+- PCC disabling or re-enabling the theme never touches them.
+- Anonymisation deletes them, and account deletion cascades to them.
+- Home Migration treats the table as `ENVIRONMENT_LOCAL`.
+
+**Lifecycle.**
+
+| Event | Result |
+| --- | --- |
+| PCC authorises Automatic before the season | Pending; Manual until it starts |
+| The season starts | Automatic applies to everyone eligible who has not switched seasonal themes off |
+| PCC disables Christmas | Classic for everyone; explicit choices voided (existing contract); opt-outs and acknowledgements kept |
+| PCC re-enables in the same authorised season | Automatic resumes for those not opted out; voided choices stay void; acknowledged welcomes are not shown again |
+| PCC changes the mode mid-season | Takes effect within the propagation bound; nobody's choice, opt-out or icon changes |
+| Window or season ends | Classic; the authorisation lapses |
+| Entitlement gained or lost (plan, sponsorship, Home switch) | Applies or stops at the next evaluation; nothing implicit needs clearing |
+| "Use Classic" during automatic activation | Opt-out for the rest of the season; choosing Christmas again in App Themes still works |
+| Next year | A new season: Manual unless PCC authorises it again |
+
+**The welcome.**
+
+- **Who and when.** It is offered in the theme answer the app already
+  fetches (no extra request, no polling):
+  - to eligible people only, never outside the window, and never to anyone
+    who switched seasonal themes off;
+  - in Invite mode, only if they have not already chosen the theme;
+  - in Automatic mode, only while it is applying to them.
+- **Where.** It is shown once per person, per theme, per seasonal
+  occurrence, on Home: the first suitable visit after
+  sign-in, resume, joining mid-season or gaining entitlement. It never
+  appears on other screens and never redirects anyone.
+- **What comes first.** It exists only inside the signed-in consumer shell,
+  so authentication, MFA, onboarding and mandatory legal acceptance come
+  first. It waits for that visit if another sheet is already open.
+- **How it works.** It reuses `BottomSheet` (focus trap, Escape, focus
+  restored). Dismissing it counts as "Maybe later".
+- **Wording.** The title and message are the template
+  `theme.christmas.welcome`, edited in PCC → Notifications → Templates and
+  rendered as plain text. It is marked `deliverable = false`, so test-send
+  is refused, the Test Centre does not list it, and it is never passed to
+  `notify()`. Initial copy: "It's Christmas! 🎄" / "Enjoy the Christmas
+  Theme! 😊".
+- **Guarantees.** Acknowledgement is server-side, per (person, theme,
+  season), and idempotent. Once acknowledged, it is not shown again on any
+  device, after switching Homes, signing in again, restarting, a PCC
+  disable and re-enable, or a wording edit. **Not exactly-once:** two
+  devices that both receive the offer before either acknowledges can both
+  show it once. The first acknowledgement wins and neither shows it again.
+
+**Native app icon.**
+
+- Nothing here changes an icon.
+- While Christmas applies, including through automatic activation, App
+  Themes may offer the optional Christmas Home Screen icon, which the
+  person applies themselves (unchanged; see below).
+- Returning to Classic never changes an icon already applied.
+
+**Recovery.**
+
+- 0138 is additive. Code from before 0138 ignores the new columns and the
+  table.
+- Downgrade removes exactly what 0138 adds. Existing preferences and
+  selections are preserved (rehearsed on the disposable stack).
+- **After a downgrade and re-upgrade** (or a restore of a pre-0138 backup
+  followed by the upgrade), recovery is conservative:
+  - activation returns to Manual and must be authorised again in PCC;
+  - opt-outs and welcome acknowledgements are gone, so the welcome can be
+    offered again;
+  - every preference row is treated as having its switch set explicitly,
+    because the backfill cannot tell an acknowledgement-only row from a
+    deliberate choice. People whose switch is off are then not given
+    automatic activation until they switch seasonal themes on.
+
+  Nobody gets a theme they did not choose.
+- The known readiness limitation is unchanged: the previous code's
+  readiness check requires its exact revision. The documented recovery
+  stays roll-forward, or a restore into a fresh database.
+
+**Closing it.** Close (✕), Escape and tapping outside all mark it as seen,
+in both modes: Invite leaves Classic and Automatic leaves the theme on, with
+no opt-out. Only "Return to Classic" opts out, and only for that season.
+
+**Outstanding acceptance (status 2026-12-08).** Approved for DEV validation
+only. Before PROD:
+
+- the Owner's physical iOS and Android checks, including the Duo and wide
+  native layouts, resume and the alternate icon;
+- the PCC sign-in and MFA journey on DEV;
+- confirming that PROD's database is at `0137_canonical_terms_metadata`
+  before 0138 is applied.
+
+**Operating it.** To switch Christmas on for everyone eligible for one
+season:
+
+1. Enable Christmas, with its windows in place.
+2. Set Activation to Automatic, with the welcome on if wanted.
+3. Edit the wording in Notifications → Templates if needed.
+
+Nothing carries into next year.
 
 ## Native iOS Home Screen icon (Phase 6)
 
@@ -858,7 +1114,9 @@ That one answer already combines every rule:
 - the date is inside the window;
 - the person has Family or Ultimate in the active Home (or a sponsored
   child's entitlement);
-- seasonal themes are on and Christmas is explicitly and validly selected.
+- Christmas is explicitly and validly selected, or (since the 2026-12-07
+  amendment) applies through PCC automatic activation for this season. The
+  icon is still only ever applied by the person themselves.
 
 Classic restoration is always available, whatever the plan, season or feature
 state.

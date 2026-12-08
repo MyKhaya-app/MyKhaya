@@ -40,7 +40,9 @@ from mykhaya.routers.platform import ALL_ROLES, OPERATORS
 from mykhaya.theme_admin import (
     MAX_WINDOWS_PER_THEME,
     ThemeAdminError,
+    activation_status,
     change_window,
+    set_activation,
     set_theme_enabled,
     theme_windows,
     window_values,
@@ -49,6 +51,7 @@ from mykhaya.themes import (
     MAX_EVALUATION_TTL,
     SEASONAL_THEMES_ENTITLEMENT,
     THEMES,
+    ActivationMode,
     AvailabilityReason,
     AvailabilityWindow,
     ThemeKey,
@@ -66,6 +69,17 @@ router = APIRouter(prefix="/platform/themes", tags=["platform-themes"])
 
 class ThemeEnabledUpdate(SensitiveActionRequest):
     enabled: bool
+
+
+class ThemeActivationUpdate(SensitiveActionRequest):
+    """How eligible people get the theme. Invite and automatic are
+    authorised for one seasonal occurrence (the current one, or else the
+    next); see mykhaya.theme_admin.set_activation."""
+
+    activation_mode: ActivationMode
+    # Automatic activation only: also show the seasonal welcome. Invitation
+    # always shows it (the welcome is the invitation).
+    welcome_enabled: bool = False
 
 
 class ThemeWindowRequest(SensitiveActionRequest):
@@ -123,6 +137,11 @@ async def _theme_payload(
         "window_kinds": [kind.value for kind in definition.window_kinds],
         "activation_policy": "explicit_selection" if definition.seasonal else "default",
     }
+    policy_names = {
+        ActivationMode.manual: "explicit_selection",
+        ActivationMode.invite: "invitation",
+        ActivationMode.automatic: "automatic",
+    }
     if not definition.seasonal:
         return {
             **base,
@@ -145,6 +164,8 @@ async def _theme_payload(
     )
     reason, available_from = availability_reason(key, state, today, entitled=True)
     occurrence = availability(key, state, today)
+    activation = activation_status(key, row, today)
+    base["activation_policy"] = policy_names[ActivationMode(str(activation["effective_mode"]))]
     window_rows = []
     for stored, window in windows:
         try:
@@ -180,6 +201,7 @@ async def _theme_payload(
         },
         "windows": window_rows,
         "max_windows": MAX_WINDOWS_PER_THEME,
+        "activation": activation,
         "availability": {
             "reason": reason.value,
             "available_until": (
@@ -271,6 +293,62 @@ async def update_theme(
             "enabled": change.enabled,
             "selections_reset": change.selections_reset,
             "selections_reset_at": _iso(change.reset_at),
+        },
+    )
+    await db.commit()
+    return await _theme_payload(db, key, now, settings)
+
+
+@router.put("/{theme_key}/activation")
+async def update_theme_activation(
+    theme_key: str,
+    body: ThemeActivationUpdate,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Set how eligible people get a seasonal theme: Manual (each person
+    chooses it), Invite (a one-off welcome invites them) or Automatic (on
+    without a stored choice, until they return to Classic). Never changes
+    the theme switch, its windows, anyone's stored choice, opt-out or
+    welcome acknowledgement, and never any native app icon."""
+    require_recent_auth(context, settings)
+    key = _theme(theme_key)
+    now = themes.utc_now()
+    zone = effective_timezone(None, settings.default_timezone)
+    try:
+        change = await set_activation(
+            db,
+            key,
+            body.activation_mode,
+            body.welcome_enabled,
+            context.administrator.id,
+            now.astimezone(zone).date(),
+        )
+    except ThemeAdminError as exc:
+        await db.rollback()
+        raise _refusal(exc) from exc
+    row = await db.scalar(select(PlatformTheme).where(PlatformTheme.theme_key == key.value))
+    platform_audit(
+        db,
+        request,
+        context,
+        "app_theme.activation_updated",
+        "app_theme",
+        target_id=row.id if row is not None else None,
+        reason=body.reason,
+        previous={
+            "theme": key.value,
+            "activation_mode": change.previous_mode.value,
+            "season_starts_on": _iso(change.previous_season),
+            "welcome_enabled": change.previous_welcome_enabled,
+        },
+        new={
+            "theme": key.value,
+            "activation_mode": change.mode.value,
+            "season_starts_on": _iso(change.season),
+            "welcome_enabled": change.welcome_enabled,
         },
     )
     await db.commit()

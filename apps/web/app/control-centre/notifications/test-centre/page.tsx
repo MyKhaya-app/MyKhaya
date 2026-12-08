@@ -17,6 +17,8 @@ type Template = {
   template_type: string;
   module: string;
   channel: string;
+  // False: shown inside the app and never sent, so it cannot be tested here.
+  deliverable?: boolean;
 };
 
 type UserRow = {
@@ -44,7 +46,10 @@ export default function NotificationTestCentrePage() {
   useEffect(() => {
     void (async () => {
       try {
-        setTemplates(await platformApi.get<Template[]>("/notification-templates"));
+        // Wording shown inside the app (the seasonal theme welcome) is never
+        // sent, so it is not offered for a test send (the API refuses it too).
+        const rows = await platformApi.get<Template[]>("/notification-templates");
+        setTemplates(rows.filter((row) => row.deliverable !== false));
       } catch (cause) {
         setError((cause as Error).message);
       }

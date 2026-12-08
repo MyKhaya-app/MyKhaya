@@ -654,6 +654,22 @@ describe("AppThemeProvider — saving preferences", () => {
     expect(state()).toMatchObject({ enabled: true, selected: null, effective: "classic" });
   });
 
+  it("acknowledges a seasonal welcome (with a return to Classic) in one save", async () => {
+    appearance.mockResolvedValue(answer());
+    updateAppearance.mockResolvedValue(answer({ seasonal_themes_enabled: false, selected_theme: null, effective_theme: "classic" }));
+    const results: unknown[] = [];
+    render(withUpdater({ acknowledgeWelcome: "christmas", selectedTheme: "classic" }, results));
+    await flush();
+    await click("save");
+    await flush();
+    expect(updateAppearance).toHaveBeenCalledWith({
+      home_id: "home-1",
+      selected_theme: "classic",
+      welcome_acknowledged: "christmas",
+    });
+    expect(results).toEqual([{ ok: true }]);
+  });
+
   it("refuses a duplicate submission while one is being saved", async () => {
     appearance.mockResolvedValue(answer());
     const pending = deferred<Appearance>();

@@ -13562,6 +13562,216 @@ a.family-feed-row {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* --- Christmas "First Snow" ---
+   Visual enhancements that are part of the Christmas theme (not a separate
+   theme), supplied through the theme registry's optional slots
+   (components/themes/registry.tsx). Classic supplies none of them, and every
+   rule below is keyed to a slot's class or element, so Classic gets no new
+   computed value (styles-app-themes-guard.test.ts enforces this).
+   - Snow and drift are CSS background layers on the existing green fields
+     (.theme-first-snow on .app-header, .home-hero and .more-hero): painted
+     beneath every child, clipped to the field's own rounded corners, never
+     tappable, with no added element and nothing repositioned on any
+     platform. The static SVGs live in components/themes/assets/.
+   - Only the countdown is in flow: while it shows (1-24 December), the Home
+     hero is taller by its height (Owner-approved). */
+.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-header.svg"),
+    url("../components/themes/assets/first-snow-drift.svg");
+  background-position: 0 0, 0 100%;
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 26px;
+}
+/* A flush header continues into a hero, which carries the drift. */
+.app-header-flush.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-header.svg");
+  background-size: 100% 100%;
+}
+.home-hero.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-home.svg"),
+    url("../components/themes/assets/first-snow-drift.svg");
+  background-size: 100% 100%, 100% 40px;
+}
+/* Wider layouts: more snow on the Home hero; native bars and heroes with
+   little bottom padding keep the drift clear of their text, countdown and
+   avatars. */
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .home-hero.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-home-wide.svg"),
+    url("../components/themes/assets/first-snow-drift.svg");
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .app-header.theme-first-snow:not(.app-header-flush) {
+  background-size: 100% 100%, 100% 22px;
+}
+.app-shell.native-shell-app.native-compact-rail .home-hero.theme-first-snow {
+  background-size: 100% 100%, 100% 24px;
+}
+.app-shell.native-shell-app.native-wide-viewport .home-hero.theme-first-snow {
+  background-size: 100% 100%, 100% 18px;
+}
+
+/* The mistletoe replaces the greeting's leaf. Negative block margins keep
+   the eyebrow's line box (13px x 1.5) exactly as tall as before, in Blink
+   and WebKit alike. */
+.christmas-mistletoe {
+  display: inline-block;
+  height: 26px;
+  margin-block: -5px;
+  vertical-align: middle;
+  width: 26px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .christmas-mistletoe {
+  height: 30px;
+  margin-block: -7px;
+  width: 30px;
+}
+
+.christmas-countdown {
+  align-items: center;
+  background: rgb(247 244 236 / 14%);
+  border-radius: 20px;
+  color: #f7f4ec;
+  display: flex;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 6px;
+  line-height: 1.25;
+  margin-top: 12px;
+  max-width: 100%;
+  padding: 6px 12px;
+  width: fit-content;
+}
+.christmas-countdown span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.christmas-countdown-gift {
+  flex: none;
+  height: 16px;
+  width: 16px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .christmas-countdown {
+  font-size: 16px;
+  grid-area: countdown;
+  justify-self: start;
+}
+/* The grid heroes gain a countdown row under the date, in the text column,
+   clear of the tree and avatars on the right. The hero carries
+   .home-hero-countdown only while the countdown shows (a class, as the
+   Duo rules avoid has-selectors). */
+.app-shell.native-shell-app.native-compact-rail .home-hero.home-hero-countdown {
+  grid-template-areas:
+    "eyebrow eyebrow"
+    "name name"
+    "date strip"
+    "countdown strip";
+}
+.app-shell.native-shell-app.native-wide-viewport .home-hero.home-hero-countdown {
+  grid-template-areas:
+    "logo eyebrow eyebrow strip"
+    "logo name date strip"
+    "logo countdown countdown strip";
+}
+.app-shell.native-shell-app.native-status-column.native-wide-viewport .home-hero.home-hero-countdown {
+  grid-template-areas:
+    "eyebrow eyebrow strip"
+    "name date strip"
+    "countdown countdown strip";
+}
+
+/* A theme's holiday in Month view (Christmas Day: the household's own
+   holiday on 25 December). */
+.calendar-week .calendar-day.has-calendar-highlight.theme-holiday-day {
+  background: #e2ebdf;
+}
+.christmas-tree-mini {
+  display: block;
+  height: 14px;
+  width: 14px;
+}
+.calendar-highlight-labels .theme-holiday-label {
+  color: #4e7a4f;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+.theme-holiday-label-full {
+  display: none;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .christmas-tree-mini {
+  height: 18px;
+  width: 18px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .calendar-highlight-labels .theme-holiday-label {
+  font-size: 12px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .theme-holiday-label-short {
+  display: none;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .theme-holiday-label-full {
+  display: inline;
+}
+/* Browser/PWA tablet and desktop: the wider presentation too. */
+@media (min-width: 760px) {
+  .app-shell:not(.native-shell-app) .home-hero.theme-first-snow {
+    background-image: url("../components/themes/assets/first-snow-home-wide.svg"),
+      url("../components/themes/assets/first-snow-drift.svg");
+  }
+  .app-shell:not(.native-shell-app) .christmas-countdown {
+    font-size: 16px;
+  }
+  .app-shell:not(.native-shell-app) .christmas-tree-mini {
+    height: 18px;
+    width: 18px;
+  }
+  .app-shell:not(.native-shell-app) .calendar-highlight-labels .theme-holiday-label {
+    font-size: 12px;
+  }
+  .app-shell:not(.native-shell-app) .theme-holiday-label-short {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app) .theme-holiday-label-full {
+    display: inline;
+  }
+}
+/* Seasonal welcome sheet (components/themes/seasonal-welcome.tsx): a
+   BottomSheet with the theme's own artwork, its message and two actions,
+   laid out like the notification permission sheet. */
+.seasonal-welcome {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+}
+.seasonal-welcome-art {
+  flex: none;
+  height: 72px;
+  width: 72px;
+}
+/* The Home hero tree, drawn statically inside the sheet (it is absolutely
+   placed in the hero, and resized in the native layouts). */
+.app-shell .bottom-sheet .seasonal-welcome-art .home-hero-decoration {
+  height: 72px;
+  position: static;
+  transform: none;
+  width: 72px;
+}
+.seasonal-welcome-message {
+  font-size: var(--font-body);
+  margin: 0;
+}
+.seasonal-welcome-actions {
+  align-items: stretch;
+  display: flex;
+  gap: 0.6rem;
+}
+.seasonal-welcome-actions > button {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .calendar-highlight-subscription {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;

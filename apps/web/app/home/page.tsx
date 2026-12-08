@@ -46,7 +46,9 @@ import {
 import { dueCountdownSuffix, nudgeCardDateLabel } from "./routine-utils";
 import { HomeHeroDate } from "./home-hero-date";
 import { Logo } from "@/components/logo";
-import { useThemePresentation } from "@/components/themes/app-theme";
+import { useAppTheme, useThemePresentation } from "@/components/themes/app-theme";
+import { useDaysUntil } from "@/components/themes/seasonal-countdown";
+import { SeasonalWelcome } from "@/components/themes/seasonal-welcome";
 import {
   FALLBACK_TIMEZONE,
   calendarDateAfter,
@@ -90,10 +92,14 @@ function eventDateStack(value: string, timezone: string, isAllDay = false) {
 // Home-specific date filter still has enough candidates.
 const UPCOMING_FETCH_LIMIT = 8;
 
-async function fetchUpcomingCandidates(homeId: string): Promise<EventOccurrence[]> {
+async function fetchUpcomingCandidates(
+  homeId: string,
+  onPrimaryTimezone?: (timeZone: string) => void,
+): Promise<EventOccurrence[]> {
   const calendarRows = await api.listCalendars(homeId).catch(() => null);
-  const homeTimezone =
-    calendarRows?.items.find((calendar) => calendar.is_primary)?.timezone ?? FALLBACK_TIMEZONE;
+  const primaryTimezone = calendarRows?.items.find((calendar) => calendar.is_primary)?.timezone;
+  if (primaryTimezone) onPrimaryTimezone?.(primaryTimezone);
+  const homeTimezone = primaryTimezone ?? FALLBACK_TIMEZONE;
   const tomorrowKey = calendarDateAfter(dateKey(zonedToday(homeTimezone)), 1);
   const [year, month, day] = tomorrowKey.split("-").map(Number);
   const after = zonedTimeToUtc(year!, month!, day!, 0, 0, homeTimezone).toISOString();
@@ -259,7 +265,18 @@ export default function HomePage() {
   // AppShell) on the browser desktop/tablet shell — never both, to avoid
   // duplicating the same shortcuts. See docs/design/layout-and-navigation.md.
   const desktopShellActive = useDesktopShellActive();
-  const { logoSrc, HomeHeroDecoration } = useThemePresentation();
+  // Theme slots (registry.tsx). Classic supplies none of the optional ones,
+  // so Classic's Home renders exactly as before.
+  const { logoSrc, HomeHeroDecoration, greenFieldClass, GreetingMark, homeCountdown } =
+    useThemePresentation();
+  const { timezone: themeTimezone } = useAppTheme();
+  // A theme countdown counts in the household's timezone: the primary Home
+  // calendar's (as Coming up uses), read from the request Home already
+  // makes. Without one, the person's effective timezone the theme was
+  // evaluated in.
+  const [calendarTimezone, setCalendarTimezone] = useState<string | null>(null);
+  const homeTimezone = calendarTimezone ?? themeTimezone ?? FALLBACK_TIMEZONE;
+  const countdown = useDaysUntil(homeCountdown?.target, homeTimezone);
   const [user, setUser] = useState<User | null>(null);
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [upcoming, setUpcoming] = useState<EventOccurrence[]>([]);
@@ -271,6 +288,7 @@ export default function HomePage() {
   const [error, setError] = useState("");
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | null>(null);
   const { activeHomeId, activeHome } = useActiveHome();
+  const showCountdown = Boolean(homeCountdown && activeHome) && countdown !== null;
   // Plan, entitlement and module state come from the shell's shared, per-Home
   // cached access (never from per-page defaults corrected after mount): until
   // it resolves for the *current* Home every flag is false, so nothing is
@@ -302,6 +320,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!activeHomeId) return;
     setError("");
+    setCalendarTimezone(null);
     api
       .birthdays(activeHomeId)
       .then((response) => setBirthdays(response.items))
@@ -337,7 +356,7 @@ export default function HomePage() {
         const calendarData = enabled
           ? await Promise.all([
               api.homeSummary(activeHomeId),
-              fetchUpcomingCandidates(activeHomeId),
+              fetchUpcomingCandidates(activeHomeId, setCalendarTimezone),
             ]).catch(() => null)
           : null;
         if (calendarData) {
@@ -484,20 +503,24 @@ export default function HomePage() {
 
   return (
     <AppShellContent>
-        <div className="home-hero">
+        {/* greenFieldClass: a theme's decorative background (First Snow).
+            home-hero-countdown: only while a theme countdown shows, for the
+            grid heroes' extra row (styles.css, "First Snow"). */}
+        <div className={`home-hero${greenFieldClass ? ` ${greenFieldClass}` : ""}${showCountdown ? " home-hero-countdown" : ""}`}>
           {/* Expanded native layout only (hidden elsewhere by CSS): the
               shallow one-row hero carries the Home icon and the Home name
               itself, since AppHeader collapses there. */}
           <Link className="app-header-logo home-hero-logo" href="/home" aria-label="Go to Home">
             <Logo compact src={logoSrc} />
           </Link>
-          <p className="home-hero-eyebrow">🌿 {greeting()},</p>
+          <p className="home-hero-eyebrow">{GreetingMark ? <GreetingMark /> : "🌿"} {greeting()},</p>
           <h1>{user?.display_name?.split(" ")[0] ?? "there"}</h1>
           <p className="home-hero-date">
             {activeHome
               ? <><HomeHeroDate /><span className="home-hero-home-name"> · {activeHome.name}</span></>
               : "Select a Home to continue"}
           </p>
+          {showCountdown && homeCountdown && countdown !== null && <homeCountdown.Pill count={countdown} />}
           {members.length > 0 && (
             <div className="home-family-strip" aria-label="Your family">
               {/* Seasonal decoration only (aria-hidden, out of flow): see
@@ -517,6 +540,9 @@ export default function HomePage() {
           )}
         </div>
 
+      {/* A seasonal welcome, shown once per person each season, on Home only
+          (components/themes/seasonal-welcome.tsx). Renders nothing otherwise. */}
+      <SeasonalWelcome />
       <main className="home-page">
         {error && <p className="notice error">{error}</p>}
 

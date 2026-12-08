@@ -28,6 +28,7 @@ A user may belong to multiple Homes. Every Home-owned entity must be queried thr
 
 - platform_themes, platform_theme_windows — environment-local platform configuration for registered seasonal themes
 - user_theme_preferences — one row per person, never Home-owned
+- user_seasonal_theme_states — a person's opt-out and welcome acknowledgement per (theme, season); environment-local, never Home-owned
 
 See [Personal app themes](app-themes.md).
 

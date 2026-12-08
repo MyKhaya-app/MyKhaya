@@ -41,7 +41,9 @@ export function AppHeader({
   const desktopShellActive = useDesktopShellActive();
   // Branding slots only (mark + decorative watermark). Classic draws the
   // original HeaderBotanical and MyKhaya mark exactly as before.
-  const { HeaderDecoration, logoSrc } = useThemePresentation();
+  // A theme may also give the header a decorative background class (First
+  // Snow); Classic gives none.
+  const { HeaderDecoration, logoSrc, greenFieldClass } = useThemePresentation();
 
   async function logout() {
     if (signingOut) return;
@@ -72,7 +74,7 @@ export function AppHeader({
   }
 
   return (
-    <header className={`app-header${flush ? " app-header-flush" : ""}`}>
+    <header className={`app-header${flush ? " app-header-flush" : ""}${greenFieldClass ? ` ${greenFieldClass}` : ""}`}>
       <HeaderDecoration />
       <Link className="app-header-logo" href="/home" aria-label="Go to Home">
         <Logo compact src={logoSrc} />

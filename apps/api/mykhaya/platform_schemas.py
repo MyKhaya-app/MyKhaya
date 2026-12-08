@@ -784,6 +784,9 @@ class NotificationTemplateResponse(BaseModel):
     # TemplateDefault.disableable.
     disableable: bool
     security_critical: bool
+    # False = shown inside the app and never sent (the seasonal theme
+    # welcome): editable and previewable, but test-send is refused.
+    deliverable: bool = True
     is_stale: bool
     updated_at: datetime | None
     updated_by: str | None = None

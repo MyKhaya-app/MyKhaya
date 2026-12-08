@@ -58,6 +58,17 @@ vi.mock("./native-app-icon", async (importOriginal) => {
   return { ...actual, nativeAppIconAvailable: () => iconAvailable, readNativeAppIcon: () => readIcon() };
 });
 
+// The Christmas "First Snow" switch (Classic unless a test says otherwise).
+let christmasTheme = false;
+vi.mock("./themes/app-theme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./themes/app-theme")>();
+  const registry = await import("./themes/registry");
+  return {
+    ...actual,
+    useThemePresentation: () => registry.presentationFor(christmasTheme ? "christmas" : "classic"),
+  };
+});
+
 const { api } = await import("@mykhaya/api-client");
 
 function deferred<T>() {
@@ -318,6 +329,29 @@ describe("More — green hero header", () => {
     const flower = container.querySelector(".hero-flower");
     expect(flower).not.toBeNull();
     expect(flower).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("Classic has no snow; Christmas adds it as the hero's own background class", async () => {
+    const classic = render(<SettingsPage />);
+    await screen.findByRole("heading", { name: "Home settings" });
+    const classicHero = classic.container.querySelector(".more-hero");
+    expect(classicHero?.className).toBe("more-hero");
+    const classicChildren = [...(classicHero?.children ?? [])].map((child) => child.className);
+    classic.unmount();
+
+    christmasTheme = true;
+    try {
+      const { container } = render(<SettingsPage />);
+      await screen.findByRole("heading", { name: "Home settings" });
+      const hero = container.querySelector(".more-hero");
+      expect(hero?.className).toBe("more-hero theme-first-snow");
+      // No element added or moved: same children (the decoration slot keeps
+      // its class), and the heading is untouched.
+      expect([...(hero?.children ?? [])].map((child) => child.className)).toEqual(classicChildren);
+      expect(within(hero as HTMLElement).getByRole("heading", { name: "More" })).toBeInTheDocument();
+    } finally {
+      christmasTheme = false;
+    }
   });
 
   it("does not show the hero on a regular settings sub-page (children supplied)", async () => {

@@ -55,7 +55,10 @@ type PlatformThemeRow = {
   category: "standard" | "seasonal";
   protected: boolean;
   window_kinds: WindowKind[];
-  activation_policy: "default" | "explicit_selection";
+  activation_policy: "default" | "explicit_selection" | "invitation" | "automatic";
+  // How eligible people get the theme (ADR 0015 amendment). Absent on
+  // Classic and on older servers.
+  activation?: ThemeActivation;
   enabled: boolean;
   configured?: boolean;
   selections_reset_at: string | null;
@@ -66,6 +69,28 @@ type PlatformThemeRow = {
   // An AvailabilityState; typed as string so a newer server's value still renders.
   availability: { reason: string; available_until: string | null; available_from: string | null };
   entitlement: { key: string; plans: { plan: string; included: boolean }[] } | null;
+};
+
+type ActivationMode = "manual" | "invite" | "automatic";
+
+type ThemeActivation = {
+  // The stored decision, and the season (first day) it was authorised for.
+  mode: ActivationMode;
+  season_starts_on: string | null;
+  // What is in force on the reference date: Manual once the authorised
+  // season has ended (lapsed) or before it starts (pending).
+  effective_mode: ActivationMode;
+  lapsed: boolean;
+  pending: boolean;
+  next_season_starts_on: string | null;
+  welcome_enabled: boolean;
+  welcome_template: string | null;
+};
+
+const MODE_LABEL: Record<ActivationMode, string> = {
+  manual: "Manual",
+  invite: "Invite",
+  automatic: "Automatic",
 };
 
 type ThemesOverview = {
@@ -90,6 +115,7 @@ type WindowDraft = {
 
 type Pending =
   | { action: "enable" | "disable"; theme: PlatformThemeRow }
+  | { action: "activation"; theme: PlatformThemeRow; mode: ActivationMode; welcome: boolean }
   | { action: "create" | "update"; theme: PlatformThemeRow; windowId: string | null; draft: WindowDraft }
   | { action: "delete"; theme: PlatformThemeRow; window: ThemeWindow };
 
@@ -303,7 +329,16 @@ export default function PlatformThemesPage() {
         const body = { reason, confirmed: true };
         const theme = encodeURIComponent(change.theme.key);
         try {
-          if (change.action === "enable" || change.action === "disable") {
+          if (change.action === "activation") {
+            await platformApi.put(`/themes/${theme}/activation`, {
+              ...body,
+              activation_mode: change.mode,
+              welcome_enabled: change.mode === "automatic" && change.welcome,
+            });
+            setMessage(
+              `${change.theme.name} activation is now ${MODE_LABEL[change.mode]} and the change was audited. Nobody's own choice, opt-out or icon was changed.`,
+            );
+          } else if (change.action === "enable" || change.action === "disable") {
             await platformApi.put(`/themes/${theme}`, { ...body, enabled: change.action === "enable" });
             setMessage(
               change.action === "disable"
@@ -422,7 +457,7 @@ export default function PlatformThemesPage() {
         <CcPageHeader
           eyebrow="Platform · Themes"
           title="Themes"
-          description="Registered app themes. Classic MyKhaya is permanent. Seasonal themes are optional, chosen explicitly by each person, and included with Family and Ultimate."
+          description="Registered app themes. Classic MyKhaya is permanent. Seasonal themes are optional and included with Family and Ultimate: each person chooses them, unless a theme's Activation invites them or switches it on for one season."
           meta={
             overview && (
               <span>
@@ -494,6 +529,10 @@ export default function PlatformThemesPage() {
                 onToggle={(action) => {
                   setMessage("");
                   setPending({ action, theme });
+                }}
+                onActivation={(mode, welcome) => {
+                  setMessage("");
+                  setPending({ action: "activation", theme, mode, welcome });
                 }}
                 onAdd={() => openEditor(theme, null)}
                 onEdit={(window) => openEditor(theme, window)}
@@ -604,6 +643,8 @@ export default function PlatformThemesPage() {
 
 function confirmTitle(pending: Pending): string {
   switch (pending.action) {
+    case "activation":
+      return `Set ${pending.theme.name} activation to ${MODE_LABEL[pending.mode]}`;
     case "enable":
       return `Enable ${pending.theme.name}`;
     case "disable":
@@ -619,6 +660,8 @@ function confirmTitle(pending: Pending): string {
 
 function confirmLabel(pending: Pending): string {
   switch (pending.action) {
+    case "activation":
+      return "Save activation";
     case "enable":
       return "Enable theme";
     case "disable":
@@ -632,6 +675,8 @@ function confirmLabel(pending: Pending): string {
 
 function confirmDescription(pending: Pending, minutes: number) {
   switch (pending.action) {
+    case "activation":
+      return activationDescription(pending, minutes);
     case "disable":
       return (
         <>
@@ -643,8 +688,11 @@ function confirmDescription(pending: Pending, minutes: number) {
     case "enable":
       return (
         <>
-          {pending.theme.name} becomes choosable during its scheduled windows. Nobody gets it automatically: each
-          person must choose it, and choices reset by an earlier disable stay reset.
+          {pending.theme.name} becomes choosable during its scheduled windows.{" "}
+          {pending.theme.activation?.effective_mode === "automatic"
+            ? "Automatic activation is authorised for this season, so it is on again for everyone eligible who has not returned to Classic or switched seasonal themes off."
+            : "Nobody gets it automatically: each person must choose it."}{" "}
+          Choices reset by an earlier disable stay reset.
         </>
       );
     case "delete":
@@ -668,6 +716,44 @@ function confirmDescription(pending: Pending, minutes: number) {
 }
 
 
+function seasonLabel(value: string | null): string {
+  if (!value) return "its season";
+  return `the season starting ${localDate(value)}`;
+}
+
+function activationDescription(pending: Extract<Pending, { action: "activation" }>, minutes: number) {
+  const name = pending.theme.name;
+  const season = seasonLabel(pending.theme.activation?.next_season_starts_on ?? null);
+  switch (pending.mode) {
+    case "automatic":
+      return (
+        <>
+          {name} is switched on for every eligible person (Family and Ultimate, including sponsored children) for{" "}
+          {season} only, within {minutes} minutes, while it is enabled and inside its windows. Nothing is saved as their
+          choice, and anyone who switched seasonal themes off keeps Classic. Each person can return to Classic, which
+          then lasts for the rest of the season.{" "}
+          {pending.welcome ? "They see the welcome once on Home." : "No welcome is shown."} It does not recur next year
+          without a new decision here, and no app icon is changed.
+        </>
+      );
+    case "invite":
+      return (
+        <>
+          Every eligible person who hasn&apos;t chosen {name} sees the welcome once on Home during {season}, inviting
+          them to turn it on (or Maybe later). Nothing is switched on for them. It does not recur next year without a
+          new decision here, and no app icon is changed.
+        </>
+      );
+    default:
+      return (
+        <>
+          Back to Manual: each person chooses {name} themselves. Choices people have made stay as they are; anyone it
+          was switched on for automatically returns to Classic within {minutes} minutes unless they choose it.
+        </>
+      );
+  }
+}
+
 /**
  * The theme's approved in-app artwork as the consumer app draws it: the logo
  * tile and the header and More decorations on the header green. Uses the
@@ -675,16 +761,19 @@ function confirmDescription(pending: Pending, minutes: number) {
  * (the PCC CSP allows no inline styles). PCC's own branding is unchanged.
  */
 function ThemeArtworkPreview({ themeKey, name }: { themeKey: PlatformThemeRow["key"]; name: string }) {
-  const { logoSrc, HeaderDecoration, HeroDecoration } = presentationFor(themeKey);
+  const { logoSrc, HeaderDecoration, HeroDecoration, greenFieldClass } = presentationFor(themeKey);
+  // The theme's snow background (First Snow), drawn with PCC's own copy of
+  // the rule (pcc.css), since PCC does not load the consumer stylesheet.
+  const scene = `cc-theme-preview-scene${greenFieldClass ? " cc-theme-preview-snow" : ""}`;
   return (
     <span className="cc-theme-preview">
       <span className="cc-theme-preview-logo">
         <img src={logoSrc} alt={`${name} MyKhaya logo`} width={44} height={44} />
       </span>
-      <span className="cc-theme-preview-scene cc-theme-preview-header" role="img" aria-label={`${name} header decoration`}>
+      <span className={`${scene} cc-theme-preview-header`} role="img" aria-label={`${name} header decoration`}>
         <HeaderDecoration />
       </span>
-      <span className="cc-theme-preview-scene cc-theme-preview-hero" role="img" aria-label={`${name} More page decoration`}>
+      <span className={`${scene} cc-theme-preview-hero`} role="img" aria-label={`${name} More page decoration`}>
         <HeroDecoration />
       </span>
     </span>
@@ -696,6 +785,7 @@ function ThemeDetail({
   overview,
   canManage,
   onToggle,
+  onActivation,
   onAdd,
   onEdit,
   onDelete,
@@ -704,6 +794,7 @@ function ThemeDetail({
   overview: ThemesOverview;
   canManage: boolean;
   onToggle: (action: "enable" | "disable") => void;
+  onActivation: (mode: ActivationMode, welcome: boolean) => void;
   onAdd: () => void;
   onEdit: (window: ThemeWindow) => void;
   onDelete: (window: ThemeWindow) => void;
@@ -789,9 +880,7 @@ function ThemeDetail({
           <CcBadge tone={badge.tone}>{badge.label}</CcBadge> {badge.detail}
         </CcMetadataItem>
         <CcMetadataItem label="Activation">
-          {theme.activation_policy === "explicit_selection"
-            ? "Explicit choice only. Never switched on for anyone, and never returns by itself next year."
-            : "The default for everyone."}
+          <ActivationSummary theme={theme} />
         </CcMetadataItem>
         <CcMetadataItem label="Required plan">
           {entitlementLabel(theme)}
@@ -829,6 +918,10 @@ function ThemeDetail({
         )}
       </CcMetadataGrid>
 
+      {!theme.protected && theme.activation && (
+        <ActivationControl theme={theme} activation={theme.activation} canManage={canManage} onChange={onActivation} />
+      )}
+
       {!theme.protected && (
         <CcSection
           title="Availability windows"
@@ -861,5 +954,116 @@ function ThemeDetail({
         </CcSection>
       )}
     </CcCard>
+  );
+}
+
+function ActivationSummary({ theme }: { theme: PlatformThemeRow }) {
+  const activation = theme.activation;
+  if (theme.protected) return <>The default for everyone.</>;
+  if (!activation) {
+    // An older server without activation modes: explicit choice only.
+    return <>Explicit choice only. Never switched on for anyone, and never returns by itself next year.</>;
+  }
+  const season = activation.season_starts_on ? localDate(activation.season_starts_on) : null;
+  if (activation.mode === "manual") {
+    return <>Manual: each person chooses it themselves. Never switched on for anyone.</>;
+  }
+  if (activation.lapsed) {
+    return (
+      <>
+        <CcBadge tone="neutral">Lapsed</CcBadge> {MODE_LABEL[activation.mode]} was authorised for the season starting{" "}
+        {season}, which has ended, so Manual applies. Authorise the next season below.
+      </>
+    );
+  }
+  if (activation.pending) {
+    return (
+      <>
+        <CcBadge tone="info">Pending</CcBadge> {MODE_LABEL[activation.mode]} is authorised for the season starting{" "}
+        {season}. Manual applies until then.
+      </>
+    );
+  }
+  return (
+    <>
+      <CcBadge tone="success">{MODE_LABEL[activation.effective_mode]}</CcBadge> Authorised for the season starting{" "}
+      {season} only; Manual again when it ends.
+      {activation.mode === "automatic" && (activation.welcome_enabled ? " Welcome shown once." : " No welcome.")}
+    </>
+  );
+}
+
+function ActivationControl({
+  theme,
+  activation,
+  canManage,
+  onChange,
+}: {
+  theme: PlatformThemeRow;
+  activation: ThemeActivation;
+  canManage: boolean;
+  onChange: (mode: ActivationMode, welcome: boolean) => void;
+}) {
+  const [mode, setMode] = useState<ActivationMode>(activation.lapsed ? "manual" : activation.mode);
+  const [welcome, setWelcome] = useState(activation.welcome_enabled);
+  useEffect(() => {
+    setMode(activation.lapsed ? "manual" : activation.mode);
+    setWelcome(activation.welcome_enabled);
+  }, [activation.lapsed, activation.mode, activation.welcome_enabled]);
+  const unchanged =
+    !activation.lapsed && mode === activation.mode && (mode !== "automatic" || welcome === activation.welcome_enabled);
+  const next = activation.next_season_starts_on ? localDate(activation.next_season_starts_on) : "its next season";
+  return (
+    <CcSection
+      title="Activation"
+      description={`How eligible people (Family and Ultimate, including sponsored children) get ${theme.name}. Invite and Automatic apply to one season only: the current one, or else the next (${next}). The plan, this switch and the windows still decide who can have it.`}
+    >
+      <form
+        className="cc-form-grid"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onChange(mode, welcome);
+        }}
+      >
+        <CcField label="Activation mode">
+          <select value={mode} onChange={(event) => setMode(event.target.value as ActivationMode)} disabled={!canManage}>
+            <option value="manual">Manual: each person chooses it</option>
+            <option value="invite">Invite: a one-off welcome invites people</option>
+            <option value="automatic">Automatic: on for everyone eligible, who can return to Classic</option>
+          </select>
+        </CcField>
+        <CcField label="Welcome">
+          <label className="cc-inline-control">
+            <input
+              type="checkbox"
+              checked={mode === "invite" || (mode === "automatic" && welcome)}
+              disabled={!canManage || mode !== "automatic"}
+              onChange={(event) => setWelcome(event.target.checked)}
+            />
+            <span>
+              {mode === "invite"
+                ? "Always shown: the welcome is the invitation."
+                : mode === "automatic"
+                  ? "Show the welcome once on Home."
+                  : "Not shown in Manual."}
+            </span>
+          </label>
+        </CcField>
+        {activation.welcome_template && (
+          <p className="muted">
+            The welcome&apos;s title and message are edited in{" "}
+            <Link href="/notifications/templates">Notifications → Templates</Link> ({activation.welcome_template}). It is
+            shown in the app and never sent.
+          </p>
+        )}
+        {canManage && (
+          <div>
+            <button type="submit" disabled={unchanged}>
+              Review change
+            </button>
+          </div>
+        )}
+      </form>
+    </CcSection>
   );
 }

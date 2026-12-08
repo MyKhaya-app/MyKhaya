@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppHeader } from "./app-header";
 
@@ -43,6 +43,17 @@ vi.mock("./auth-provider", () => ({
   useAuth: () => ({ clearSession }),
 }));
 
+// The Christmas "First Snow" switch (Classic unless a test says otherwise).
+let christmasTheme = false;
+vi.mock("./themes/app-theme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./themes/app-theme")>();
+  const registry = await import("./themes/registry");
+  return {
+    ...actual,
+    useThemePresentation: () => registry.presentationFor(christmasTheme ? "christmas" : "classic"),
+  };
+});
+
 const { api } = await import("@mykhaya/api-client");
 
 const user = {
@@ -59,6 +70,7 @@ const user = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  christmasTheme = false;
   nativeShell = false;
   desktopShellActive = false;
   nativeLogout.mockResolvedValue(undefined);
@@ -276,5 +288,42 @@ describe("AppHeader — botanical decoration", () => {
     // header controls (see the pointer-events: none rule in styles.css).
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByRole("button", { name: /open profile menu/i })).toBeInTheDocument();
+  });
+});
+
+describe("AppHeader — Christmas First Snow", () => {
+  function renderHeaderWith(flush: boolean) {
+    return render(<AppHeader user={user} homes={[]} activeHome={null} onSwitchHome={vi.fn()} flush={flush} />);
+  }
+  function structure(container: HTMLElement) {
+    const header = container.querySelector("header.app-header")!;
+    return [...header.children].map((child) => `${child.tagName}.${child.getAttribute("class")}`);
+  }
+
+  it("Classic: no snow class", () => {
+    const { container } = renderHeaderWith(false);
+    expect(container.querySelector("header.app-header")?.className).toBe("app-header");
+  });
+
+  it("Christmas: the snow is a background class on the header itself; no element is added or moved", () => {
+    const classic = structure(renderHeaderWith(false).container);
+    cleanup();
+    christmasTheme = true;
+    const { container } = renderHeaderWith(false);
+    const header = container.querySelector("header.app-header");
+    expect(header?.className).toBe("app-header theme-first-snow");
+    // Same children in the same order (only the decoration's own drawing
+    // differs: the Christmas bough in the existing slot).
+    expect(structure(container).slice(1)).toEqual(classic.slice(1));
+    expect(header?.firstElementChild?.classList.contains("app-header-botanical")).toBe(true);
+    expect(screen.getByRole("button", { name: /open profile menu/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /go to home/i })).toBeInTheDocument();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("Christmas: a flush header keeps its flush class (the hero below carries the drift)", () => {
+    christmasTheme = true;
+    const { container } = renderHeaderWith(true);
+    expect(container.querySelector("header.app-header")?.className).toBe("app-header app-header-flush theme-first-snow");
   });
 });

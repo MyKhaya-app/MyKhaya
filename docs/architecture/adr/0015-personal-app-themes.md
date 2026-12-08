@@ -60,3 +60,67 @@ letting a Home Admin turn off another member's personal theme would be wrong.
   instead of inventing another gating path.
 
 See [Personal app themes](../app-themes.md) for the full contract.
+
+## Amendment: seasonal activation modes (2026-12-07)
+
+**Status:** Approved by the Owner on 2026-12-07. It amends the earlier
+decision (2026-11-30) that a seasonal theme is only ever active by explicit
+choice. It is a controlled extension of the decision above, not a
+replacement.
+
+**Decision.**
+
+- **Manual** (each person chooses the theme) remains the default, and every
+  existing configuration stays Manual.
+- An Owner or Administrator may authorise **Invite** (a one-off seasonal
+  welcome invites eligible people) or **Automatic** (the theme applies to
+  eligible people without a stored choice) in PCC → Platform → Themes, with
+  the existing recent sign-in, audit reason and confirmation.
+- An authorisation covers **one seasonal occurrence** (the theme's permitted
+  season containing the reference date, or else the next one). When that
+  season ends, Manual applies again. This is worked out at evaluation time,
+  so it holds even if nothing runs at the moment the season ends, and it
+  never recurs in a later year without a new PCC decision.
+- Every existing gate still applies first: the global `app_themes` switch,
+  the per-theme switch, the availability windows and the
+  `seasonal_themes.enabled` entitlement in the active Home (Family and
+  Ultimate, children through Family sponsorship).
+- People keep control:
+  - Automatic activation never stores or overwrites a choice.
+  - Anyone who switched seasonal themes off themselves keeps Classic.
+  - Returning to Classic during automatic activation is an opt-out for the
+    rest of that season.
+  - Explicit choices voided by a PCC disable stay void.
+- Native app icons are never changed automatically.
+- The seasonal welcome is **part of the theme, not a notification**:
+  - It is offered in the theme answer and shown once per person, theme and
+    season, on Home.
+  - Its wording is edited through the existing notification template
+    registry, which renders it as plain text and records revisions and an
+    audit trail.
+  - It is never delivered through `notify()`: no notification-centre item,
+    push or email.
+
+**Why this complies with Charter principle 3.** That principle routes
+user-facing *communications* (email, push, in-app notifications) through
+`notify()`. The welcome is the theme's own presentation, like the App Themes
+page itself:
+
+- nothing is delivered or stored for anyone until they acknowledge it;
+- there is no recipient fan-out;
+- it appears only inside the theme's own Home surface.
+
+**Consequences.**
+
+- Additive migration `0138_seasonal_theme_activation`:
+  - `platform_themes` gains `activation_mode`,
+    `activation_season_starts_on` and `welcome_enabled`;
+  - `user_theme_preferences` gains `seasonal_themes_changed_at`, which tells
+    an explicit "off" from never set;
+  - a new table, `user_seasonal_theme_states`, holds opt-outs and welcome
+    acknowledgements per (person, theme, season).
+- The mechanism is generic: a future seasonal theme needs only a registry
+  entry and, optionally, welcome wording.
+
+See [Personal app themes](../app-themes.md) ("Activation modes and the
+seasonal welcome").

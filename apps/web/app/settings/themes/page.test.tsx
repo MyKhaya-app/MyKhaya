@@ -97,6 +97,8 @@ function setTheme(overrides: Partial<AppThemeContextValue> = {}) {
     clientSupported: true,
     effectiveTheme: "classic",
     timezone: "Europe/London",
+    activation: null,
+    welcome: null,
     nativeIcon: "not_managed",
     refresh,
     update,

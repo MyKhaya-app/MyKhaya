@@ -339,3 +339,93 @@ describe("Platform → Themes artwork preview", () => {
     expect(christmasLogos.every((img) => img.closest(".cc-theme-preview"))).toBe(true);
   });
 });
+
+describe("Platform → Themes — activation (ADR 0015 amendment)", () => {
+  async function findCard(name: string): Promise<HTMLElement> {
+    return (await screen.findByRole("heading", { name })).closest(".cc-card") as HTMLElement;
+  }
+
+  const MANUAL = {
+    mode: "manual",
+    season_starts_on: null,
+    effective_mode: "manual",
+    lapsed: false,
+    pending: false,
+    next_season_starts_on: "2026-12-01",
+    welcome_enabled: false,
+    welcome_template: "theme.christmas.welcome",
+  };
+
+  it("authorises automatic activation with the welcome, after a reason and confirmation", async () => {
+    const user = userEvent.setup();
+    get.mockResolvedValue(overview({ christmas: { enabled: true, activation: MANUAL } }));
+    render(<PlatformThemesPage />);
+    const christmas = await findCard("Christmas");
+    expect(await within(christmas).findByText(/Manual: each person chooses it themselves/)).toBeInTheDocument();
+    await user.selectOptions(within(christmas).getByLabelText("Activation mode"), "automatic");
+    await user.click(within(christmas).getByRole("checkbox"));
+    await user.click(within(christmas).getByRole("button", { name: "Review change" }));
+    const dialog = screen.getByRole("dialog", { name: "Set Christmas activation to Automatic" });
+    expect(within(dialog).getByText(/does not recur next year/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/no app icon is changed/)).toBeInTheDocument();
+    await user.type(within(dialog).getByRole("textbox"), "Christmas on for everyone eligible");
+    await user.click(within(dialog).getByRole("button", { name: "Save activation" }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/themes/christmas/activation", {
+        activation_mode: "automatic",
+        welcome_enabled: true,
+        reason: "Christmas on for everyone eligible",
+        confirmed: true,
+      }),
+    );
+    // The theme switch itself is never sent by this control.
+    expect(put).not.toHaveBeenCalledWith("/themes/christmas", expect.anything());
+  });
+
+  it("links the welcome wording to the existing template editor rather than duplicating it", async () => {
+    get.mockResolvedValue(overview({ christmas: { activation: MANUAL } }));
+    render(<PlatformThemesPage />);
+    const link = await within(await findCard("Christmas")).findByRole("link", { name: "Notifications → Templates" });
+    expect(link).toHaveAttribute("href", "/notifications/templates");
+  });
+
+  it("shows a lapsed authorisation as Manual and lets the next season be authorised", async () => {
+    get.mockResolvedValue(
+      overview({
+        christmas: {
+          activation: { ...MANUAL, mode: "automatic", season_starts_on: "2025-12-01", lapsed: true, next_season_starts_on: "2026-12-01" },
+          activation_policy: "explicit_selection",
+        },
+      }),
+    );
+    render(<PlatformThemesPage />);
+    const christmas = await findCard("Christmas");
+    expect(await within(christmas).findByText("Lapsed")).toBeInTheDocument();
+    expect(within(christmas).getByText(/which has ended, so Manual applies/)).toBeInTheDocument();
+    // The form starts from Manual, so choosing Automatic is a change.
+    expect(within(christmas).getByLabelText("Activation mode")).toHaveValue("manual");
+  });
+
+  it("shows a pending authorisation before its season", async () => {
+    get.mockResolvedValue(
+      overview({ christmas: { activation: { ...MANUAL, mode: "invite", season_starts_on: "2027-12-01", pending: true } } }),
+    );
+    render(<PlatformThemesPage />);
+    expect(await within(await findCard("Christmas")).findByText("Pending")).toBeInTheDocument();
+  });
+
+  it("read-only roles see the activation but cannot change it", async () => {
+    get.mockResolvedValue(overview({ canManage: false, christmas: { activation: MANUAL } }));
+    render(<PlatformThemesPage />);
+    const christmas = await findCard("Christmas");
+    expect(await within(christmas).findByLabelText("Activation mode")).toBeDisabled();
+    expect(within(christmas).queryByRole("button", { name: "Review change" })).not.toBeInTheDocument();
+  });
+
+  it("previews First Snow with the theme's own artwork", async () => {
+    get.mockResolvedValue(overview({ christmas: { activation: MANUAL } }));
+    render(<PlatformThemesPage />);
+    const scene = await within(await findCard("Christmas")).findByRole("img", { name: "Christmas header decoration" });
+    expect(scene).toHaveClass("cc-theme-preview-snow");
+  });
+});

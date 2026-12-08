@@ -126,6 +126,11 @@ export function themeStatus(option: AppearanceThemeOption, context: ThemeContext
       : status("not_offered", "Not available at the moment.");
   }
   const supported = isClientSupported(option.key);
+  // Shown without a stored choice: switched on for everyone this season by
+  // MyKhaya (automatic activation). "Use Classic" switches it off.
+  if (supported && context.selectedTheme === null && context.effectiveTheme === option.key) {
+    return status("in_use", "On for this season");
+  }
   if (context.selectedTheme === option.key) {
     return supported && context.effectiveTheme === option.key
       ? status("in_use", "In use")

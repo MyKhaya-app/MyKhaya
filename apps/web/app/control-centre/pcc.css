@@ -437,6 +437,15 @@
   height: 88px;
   width: 132px;
 }
+/* Christmas "First Snow" in the preview: the same static artwork the
+   consumer app draws on its green fields (app/styles.css, .theme-first-snow). */
+.cc-theme-preview-snow {
+  background-image: url("../../components/themes/assets/first-snow-header.svg"),
+    url("../../components/themes/assets/first-snow-drift.svg");
+  background-position: 0 0, 0 100%;
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 14px;
+}
 
 .cc-badge {
   border-radius: 999px;

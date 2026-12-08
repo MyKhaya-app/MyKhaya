@@ -517,6 +517,10 @@ def test_home_migration_classifies_theme_tables() -> None:
     assert "user_theme_preferences" in TABLE_ORDER
     assert TABLE_ORDER.index("user_theme_preferences") > TABLE_ORDER.index("users")
     assert "user_theme_preferences" in PERSONAL_PREFERENCE_TABLES
+    # Per-season opt-outs and welcome acknowledgements stay in their
+    # environment (ADR 0015 amendment).
+    assert TABLE_CLASSIFICATIONS["user_seasonal_theme_states"] == "ENVIRONMENT_LOCAL"
+    assert "user_seasonal_theme_states" not in TABLE_ORDER
 
 
 # --- Database seeds and constraints ---------------------------------------------------

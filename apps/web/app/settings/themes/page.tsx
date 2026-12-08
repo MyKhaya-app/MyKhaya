@@ -139,6 +139,12 @@ export default function AppThemesPage() {
       <section className="card details app-themes-current" aria-labelledby="app-themes-current-heading">
         <h2 id="app-themes-current-heading">Showing now</h2>
         <p className="app-themes-current-name">{currentName}</p>
+        {theme.activation === "automatic" && (
+          <p className="muted">
+            MyKhaya has switched {currentName} on for this season. Choose Use Classic if you&apos;d prefer
+            the standard look; it stays off for the rest of the season.
+          </p>
+        )}
         {theme.selectedTheme && theme.serverEffectiveTheme !== theme.effectiveTheme && (
           <p className="muted">
             Your choice is saved. It will appear once it&apos;s ready in this version of MyKhaya.

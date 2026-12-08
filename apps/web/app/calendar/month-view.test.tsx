@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import type { EventOccurrence } from "@mykhaya/shared-types";
 import { contrastText, resolveColour } from "@mykhaya/design-tokens";
@@ -37,6 +37,17 @@ function occurrence(overrides: Partial<EventOccurrence> & { occurrence_id: strin
 }
 
 const noop = () => {};
+
+// The theme the shell is drawing (Classic unless a test says otherwise).
+let christmasTheme = false;
+vi.mock("@/components/themes/app-theme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/themes/app-theme")>();
+  const registry = await import("@/components/themes/registry");
+  return {
+    ...actual,
+    useThemePresentation: () => registry.presentationFor(christmasTheme ? "christmas" : "classic"),
+  };
+});
 
 describe("MonthView — overflow threshold (MONTH_VISIBLE_ROW_CAP)", () => {
   // Jan 5, 2026 is a Monday, so this week runs Jan 5 (Mon) - Jan 11 (Sun).
@@ -454,5 +465,65 @@ describe("MonthView — expanded native layout (iPhone Duo unfolded)", () => {
     expect(container.querySelector(".month-event .month-event-title")!.textContent).toBe(
       "A rather long event title number 0",
     );
+  });
+});
+
+describe("MonthView — Christmas First Snow", () => {
+  const december = new Date(Date.UTC(2026, 11, 1));
+  const christmasHighlights = [
+    { kind: "holiday" as const, date: "2026-12-24", label: "Christmas Eve", country_code: "GB", flag_emoji: "🇬🇧", source_id: "source" },
+    { kind: "holiday" as const, date: "2026-12-25", label: "Christmas Day", country_code: "GB", flag_emoji: "🇬🇧", source_id: "source" },
+    { kind: "holiday" as const, date: "2026-12-26", label: "Boxing Day", country_code: "GB", flag_emoji: "🇬🇧", source_id: "source" },
+  ];
+  const lunch = occurrence({ occurrence_id: "lunch", title: "Christmas lunch", start_at: "2026-12-25T12:00:00Z", end_at: "2026-12-25T13:00:00Z" });
+
+  function renderDecember() {
+    return render(
+      <MonthView cells={monthCells(december)} events={[lunch]} focusDate={december} timeZone="UTC" onDay={noop} highlights={christmasHighlights} />,
+    );
+  }
+  function cell(container: HTMLElement, label: string) {
+    return [...container.querySelectorAll(".calendar-day")].find((day) => day.getAttribute("aria-label")?.startsWith(label));
+  }
+
+  afterEach(() => {
+    christmasTheme = false;
+  });
+
+  it("Classic: Christmas Day keeps the Santa, the grey holiday tint class and the holiday's own label", () => {
+    const { container } = renderDecember();
+    const day = cell(container, "Friday, 25 December 2026");
+    expect(day?.classList.contains("theme-holiday-day")).toBe(false);
+    expect(day?.querySelector(".calendar-highlight-decoration")?.textContent).toBe("🎅");
+    expect(day?.querySelector(".theme-holiday-label")).toBeNull();
+    expect(day?.querySelector(".calendar-highlight-labels")?.textContent).toBe("Christmas Day");
+    expect(container.querySelector(".christmas-tree-mini")).toBeNull();
+  });
+
+  it("Christmas: the tree, the green tint and the festive label on 25 December only; events still render", () => {
+    christmasTheme = true;
+    const { container } = renderDecember();
+    const day = cell(container, "Friday, 25 December 2026");
+    expect(day?.classList.contains("theme-holiday-day")).toBe(true);
+    expect(day?.classList.contains("has-calendar-highlight")).toBe(true);
+    expect(day?.querySelector(".calendar-highlight-decoration svg.christmas-tree-mini")).not.toBeNull();
+    expect(day?.querySelector(".theme-holiday-label-short")?.textContent).toBe("Christmas");
+    expect(day?.querySelector(".theme-holiday-label-full")?.textContent).toBe("Christmas Day");
+    // The cell's accessible name keeps the real holiday.
+    expect(day?.getAttribute("aria-label")).toContain("Christmas Day");
+    expect(container.querySelector(".month-event")?.textContent).toContain("Christmas lunch");
+    // Only one cell changes: Christmas Eve keeps its Santa, Boxing Day its flag.
+    expect(container.querySelectorAll(".theme-holiday-day")).toHaveLength(1);
+    expect(cell(container, "Thursday, 24 December 2026")?.querySelector(".calendar-highlight-decoration")?.textContent).toBe("🎅");
+    expect(cell(container, "Saturday, 26 December 2026")?.querySelector(".calendar-highlight-decoration")?.textContent).toBe("🇬🇧");
+  });
+
+  it("Christmas: 25 December without a Christmas holiday stays as it is", () => {
+    christmasTheme = true;
+    const { container } = render(
+      <MonthView cells={monthCells(december)} events={[]} focusDate={december} timeZone="UTC" onDay={noop} highlights={[]} />,
+    );
+    expect(container.querySelector(".theme-holiday-day")).toBeNull();
+    expect(container.querySelector(".christmas-tree-mini")).toBeNull();
   });
 });
