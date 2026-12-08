@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppearanceWelcome } from "@mykhaya/shared-types";
 import { SeasonalWelcome } from "./seasonal-welcome";
+import { __resetDismissalStackForTesting, openDismissibleCount, registerDismissible } from "../dismissal-stack";
+import { OneShotOverlaysSettledContext } from "../one-shot-overlays";
 
 const theme = vi.hoisted(() => ({
   value: {} as Record<string, unknown>,
@@ -39,7 +41,19 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = "";
+  __resetDismissalStackForTesting();
 });
+
+/** Another open sheet, as every BottomSheet registers itself while open. */
+function openOtherSheet(): () => void {
+  let close: () => void = () => undefined;
+  act(() => {
+    close = registerDismissible(vi.fn());
+  });
+  return () => act(() => close());
+}
+
+const welcomeDialog = () => screen.queryByRole("dialog", { name: /Christmas/ });
 
 describe("Seasonal welcome", () => {
   it("automatic: the approved wording, with Enjoy and Return to Classic, as an accessible dialog", async () => {
@@ -103,13 +117,84 @@ describe("Seasonal welcome", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("waits rather than stacking on another open sheet", () => {
-    const other = document.createElement("div");
-    other.className = "sheet-backdrop";
-    document.body.append(other);
+  it("waits while another sheet is open, then appears by itself once it closes (still on Home)", async () => {
+    const closeOther = openOtherSheet();
     offer(AUTOMATIC);
     render(<SeasonalWelcome />);
-    expect(screen.queryByRole("dialog", { name: /Christmas/ })).toBeNull();
+    expect(welcomeDialog()).toBeNull();
+    expect(theme.update).not.toHaveBeenCalled();
+
+    closeOther();
+    expect(await screen.findByRole("dialog", { name: /Christmas/ })).toBeInTheDocument();
+    expect(theme.update).not.toHaveBeenCalled();
+  });
+
+  it("stays pending through several blocking sheets, nested or one after another", async () => {
+    offer(null);
+    const { rerender } = render(
+      <OneShotOverlaysSettledContext.Provider value={false}>
+        <SeasonalWelcome />
+      </OneShotOverlaysSettledContext.Provider>,
+    );
+    // The offer arrives, then other sheets open after it (e.g. the native
+    // notification prompt while the one-shot overlays are still settling).
+    offer(AUTOMATIC);
+    rerender(
+      <OneShotOverlaysSettledContext.Provider value={false}>
+        <SeasonalWelcome />
+      </OneShotOverlaysSettledContext.Provider>,
+    );
+    const closeFirst = openOtherSheet();
+    rerender(
+      <OneShotOverlaysSettledContext.Provider value={true}>
+        <SeasonalWelcome />
+      </OneShotOverlaysSettledContext.Provider>,
+    );
+    const closeSecond = openOtherSheet();
+    closeSecond();
+    expect(welcomeDialog()).toBeNull();
+    const closeThird = openOtherSheet();
+    closeFirst();
+    expect(welcomeDialog()).toBeNull();
+    closeThird();
+    expect(await screen.findByRole("dialog", { name: /Christmas/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("waits for the native one-shot overlays (biometric offer, notification prompt) to settle", async () => {
+    offer(AUTOMATIC);
+    const { rerender } = render(
+      <OneShotOverlaysSettledContext.Provider value={false}>
+        <SeasonalWelcome />
+      </OneShotOverlaysSettledContext.Provider>,
+    );
+    expect(welcomeDialog()).toBeNull();
+    rerender(
+      <OneShotOverlaysSettledContext.Provider value={true}>
+        <SeasonalWelcome />
+      </OneShotOverlaysSettledContext.Provider>,
+    );
+    expect(await screen.findByRole("dialog", { name: /Christmas/ })).toBeInTheDocument();
+  });
+
+  it("never counts its own sheet as a blocking one", async () => {
+    offer(AUTOMATIC);
+    render(<SeasonalWelcome />);
+    await screen.findByRole("dialog", { name: /Christmas/ });
+    // Its own BottomSheet is registered, and it stays open regardless.
+    expect(openDismissibleCount()).toBe(1);
+    await act(async () => undefined);
+    expect(welcomeDialog()).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("leaving Home while pending shows nothing and acknowledges nothing", () => {
+    const closeOther = openOtherSheet();
+    offer(AUTOMATIC);
+    const { unmount } = render(<SeasonalWelcome />);
+    unmount();
+    closeOther();
+    expect(welcomeDialog()).toBeNull();
     expect(theme.update).not.toHaveBeenCalled();
   });
 

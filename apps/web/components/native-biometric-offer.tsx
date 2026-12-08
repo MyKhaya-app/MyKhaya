@@ -50,6 +50,14 @@ export function NativeBiometricOffer({ onSettled }: { onSettled?: () => void } =
       } else {
         onSettled?.();
       }
+    }, () => {
+      // The capability or preference lookup failed (a plugin rejection):
+      // offer nothing and settle, so the notification prompt (and anything
+      // sequenced after it) is not held back. Nothing is stored or changed;
+      // Settings remains the way to enable biometric sign-in.
+      console.info("[BIOMETRIC DEBUG]", "offer_lookup_failed");
+      if (cancelled) return;
+      onSettled?.();
     });
     return () => { cancelled = true; };
   }, []);

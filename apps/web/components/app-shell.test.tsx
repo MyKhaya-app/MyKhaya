@@ -3,6 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { AppShell, PersistentAppShell } from "./app-shell";
+import { useOneShotOverlaysSettled } from "./one-shot-overlays";
+
+function SettledProbe() {
+  return <span data-testid="overlays-settled">{String(useOneShotOverlaysSettled())}</span>;
+}
 
 vi.mock("./around-house-dock", () => ({
   AroundHouseDock: () => <aside data-testid="around-house-dock" />,
@@ -16,8 +21,12 @@ vi.mock("./native-biometric-offer", () => ({
   },
 }));
 
+let promptOnSettled: (() => void) | undefined;
 vi.mock("./notification-permission-prompt", () => ({
-  NotificationPermissionPrompt: () => <div data-testid="notification-prompt-stub" />,
+  NotificationPermissionPrompt: ({ onSettled }: { onSettled?: () => void } = {}) => {
+    promptOnSettled = onSettled;
+    return <div data-testid="notification-prompt-stub" />;
+  },
 }));
 
 const authState: { status: string; legalStatusError: string | null } = {
@@ -339,6 +348,29 @@ describe("AppShell — authenticated navigation", () => {
 });
 
 describe("AppShell — sequences the biometric offer ahead of the notification prompt", () => {
+  it("reports the one-shot overlays settled only after the biometric offer and then the prompt settle", async () => {
+    promptOnSettled = undefined;
+    render(
+      <AppShell>
+        <SettledProbe />
+      </AppShell>,
+    );
+    await screen.findByTestId("biometric-offer-stub");
+    expect(screen.getByTestId("overlays-settled")).toHaveTextContent("false");
+
+    act(() => {
+      biometricOnSettled?.();
+    });
+    await screen.findByTestId("notification-prompt-stub");
+    // The prompt is mounted but has not settled: later overlays still wait.
+    expect(screen.getByTestId("overlays-settled")).toHaveTextContent("false");
+
+    act(() => {
+      promptOnSettled?.();
+    });
+    expect(screen.getByTestId("overlays-settled")).toHaveTextContent("true");
+  });
+
   it("does not mount NotificationPermissionPrompt until the biometric offer settles", async () => {
     render(<AppShell>content</AppShell>);
     await screen.findByTestId("biometric-offer-stub");

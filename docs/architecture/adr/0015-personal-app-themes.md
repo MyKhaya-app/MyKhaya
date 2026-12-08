@@ -100,6 +100,15 @@ replacement.
     audit trail.
   - It is never delivered through `notify()`: no notification-centre item,
     push or email.
+- **Clarification (Owner, 2026-12-08): who receives the Automatic
+  welcome.** When Automatic is authorised for the current season and the
+  welcome is on, it is offered to every eligible person the theme is
+  showing for, whether it shows through automatic activation or through
+  their own valid selection (made before or during the season). The
+  activation source alone never withholds it. Every existing gate still
+  applies, as do an explicit switch-off, an opt-out this season and an
+  earlier acknowledgement. Existing selections are never overwritten.
+  Invite and Manual are unchanged.
 
 **Why this complies with Charter principle 3.** That principle routes
 user-facing *communications* (email, push, in-app notifications) through

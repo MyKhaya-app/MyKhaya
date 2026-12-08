@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BottomSheet } from "./bottom-sheet";
 import { isNativeShell } from "./native-runtime";
 import { useNotificationPermission } from "./use-notification-permission";
@@ -15,16 +15,31 @@ import { recordDismissal, wasRecentlyDismissed } from "./notification-permission
  * branching lives here, only the one `isNativeShell()` visibility gate that
  * keeps this off ordinary browser/PWA sessions (which keep their own
  * separate web-push banner/flow, untouched by this component).
+ *
+ * `onSettled`, like NativeBiometricOffer's, is an optional completion signal,
+ * called once: when this prompt has nothing to show, or once it has been
+ * answered (after any OS permission dialog it opened has returned). AppShell
+ * uses it so later one-shot overlays never compete with this prompt.
  */
-export function NotificationPermissionPrompt() {
+export function NotificationPermissionPrompt({ onSettled }: { onSettled?: () => void } = {}) {
   const { status, loading, requestPermission, openSettings } = useNotificationPermission();
   const [dismissedThisSession, setDismissedThisSession] = useState(false);
   const [busy, setBusy] = useState(false);
+  const settled = useRef(false);
 
-  if (!isNativeShell() || loading || dismissedThisSession || wasRecentlyDismissed()) return null;
-
+  const native = isNativeShell();
   const variant = status === "not_requested" ? "recommend" : status === "denied" ? "denied" : null;
-  if (!variant) return null;
+  const visible = native && !loading && !dismissedThisSession && !wasRecentlyDismissed() && variant !== null;
+  // Off native nothing is ever shown; on native, wait for the status first.
+  const finished = !visible && (!native || !loading);
+
+  useEffect(() => {
+    if (!finished || settled.current) return;
+    settled.current = true;
+    onSettled?.();
+  }, [finished, onSettled]);
+
+  if (!visible) return null;
 
   function dismiss() {
     recordDismissal();

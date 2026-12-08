@@ -655,7 +655,13 @@ def evaluate(
        themes off themselves, or returned to Classic in this season.
     3. Otherwise a theme under automatic activation for this season applies,
        without storing a selection (first in registry order).
-    4. Otherwise Classic."""
+    4. Otherwise Classic.
+
+    The welcome (one per evaluation): under Automatic with the welcome on,
+    to anyone the theme is showing for, whether by automatic activation or
+    their own valid selection, who has not opted out of or acknowledged it
+    this season; under Invite, to anyone who has not chosen the theme and
+    has not acknowledged it."""
     seasonal = seasonal or {}
     today = now.astimezone(zone).date()
     selected = selection_is_valid(preference, states, today, entitlement)
@@ -708,9 +714,13 @@ def evaluate(
         if THEMES[key].welcome_template is None:
             continue
         state = states.get(key)
+        # Automatic: offered to everyone it is showing for, however it
+        # shows (automatic activation, or their own valid selection; Owner
+        # clarification 2026-12-08), unless they opted out this season.
         if (
             mode == ActivationMode.automatic
-            and automatic == key
+            and (automatic == key or selected == key)
+            and decided.opted_out_at is None
             and state
             and state.welcome_enabled
         ):

@@ -256,6 +256,56 @@ def test_automatic_shows_the_welcome_only_when_switched_on_in_pcc() -> None:
     assert evaluate(NEVER_SET, with_welcome, new_year, LONDON, PAID).welcome is None
 
 
+def test_automatic_welcomes_people_who_already_chose_the_theme() -> None:
+    """Owner clarification (2026-12-08): under Automatic with the welcome on,
+    the welcome goes to everyone the theme is showing for, whatever the
+    activation source. Their own selection stays exactly as it was."""
+    with_welcome = state(ActivationMode.automatic, SEASON_2026, welcome=True)
+    result = evaluate(chosen(), with_welcome, DEC_10, LONDON, PAID)
+    assert result.effective_theme == ThemeKey.christmas
+    assert result.activation == ActivationSource.selection
+    assert result.selected_theme == ThemeKey.christmas
+    assert result.welcome is not None
+    assert (result.welcome.theme, result.welcome.season_starts_on, result.welcome.mode) == (
+        ThemeKey.christmas,
+        SEASON_2026,
+        ActivationMode.automatic,
+    )
+    # Still not when the welcome is off in PCC, once acknowledged, or after
+    # opting out this season (even if they chose it again afterwards).
+    assert evaluate(chosen(), AUTO, DEC_10, LONDON, PAID).welcome is None
+    seen = {(ThemeKey.christmas, SEASON_2026): SeasonalState(welcomed_at=DEC_10)}
+    assert evaluate(chosen(), with_welcome, DEC_10, LONDON, PAID, seen).welcome is None
+    opted_out = {(ThemeKey.christmas, SEASON_2026): SeasonalState(opted_out_at=DEC_10)}
+    again = evaluate(chosen(), with_welcome, DEC_10, LONDON, PAID, opted_out)
+    assert (again.effective_theme, again.welcome) == (ThemeKey.christmas, None)
+    # Nor in an ineligible Home (the choice is kept), outside the window, or
+    # in a season PCC did not authorise.
+    free = EntitlementContext(home_id=PAID.home_id, entitled=False)
+    assert evaluate(chosen(), with_welcome, DEC_10, LONDON, free).welcome is None
+    assert evaluate(chosen(), with_welcome, at(LONDON, 2027, 1, 1, 9), LONDON, PAID).welcome is None
+    last_season = state(ActivationMode.automatic, SEASON_2025, welcome=True)
+    assert evaluate(chosen(), last_season, DEC_10, LONDON, PAID).welcome is None
+    # A selection voided by a PCC disable no longer shows the theme by
+    # itself; automatic activation (and its welcome) applies instead.
+    reset = {
+        ThemeKey.christmas: replace(
+            with_welcome[ThemeKey.christmas], selections_reset_at=DEC_10 - timedelta(minutes=1)
+        )
+    }
+    voided = evaluate(chosen(), reset, DEC_10, LONDON, PAID)
+    assert (voided.activation, voided.welcome is not None) == (ActivationSource.automatic, True)
+
+
+def test_manual_and_invite_welcome_rules_are_unchanged_for_a_selection() -> None:
+    manual = state(ActivationMode.manual, None, welcome=True)
+    assert evaluate(chosen(), manual, DEC_10, LONDON, PAID).welcome is None
+    assert evaluate(NEVER_SET, manual, DEC_10, LONDON, PAID).welcome is None
+    invite = state(ActivationMode.invite, SEASON_2026, welcome=True)
+    assert evaluate(chosen(), invite, DEC_10, LONDON, PAID).welcome is None
+    assert evaluate(NEVER_SET, invite, DEC_10, LONDON, PAID).welcome is not None
+
+
 def test_seasonal_state_is_keyed_so_one_record_never_affects_another() -> None:
     """(theme, season) keys: a decision for one season (or, with more than
     one seasonal theme, for another theme) is never read for this one."""
@@ -548,6 +598,81 @@ async def test_the_welcome_lifecycle(
     # Acknowledging is not a preference change and is never a notification.
     preference = await _preference(user_id)
     assert preference is not None and preference.seasonal_themes_changed_at is None
+
+
+@pytest.mark.asyncio
+async def test_the_automatic_welcome_for_an_existing_selection(
+    client: AsyncClient, season_on: None
+) -> None:
+    """People who chose Christmas themselves get the Automatic welcome too
+    (Owner clarification, 2026-12-08). Enjoy or dismiss keeps their choice;
+    Return to Classic returns them to Classic for this season only, and they
+    can still choose Christmas again."""
+    await _set_activation(ActivationMode.automatic, SEASON_2026, welcome=True)
+    # Enjoy (or closing the sheet): acknowledged, the choice is untouched.
+    keep_id, keep_home = await _owner(client, "act-sel-keep")
+    assert (await _put(client, keep_home, CHRISTMAS)).status_code == 200
+    before = await _preference(keep_id)
+    assert before is not None
+    offered = await _get(client, keep_home)
+    assert (offered["activation"], offered["selected_theme"]) == ("selection", "christmas")
+    assert offered["welcome"]["mode"] == "automatic"
+    enjoy = await _put(client, keep_home, {"welcome_acknowledged": "christmas"})
+    assert enjoy.status_code == 200, enjoy.text
+    assert (enjoy.json()["effective_theme"], enjoy.json()["selected_theme"]) == (
+        "christmas",
+        "christmas",
+    )
+    assert enjoy.json()["welcome"] is None
+    after = await _preference(keep_id)
+    assert after is not None
+    assert (after.selected_theme, after.selected_at, after.seasonal_themes_changed_at) == (
+        before.selected_theme,
+        before.selected_at,
+        before.seasonal_themes_changed_at,
+    )
+    [kept] = await _states(keep_id)
+    assert kept.welcomed_at is not None and kept.opted_out_at is None
+
+    # Return to Classic: Classic for the rest of the season, the seasonal
+    # switch stays on, and Automatic does not apply Christmas again.
+    back_id, back_home = await _owner(client, "act-sel-classic")
+    assert (await _put(client, back_home, CHRISTMAS)).status_code == 200
+    assert (await _get(client, back_home))["welcome"] is not None
+    classic = await _put(
+        client, back_home, {"selected_theme": "classic", "welcome_acknowledged": "christmas"}
+    )
+    assert classic.status_code == 200, classic.text
+    body = classic.json()
+    assert (body["effective_theme"], body["selected_theme"], body["welcome"]) == (
+        "classic",
+        None,
+        None,
+    )
+    assert body["seasonal_themes_enabled"] is True
+    assert (await _get(client, back_home))["effective_theme"] == "classic"
+    [decision] = await _states(back_id)
+    assert (decision.theme_key, decision.season_starts_on) == ("christmas", SEASON_2026)
+    assert decision.opted_out_at is not None and decision.welcomed_at is not None
+    # Choosing Christmas again in App Themes still works, with no new welcome.
+    again = await _put(client, back_home, CHRISTMAS)
+    assert again.status_code == 200, again.text
+    assert (again.json()["effective_theme"], again.json()["welcome"]) == ("christmas", None)
+
+    # A selection made during the authorised season, by someone automatic
+    # already applied to: the welcome stays until acknowledged.
+    new_id, new_home = await _owner(client, "act-sel-during")
+    assert (await _get(client, new_home))["activation"] == "automatic"
+    chose = await _put(client, new_home, CHRISTMAS)
+    assert (chose.json()["activation"], chose.json()["welcome"]["mode"]) == (
+        "selection",
+        "automatic",
+    )
+    assert await _states(new_id) == []
+
+    # The welcome off in PCC: nothing is offered to the selection either.
+    await _set_activation(ActivationMode.automatic, SEASON_2026, welcome=False)
+    assert (await _get(client, new_home))["welcome"] is None
 
 
 @pytest.mark.asyncio

@@ -110,3 +110,42 @@ describe("useNotificationPermission", () => {
     },
   );
 });
+
+describe("useNotificationPermission — a failed initial status check", () => {
+  it("stops loading with the safe 'unsupported' status and changes nothing", async () => {
+    adapter.getPermissionStatus.mockRejectedValue(new Error("plugin unavailable"));
+    const { useNotificationPermission } = await import("./use-notification-permission");
+    const { result } = renderHook(() => useNotificationPermission());
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.status).toBe("unsupported");
+    // Nothing is requested, opened or recorded on the person's behalf.
+    expect(adapter.requestPermission).not.toHaveBeenCalled();
+    expect(adapter.openSystemNotificationSettings).not.toHaveBeenCalled();
+  });
+
+  it("a later successful check (resume) still reports the real status", async () => {
+    adapter.getPermissionStatus.mockRejectedValue(new Error("plugin unavailable"));
+    adapter.refreshPermissionStatus.mockResolvedValue("denied");
+    const { useNotificationPermission } = await import("./use-notification-permission");
+    const { result } = renderHook(() => useNotificationPermission());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      appStateListener?.({ isActive: true });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.status).toBe("denied"));
+  });
+
+  it("does not update state after unmounting when the check fails late", async () => {
+    let reject: (error: Error) => void = () => undefined;
+    adapter.getPermissionStatus.mockReturnValue(new Promise((_, no) => (reject = no)));
+    const { useNotificationPermission } = await import("./use-notification-permission");
+    const { result, unmount } = renderHook(() => useNotificationPermission());
+    const before = result.current;
+    unmount();
+    await act(async () => reject(new Error("late failure")));
+    expect(result.current).toBe(before);
+  });
+});

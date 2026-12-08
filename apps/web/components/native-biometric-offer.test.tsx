@@ -113,3 +113,35 @@ describe("NativeBiometricOffer — onSettled sequencing signal", () => {
     await screen.findByRole("dialog");
   });
 });
+
+describe("NativeBiometricOffer — a failed native lookup never blocks the prompts after it", () => {
+  for (const [label, fail] of [
+    ["capability", () => getBiometricCapability.mockRejectedValue(new Error("plugin unavailable"))],
+    ["preference", () => getBiometricPreference.mockRejectedValue(new Error("secure storage unavailable"))],
+  ] as const) {
+    it(`settles once, offers nothing and changes nothing when the ${label} lookup rejects`, async () => {
+      fail();
+      const onSettled = vi.fn();
+      render(<NativeBiometricOffer onSettled={onSettled} />);
+
+      await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      // A failed lookup is never treated as a decision or an authentication.
+      expect(authenticateWithBiometrics).not.toHaveBeenCalled();
+      expect(setBiometricSignInEnabled).not.toHaveBeenCalled();
+      expect(declineBiometricSignIn).not.toHaveBeenCalled();
+      await act(async () => undefined);
+      expect(onSettled).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it("does not settle after unmounting when the lookup rejects late", async () => {
+    let reject: (error: Error) => void = () => undefined;
+    getBiometricCapability.mockReturnValue(new Promise((_, no) => (reject = no)));
+    const onSettled = vi.fn();
+    const { unmount } = render(<NativeBiometricOffer onSettled={onSettled} />);
+    unmount();
+    await act(async () => reject(new Error("late failure")));
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+});

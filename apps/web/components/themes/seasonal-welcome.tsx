@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ThemeKey } from "@mykhaya/shared-types";
 import { BottomSheet } from "../bottom-sheet";
+import { openDismissibleCount, subscribeDismissibles } from "../dismissal-stack";
+import { useOneShotOverlaysSettled } from "../one-shot-overlays";
 import { useAppTheme } from "./app-theme";
 import { presentationFor } from "./registry";
 
@@ -18,26 +20,35 @@ import { presentationFor } from "./registry";
  *   inside the signed-in consumer shell, so sign-in, MFA, onboarding and
  *   mandatory legal acceptance always come first.
  * - Reuses BottomSheet (focus trap, Escape, focus restored on close).
- * - Waits while another sheet is already open, rather than stacking on it.
+ * - Never stacks on another sheet and never competes with the native
+ *   one-shot prompts: while an offer is pending it waits until AppShell's
+ *   biometric offer and notification permission prompt have settled
+ *   (one-shot-overlays.ts) and no other sheet is open (dismissal-stack.ts,
+ *   where every BottomSheet registers while it is open), then appears by
+ *   itself, without leaving Home. It listens only while pending.
  * - Never changes the native app icon.
  */
 export function SeasonalWelcome() {
   const theme = useAppTheme();
+  const overlaysSettled = useOneShotOverlaysSettled();
   const [handled, setHandled] = useState<string | null>(null);
-  const [anotherSheetOpen, setAnotherSheetOpen] = useState(true);
+  const [shownId, setShownId] = useState<string | null>(null);
   const welcome = theme.status === "ready" ? theme.welcome : null;
   const id = welcome ? `${welcome.theme}:${welcome.season_starts_on}` : null;
-  const shown = useRef(false);
+  const pending = id !== null && handled !== id && shownId !== id;
+  // Other open sheets, watched only while the offer is pending. Once the
+  // welcome is showing it stops listening, so its own sheet never counts.
+  const openSheets = useSyncExternalStore(
+    pending ? subscribeDismissibles : subscribeNothing,
+    openDismissibleCount,
+    noSheets,
+  );
 
   useEffect(() => {
-    if (!id || shown.current) return;
-    // Decided once per offer when it first appears: another sheet already
-    // open (e.g. a native permission prompt) takes precedence this visit.
-    setAnotherSheetOpen(Boolean(document.querySelector(".sheet-backdrop")));
-    shown.current = true;
-  }, [id]);
+    if (pending && overlaysSettled && openSheets === 0) setShownId(id);
+  }, [pending, overlaysSettled, openSheets, id]);
 
-  if (!welcome || !id || handled === id || anotherSheetOpen) return null;
+  if (!welcome || !id || handled === id || shownId !== id) return null;
 
   const name = theme.themes.find((option) => option.key === welcome.theme)?.name ?? "Seasonal";
   const Artwork = presentationFor(welcome.theme).HomeHeroDecoration;
@@ -89,4 +100,12 @@ export function SeasonalWelcome() {
       </div>
     </BottomSheet>
   );
+}
+
+function subscribeNothing(): () => void {
+  return () => undefined;
+}
+
+function noSheets(): number {
+  return 0;
 }

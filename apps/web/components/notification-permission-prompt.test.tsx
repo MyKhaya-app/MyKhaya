@@ -154,3 +154,62 @@ describe("NotificationPermissionPrompt — quiet states", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+describe("NotificationPermissionPrompt — onSettled (sequencing later one-shot overlays)", () => {
+  it("settles at once when there is nothing to show: off native, already granted, or recently dismissed", async () => {
+    for (const setup of [
+      () => {
+        nativeShell = false;
+      },
+      () => {
+        hook.status = "granted";
+      },
+      () => {
+        dismissed = true;
+      },
+    ]) {
+      nativeShell = true;
+      dismissed = false;
+      hook.status = "not_requested";
+      setup();
+      const onSettled = vi.fn();
+      const { unmount } = render(<NotificationPermissionPrompt onSettled={onSettled} />);
+      await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("does not settle while the native status is still loading", () => {
+    hook.loading = true;
+    const onSettled = vi.fn();
+    render(<NotificationPermissionPrompt onSettled={onSettled} />);
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+
+  it("settles once the prompt is answered, after the OS permission dialog returns", async () => {
+    let answer: (value: string) => void = () => undefined;
+    hook.requestPermission.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const onSettled = vi.fn();
+    render(<NotificationPermissionPrompt onSettled={onSettled} />);
+    await screen.findByRole("dialog");
+    expect(onSettled).not.toHaveBeenCalled();
+
+    screen.getByRole("button", { name: "Enable notifications" }).click();
+    // The OS dialog is still open: nothing else may appear yet.
+    await Promise.resolve();
+    expect(onSettled).not.toHaveBeenCalled();
+
+    answer("granted");
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("settles once when dismissed with Not now", async () => {
+    const onSettled = vi.fn();
+    render(<NotificationPermissionPrompt onSettled={onSettled} />);
+    await screen.findByRole("dialog");
+    screen.getByRole("button", { name: "Not now" }).click();
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+  });
+});

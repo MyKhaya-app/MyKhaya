@@ -973,14 +973,33 @@ theme. After those, first match wins:
   - to eligible people only, never outside the window, and never to anyone
     who switched seasonal themes off;
   - in Invite mode, only if they have not already chosen the theme;
-  - in Automatic mode, only while it is applying to them.
+  - in Automatic mode (with the welcome on), to everyone the theme is
+    showing for, whether through automatic activation or their own valid
+    selection, made before or during the season (Owner clarification,
+    2026-12-08). The activation source never withholds it on its own. It
+    is not offered after an opt-out this season, even if the person later
+    chooses the theme again, nor once acknowledged.
 - **Where.** It is shown once per person, per theme, per seasonal
   occurrence, on Home: the first suitable visit after
   sign-in, resume, joining mid-season or gaining entitlement. It never
   appears on other screens and never redirects anyone.
 - **What comes first.** It exists only inside the signed-in consumer shell,
   so authentication, MFA, onboarding and mandatory legal acceptance come
-  first. It waits for that visit if another sheet is already open.
+  first. It never stacks on another sheet and never competes with the
+  native one-shot prompts. While an offer is pending on Home it waits
+  until:
+  - AppShell's biometric offer and notification permission prompt have
+    settled (shown and answered, including any OS permission dialog, or
+    nothing to show; `components/one-shot-overlays.ts`). A failed native
+    lookup counts as nothing to show, so a plugin failure never holds the
+    welcome back; and
+  - no other sheet is open. Every `BottomSheet` registers in the existing
+    dismissal stack (`components/dismissal-stack.ts`) while it is open; the
+    welcome subscribes to it only while pending, and stops once shown,
+    dismissed or Home is left.
+
+  It then appears by itself, without leaving Home. Leaving Home while it is
+  pending acknowledges nothing; it is offered again on the next visit.
 - **How it works.** It reuses `BottomSheet` (focus trap, Escape, focus
   restored). Dismissing it counts as "Maybe later".
 - **Wording.** The title and message are the template
@@ -1027,7 +1046,12 @@ theme. After those, first match wins:
 
 **Closing it.** Close (✕), Escape and tapping outside all mark it as seen,
 in both modes: Invite leaves Classic and Automatic leaves the theme on, with
-no opt-out. Only "Return to Classic" opts out, and only for that season.
+no opt-out. "Enjoy Christmas!" does the same. None of these change an
+existing selection. Only "Return to Classic" opts out, and only for that
+theme and season: it also clears an existing Christmas selection (as "Use
+Classic" in App Themes does), leaves the seasonal-themes switch on, and
+does not affect other seasons. Choosing Christmas again in App Themes still
+works.
 
 **Outstanding acceptance (status 2026-12-08).** Approved for DEV validation
 only. Before PROD:
