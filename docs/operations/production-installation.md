@@ -40,6 +40,19 @@ See [Deployment configuration ownership](../architecture/deployment-configuratio
 for the configuration inventory, PCC precedence rules, and migration procedure
 for installations that previously edited `compose.production.yml` locally.
 
+## Apple Smart App Banner
+
+The consumer production web build emits Apple's standard `apple-itunes-app`
+metadata for App Store ID `6819078653`, once, from the root layout. It is
+emitted only by a `stable` build serving a public consumer host
+(`isPublicConsumerHost`): DEV builds, `dev.mykhaya.app`, localhost, the status
+page and the Platform Control Centre deliberately omit it. The metadata is consumed by supported Safari
+contexts; native application context detection is not reliable enough to use as
+a substitute for the build-channel and PCC host gates. Physical Safari testing
+on a production-consumer host remains a release acceptance step because local
+browser emulation and automated metadata tests cannot prove Apple's native
+banner presentation, dismissal, or persistence behaviour.
+
 ## BETA promotion readiness
 
 This section is an acceptance gate for promoting the validated DEV release to

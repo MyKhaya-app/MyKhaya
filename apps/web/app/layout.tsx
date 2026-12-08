@@ -5,14 +5,20 @@ import { ServiceWorkerRegister } from "../components/service-worker-register";
 import { NativeBackButton } from "../components/native-back-button";
 import { AuthProvider } from "../components/auth-provider";
 import { PersistentAppShell } from "../components/app-shell";
-import { isPlatformControlCentreHost } from "../components/application-host";
+import {
+  isPlatformControlCentreHost,
+  isPublicConsumerHost,
+} from "../components/application-host";
 import { headers } from "next/headers";
 import { metadataForSurface } from "./layout-metadata";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const host = (await headers()).get("host") ?? "";
-  return metadataForSurface(isPlatformControlCentreHost(host));
+  return metadataForSurface(
+    isPlatformControlCentreHost(host),
+    process.env.MYKHAYA_BUILD_CHANNEL === "stable" && isPublicConsumerHost(host),
+  );
 }
 export const viewport: Viewport = {
   width: "device-width",

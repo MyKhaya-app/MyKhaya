@@ -21,6 +21,7 @@ from mykhaya.main import app
 from mykhaya.models import (
     ActionToken,
     CalendarEvent,
+    CalendarEventActivity,
     FeatureKey,
     FeatureOverride,
     HouseholdRelationship,
@@ -1943,6 +1944,68 @@ async def test_editing_only_the_title_succeeds(client: AsyncClient) -> None:
     )
     assert response.status_code == 200, response.text
     assert response.json()["title"] == "Updated title"
+
+
+@pytest.mark.asyncio
+async def test_event_history_uses_creation_and_successful_edit_activity(
+    client: AsyncClient,
+) -> None:
+    suffix = datetime.now(UTC).strftime("%H%M%S%f")
+    await create_verified_user(client, f"history-{suffix}@example.com", "History Creator")
+    home_id = await _home_with_calendar(client, "Event History Home")
+    event = await _create_event(client, home_id, title="History event")
+
+    initial = await client.get(f"/api/v1/homes/{home_id}/events/{event['event_id']}")
+    assert initial.status_code == 200, initial.text
+    initial_history = initial.json()["history"]
+    assert initial_history["status"] == "never_edited"
+    assert initial_history["created_by_display_name"] == "History Creator"
+    assert initial_history["created_at"] is not None
+    assert initial_history["last_edited_at"] is None
+
+    async with SessionFactory() as db:
+        before = await db.get(CalendarEvent, uuid.UUID(event["event_id"]))
+        assert before is not None
+        before_state = (before.last_edited_by, before.updated_at, before.version)
+
+    unchanged = await unsafe(
+        client,
+        "PATCH",
+        f"/api/v1/homes/{home_id}/events/{event['event_id']}",
+        json=_update_body(event, title="History event"),
+    )
+    assert unchanged.status_code == 200, unchanged.text
+
+    async with SessionFactory() as db:
+        row = await db.get(CalendarEvent, uuid.UUID(event["event_id"]))
+        assert row is not None
+        # Creation already records the creator as last_edited_by; a no-op
+        # save must leave the row (and its version) exactly as it was.
+        assert (row.last_edited_by, row.updated_at, row.version) == before_state
+        activity = (
+            await db.scalars(
+                select(CalendarEventActivity).where(
+                    CalendarEventActivity.event_id == row.id,
+                    CalendarEventActivity.action == "event.updated",
+                )
+            )
+        ).all()
+        assert activity == []
+
+    edited = await unsafe(
+        client,
+        "PATCH",
+        f"/api/v1/homes/{home_id}/events/{event['event_id']}",
+        json=_update_body(event, title="History event edited"),
+    )
+    assert edited.status_code == 200, edited.text
+    after = await client.get(f"/api/v1/homes/{home_id}/events/{event['event_id']}")
+    assert after.status_code == 200, after.text
+    history = after.json()["history"]
+    assert history["status"] == "available"
+    assert history["created_by_display_name"] == "History Creator"
+    assert history["last_edited_by_display_name"] == "History Creator"
+    assert history["last_edited_at"] is not None
 
 
 @pytest.mark.asyncio

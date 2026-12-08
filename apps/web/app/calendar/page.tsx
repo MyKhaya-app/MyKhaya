@@ -24,6 +24,7 @@ import type {
   EventLabel,
   EventMutationScope,
   EventOccurrence,
+  EventHistory,
   EventPayload,
   EventReuseSuggestion,
   HomeCalendar,
@@ -1137,6 +1138,8 @@ function EventForm({
 // same permission rules the backend enforces.
 function EventDetails({
   event,
+  history,
+  historyLoading,
   members,
   timeZone,
   personalCalendarId,
@@ -1148,6 +1151,8 @@ function EventDetails({
   busy = false,
 }: {
   event: EventOccurrence;
+  history: EventHistory | null;
+  historyLoading: boolean;
   members: Member[];
   timeZone: string;
   personalCalendarId: string | null;
@@ -1169,6 +1174,12 @@ function EventDetails({
     .filter((member): member is Member => Boolean(member));
   const reminder = reminderLabel(event.reminder_minutes);
   const repeat = recurrenceLabel(event.recurrence);
+  const historyDate = (value: string) =>
+    displayDate(
+      value,
+      { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" },
+      event.timezone || timeZone,
+    );
 
   return (
     <div className="event-view">
@@ -1272,6 +1283,35 @@ function EventDetails({
           <p className="event-view-notes">{event.description}</p>
         </div>
       )}
+
+      {!event.share_id && <div className="event-view-section event-history" aria-labelledby="event-history-heading">
+        <span className="eyebrow" id="event-history-heading">Event history</span>
+        {historyLoading && <p className="quiet-state" role="status">Loading history…</p>}
+        {!historyLoading && history?.status === "available" && (
+          <>
+            <p>
+              <strong>Created by {history.created_by_display_name}</strong>
+              {history.created_at && <span>{historyDate(history.created_at)}</span>}
+            </p>
+            <p>
+              <strong>Last edited by {history.last_edited_by_display_name}</strong>
+              {history.last_edited_at && <span>{historyDate(history.last_edited_at)}</span>}
+            </p>
+          </>
+        )}
+        {!historyLoading && history?.status === "never_edited" && (
+          <>
+            <p>
+              <strong>Created by {history.created_by_display_name}</strong>
+              {history.created_at && <span>{historyDate(history.created_at)}</span>}
+            </p>
+            <p className="quiet-state">Not yet edited</p>
+          </>
+        )}
+        {!historyLoading && (!history || history.status === "unavailable") && (
+          <p className="quiet-state">Historical information unavailable</p>
+        )}
+      </div>}
 
       {(canCopy || canDelete) && (
         <div className="event-view-actions">
@@ -1396,6 +1436,9 @@ export default function CalendarPage() {
   const [selectedEvent, setSelectedEvent] = useState<EventOccurrence | null>(
     null,
   );
+  const [eventHistory, setEventHistory] = useState<EventHistory | null>(null);
+  const [eventHistoryLoading, setEventHistoryLoading] = useState(false);
+  const eventHistoryRequest = useRef<string | null>(null);
   // Whether the currently open existing-event sheet is unlocked for editing.
   // Always starts false — tapping an event opens it read-only (View); Edit
   // is an explicit, separate action. Reset by openEvent/closeEventSheet so
@@ -1748,7 +1791,7 @@ export default function CalendarPage() {
     if (!activeHomeId || !deepLinkedEventId) return;
     api
       .eventDetail(activeHomeId, deepLinkedEventId)
-      .then((detail) => openEvent(detail.event))
+      .then((detail) => openEvent(detail.event, detail.history))
       .catch(() => {
         // The event may have been deleted since the reminder was sent — fail quietly,
         // the user just lands on the calendar with nothing pre-opened.
@@ -1771,12 +1814,32 @@ export default function CalendarPage() {
   // every "select an event" call site through this (rather than calling
   // setSelectedEvent directly) guarantees a freshly opened event can never
   // inherit a previous event's edit-mode state.
-  function openEvent(event: EventOccurrence) {
+  function openEvent(event: EventOccurrence, history?: EventHistory) {
     setSelectedEvent(event);
     setEditingSelected(false);
+    setEventHistory(history ?? null);
+    setEventHistoryLoading(!event.share_id && !history);
+    const requestKey = `${event.event_id}:${event.occurrence_start}`;
+    eventHistoryRequest.current = requestKey;
+    if (!event.share_id && !history && activeHomeId) {
+      void api
+        .eventDetail(activeHomeId, event.event_id, { occurrenceStart: event.occurrence_start })
+        .then((detail) => {
+          if (eventHistoryRequest.current === requestKey) setEventHistory(detail.history);
+        })
+        .catch(() => {
+          if (eventHistoryRequest.current === requestKey) setEventHistory(null);
+        })
+        .finally(() => {
+          if (eventHistoryRequest.current === requestKey) setEventHistoryLoading(false);
+        });
+    }
   }
   function closeEventSheet() {
     setSelectedEvent(null);
+    eventHistoryRequest.current = null;
+    setEventHistory(null);
+    setEventHistoryLoading(false);
     setEditingSelected(false);
     setPendingEditPayload(null);
     setPendingDelete(false);
@@ -2729,6 +2792,8 @@ export default function CalendarPage() {
               ) : (
                 <EventDetails
                   event={selectedEvent}
+                  history={eventHistory}
+                  historyLoading={eventHistoryLoading}
                   members={members}
                   timeZone={calendarTimezone}
                   personalCalendarId={personalCalendarId}

@@ -66,6 +66,7 @@ vi.mock("@mykhaya/api-client", async (importOriginal) => {
       billingStatus: vi.fn(),
       birthdays: vi.fn(),
       sharedCalendars: vi.fn(),
+      eventDetail: vi.fn(),
       eventSuggestions: vi.fn(),
       createEvent: vi.fn(),
       updateEvent: vi.fn(),
@@ -111,6 +112,17 @@ beforeEach(() => {
   });
   (api.birthdays as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [] });
   (api.sharedCalendars as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [] });
+  (api.eventDetail as ReturnType<typeof vi.fn>).mockResolvedValue({
+    event: null,
+    activity: [],
+    history: {
+      status: "never_edited",
+      created_by_display_name: "Megan",
+      created_at: "2026-01-01T00:00:00Z",
+      last_edited_by_display_name: null,
+      last_edited_at: null,
+    },
+  });
   (api.eventSuggestions as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [] });
   (api.calendarHighlightDates as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [] });
 });
@@ -1176,6 +1188,36 @@ describe("Calendar — Add/Edit Event: Calendar vs Calendar Tag", () => {
     expect(screen.getByRole("button", { name: /Save changes/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(api.updateEvent).not.toHaveBeenCalled();
+  });
+
+  it("shows the scoped event history without changing the existing actions", async () => {
+    (api.eventDetail as ReturnType<typeof vi.fn>).mockResolvedValue({
+      event: null,
+      activity: [],
+      history: {
+        status: "available",
+        created_by_display_name: "Megan",
+        created_at: "2026-01-01T00:00:00Z",
+        last_edited_by_display_name: "Anthony",
+        last_edited_at: "2026-02-01T00:00:00Z",
+      },
+    });
+
+    const dialog = await openViewEventSheet();
+    expect(within(dialog).getByText("Event history")).toBeInTheDocument();
+    expect(within(dialog).getByText("Created by Megan")).toBeInTheDocument();
+    expect(within(dialog).getByText("Last edited by Anthony")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("keeps event details usable when history retrieval fails", async () => {
+    (api.eventDetail as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("history unavailable"));
+
+    const dialog = await openViewEventSheet();
+    expect(await within(dialog).findByText("Historical information unavailable")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
   it("keeps the same event sheet open after Edit through a delayed refresh window", async () => {

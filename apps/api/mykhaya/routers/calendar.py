@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -53,6 +54,7 @@ from mykhaya.models import (
     ProductUsageEventName,
     ProductUsageModule,
     RecurrencePattern,
+    User,
 )
 from mykhaya.notifications.calendar_shares import notify_calendar_share_recipients
 from mykhaya.notifications.deep_links import target
@@ -68,6 +70,7 @@ from mykhaya.schemas import (
     EventCopyResponse,
     EventCreate,
     EventDetailResponse,
+    EventHistoryResponse,
     EventLabelCreate,
     EventLabelResponse,
     EventLabelUpdate,
@@ -731,6 +734,105 @@ async def _record_activity(
             action=action,
             summary=summary,
         )
+    )
+
+
+SERIES_EDIT_ACTIONS = frozenset(
+    {
+        "event.updated",
+        "event.series_split",
+        "event.future_deleted",
+    }
+)
+
+
+async def _event_history(
+    db: AsyncSession,
+    event: CalendarEvent,
+    occurrence_start: datetime | None = None,
+) -> EventHistoryResponse:
+    """Build the narrow history shown in event details.
+
+    Successful edit activity is authoritative for a series' last-edited
+    instant. An occurrence exception has no separate activity stream, so its
+    own updated_at/last_edited_by pair is the scoped fallback. Occurrence
+    activity is deliberately excluded from the base series history.
+    """
+    creator_name = await db.scalar(select(User.display_name).where(User.id == event.created_by))
+
+    if occurrence_start is not None and event.recurrence != RecurrencePattern.none:
+        exception = await db.scalar(
+            select(CalendarEventException).where(
+                CalendarEventException.event_id == event.id,
+                CalendarEventException.occurrence_start == occurrence_start,
+            )
+        )
+        if exception is not None and not exception.is_deleted:
+            editor_name = None
+            if exception.last_edited_by is not None:
+                editor_name = await db.scalar(
+                    select(User.display_name).where(User.id == exception.last_edited_by)
+                )
+            status: Literal["available", "never_edited", "unavailable"] = (
+                "available"
+                if creator_name is not None
+                and event.created_at is not None
+                and editor_name is not None
+                and exception.updated_at is not None
+                else "unavailable"
+            )
+            return EventHistoryResponse(
+                status=status,
+                created_by_display_name=creator_name,
+                created_at=event.created_at,
+                last_edited_by_display_name=editor_name,
+                last_edited_at=exception.updated_at,
+            )
+
+    activity = (
+        await db.scalars(
+            select(CalendarEventActivity)
+            .where(
+                CalendarEventActivity.event_id == event.id,
+                CalendarEventActivity.action.in_(SERIES_EDIT_ACTIONS),
+            )
+            .order_by(CalendarEventActivity.created_at.desc())
+            .limit(1)
+        )
+    ).first()
+    if activity is None:
+        status = (
+            "never_edited"
+            if creator_name is not None and event.created_at is not None
+            else "unavailable"
+        )
+        return EventHistoryResponse(
+            status=status,
+            created_by_display_name=creator_name,
+            created_at=event.created_at,
+            last_edited_by_display_name=None,
+            last_edited_at=None,
+        )
+
+    editor_name = None
+    if activity.actor_user_id is not None:
+        editor_name = await db.scalar(
+            select(User.display_name).where(User.id == activity.actor_user_id)
+        )
+    status = (
+        "available"
+        if creator_name is not None
+        and event.created_at is not None
+        and editor_name is not None
+        and activity.created_at is not None
+        else "unavailable"
+    )
+    return EventHistoryResponse(
+        status=status,
+        created_by_display_name=creator_name,
+        created_at=event.created_at,
+        last_edited_by_display_name=editor_name,
+        last_edited_at=activity.created_at,
     )
 
 
@@ -1875,6 +1977,7 @@ async def update_event_attendance(
 async def event_detail(
     home_id: uuid.UUID,
     event_id: uuid.UUID,
+    occurrence_start: datetime | None = Query(default=None),
     auth: AuthContext = Depends(auth_context),
     db: AsyncSession = Depends(get_db),
 ) -> EventDetailResponse:
@@ -1935,6 +2038,7 @@ async def event_detail(
             )
             for row in activity_rows
         ],
+        history=await _event_history(db, event, occurrence_start),
     )
 
 
@@ -2042,7 +2146,107 @@ async def _apply_occurrence_edit(
     )
     assert body.occurrence_start is not None
 
+    existing_exception = await db.scalar(
+        select(CalendarEventException)
+        .where(
+            CalendarEventException.event_id == event.id,
+            CalendarEventException.occurrence_start == body.occurrence_start,
+        )
+        .with_for_update()
+    )
+
     title = " ".join(body.title.strip().split())
+    base_members = (
+        await db.scalars(
+            select(CalendarEventMember.user_id).where(CalendarEventMember.event_id == event.id)
+        )
+    ).all()
+    if existing_exception is not None:
+        unchanged = (
+            not existing_exception.is_deleted
+            and existing_exception.title == title
+            and existing_exception.description == body.description
+            and existing_exception.start_at == start_at
+            and existing_exception.end_at == end_at
+            and existing_exception.is_all_day == body.is_all_day
+            and existing_exception.location_text == body.location_text
+            and existing_exception.label_id == body.label_id
+            and existing_exception.reminder_minutes == body.reminder_minutes
+            and existing_exception.member_ids == [str(user_id) for user_id in requested_members]
+        )
+    else:
+        # Without an exception the occurrence's effective times are its
+        # canonical slot, not the series anchor (event.start_at/end_at only
+        # describe the first occurrence) — see calendar_occurrences.
+        canonical_end = body.occurrence_start + (event.end_at - event.start_at)
+        unchanged = (
+            event.title == title
+            and event.description == body.description
+            and start_at == body.occurrence_start
+            and end_at == canonical_end
+            and event.is_all_day == body.is_all_day
+            and event.location_text == body.location_text
+            and event.label_id == body.label_id
+            and event.reminder_minutes == body.reminder_minutes
+            and sorted(base_members) == requested_members
+        )
+    if unchanged:
+        effective = (
+            EffectiveOccurrence(
+                occurrence_start=body.occurrence_start,
+                start_at=existing_exception.start_at or start_at,
+                end_at=existing_exception.end_at or end_at,
+                title=existing_exception.title or title,
+                description=existing_exception.description,
+                is_all_day=(
+                    existing_exception.is_all_day
+                    if existing_exception.is_all_day is not None
+                    else body.is_all_day
+                ),
+                location_text=existing_exception.location_text,
+                calendar_id=existing_exception.calendar_id or event.calendar_id,
+                label_id=existing_exception.label_id,
+                reminder_minutes=existing_exception.reminder_minutes,
+                member_ids_override=(
+                    [uuid.UUID(str(value)) for value in existing_exception.member_ids]
+                    if existing_exception.member_ids is not None
+                    else None
+                ),
+                is_overridden=existing_exception is not None,
+            )
+            if existing_exception is not None
+            else EffectiveOccurrence(
+                occurrence_start=body.occurrence_start,
+                start_at=body.occurrence_start,
+                end_at=body.occurrence_start + (event.end_at - event.start_at),
+                title=event.title,
+                description=event.description,
+                is_all_day=event.is_all_day,
+                location_text=event.location_text,
+                calendar_id=event.calendar_id,
+                label_id=event.label_id,
+                reminder_minutes=event.reminder_minutes,
+                member_ids_override=None,
+                is_overridden=False,
+            )
+        )
+        label = await db.get(CalendarEventLabel, effective.label_id) if effective.label_id else None
+        calendar_colors = await _calendar_color_map(db, event.group_id)
+        return _occurrence(
+            event,
+            effective,
+            label,
+            [
+                uuid.UUID(str(value))
+                for value in (
+                    effective.member_ids_override
+                    if effective.member_ids_override is not None
+                    else base_members
+                )
+            ],
+            calendar_colors.get(event.calendar_id, DEFAULT_LABEL_COLOUR_HEX),
+        )
+
     values = {
         "group_id": event.group_id,
         "event_id": event.id,
@@ -2196,6 +2400,9 @@ async def _apply_future_split_edit(
         recurrence_end_date=recurrence_end_date,
         recurrence_count=new_recurrence_count,
         created_by=event.created_by,
+        # This row is a continuation of the original series, not a new
+        # user-created event. Preserve the original historical origin.
+        created_at=event.created_at,
         last_edited_by=auth.user.id,
     )
     db.add(new_event)
@@ -2231,6 +2438,13 @@ async def _apply_future_split_edit(
         auth.user.id,
         "event.series_split",
         "split the series — this and future occurrences updated",
+    )
+    await _record_activity(
+        db,
+        new_event,
+        auth.user.id,
+        "event.series_split",
+        "continued the series after the split",
     )
     audit(
         db,
@@ -2429,9 +2643,28 @@ async def update_event(
     if genuinely_new_participants and len(requested_members) > 1:
         await require_entitlement(db, home_id, "events.shared.enabled")
 
-    # Notify for user-visible event changes, including title and recurrence;
-    # description-only edits remain low-signal and are intentionally excluded.
+    # A successful, meaningful change is the only thing that may advance
+    # last-edited metadata. This includes participant, label, reminder and
+    # description changes even when they do not send the higher-signal event
+    # update notification below.
     material_change = (
+        event.title != " ".join(body.title.strip().split())
+        or event.description != body.description
+        or event.start_at != start_at
+        or event.end_at != end_at
+        or event.is_all_day != body.is_all_day
+        or event.location_text != body.location_text
+        or event.timezone != body.timezone
+        or event.label_id != body.label_id
+        or event.reminder_minutes != body.reminder_minutes
+        or event.recurrence != body.recurrence
+        or event.recurrence_interval != body.recurrence_interval
+        or event.recurrence_until != body.recurrence_until
+        or event.recurrence_end_date != recurrence_end_date
+        or event.recurrence_count != body.recurrence_count
+        or set(requested_members) != previous_member_ids
+    )
+    notification_change = (
         event.title != " ".join(body.title.strip().split())
         or event.start_at != start_at
         or event.end_at != end_at
@@ -2444,6 +2677,17 @@ async def update_event(
         or event.recurrence_end_date != recurrence_end_date
         or event.recurrence_count != body.recurrence_count
     )
+
+    if not material_change:
+        label = await db.get(CalendarEventLabel, event.label_id) if event.label_id else None
+        calendar_colors = await _calendar_color_map(db, event.group_id)
+        return _occurrence(
+            event,
+            _own_occurrence(event),
+            label,
+            sorted(previous_member_ids),
+            calendar_colors.get(event.calendar_id, DEFAULT_LABEL_COLOUR_HEX),
+        )
 
     event.title = " ".join(body.title.strip().split())
     event.description = body.description
@@ -2484,7 +2728,7 @@ async def update_event(
         removed_member_ids,
         event.version,
     )
-    if material_change:
+    if notification_change:
         await _notify_members_event_updated(
             db,
             settings,

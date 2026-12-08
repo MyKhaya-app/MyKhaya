@@ -1344,10 +1344,18 @@ export class MyKhayaClient {
       `/homes/${encodeURIComponent(homeId)}/calendars/${encodeURIComponent(calendarId)}`,
       { method: "PATCH", body: JSON.stringify(body) },
     );
-  eventDetail = (homeId: string, eventId: string) =>
-    this.request<import("@mykhaya/shared-types").EventDetailResponse>(
-      `/homes/${encodeURIComponent(homeId)}/events/${encodeURIComponent(eventId)}`,
+  eventDetail = (
+    homeId: string,
+    eventId: string,
+    options: { occurrenceStart?: string } = {},
+  ) => {
+    const search = options.occurrenceStart
+      ? `?occurrence_start=${encodeURIComponent(options.occurrenceStart)}`
+      : "";
+    return this.request<import("@mykhaya/shared-types").EventDetailResponse>(
+      `/homes/${encodeURIComponent(homeId)}/events/${encodeURIComponent(eventId)}${search}`,
     );
+  };
   updateEventAttendance = (homeId: string, eventId: string, status: "accepted" | "declined") =>
     this.request<{ status: "accepted" | "declined" }>(
       `/homes/${encodeURIComponent(homeId)}/events/${encodeURIComponent(eventId)}/attendance`,

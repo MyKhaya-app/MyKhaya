@@ -279,9 +279,18 @@ export interface EventActivity {
   created_at: string;
 }
 
+export interface EventHistory {
+  status: "available" | "never_edited" | "unavailable";
+  created_by_display_name: string | null;
+  created_at: string | null;
+  last_edited_by_display_name: string | null;
+  last_edited_at: string | null;
+}
+
 export interface EventDetailResponse {
   event: EventOccurrence;
   activity: EventActivity[];
+  history: EventHistory;
 }
 
 export interface EventListResponse {

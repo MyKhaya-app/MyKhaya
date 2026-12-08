@@ -1386,9 +1386,24 @@ class EventActivityResponse(BaseModel):
     created_at: datetime
 
 
+class EventHistoryResponse(BaseModel):
+    """Minimal creator/edit history for a MyKhaya-owned event detail view.
+
+    A missing identity or timestamp is represented as unavailable rather than
+    inferred from an unrelated row's updated_at value.
+    """
+
+    status: Literal["available", "never_edited", "unavailable"]
+    created_by_display_name: str | None
+    created_at: datetime | None
+    last_edited_by_display_name: str | None
+    last_edited_at: datetime | None
+
+
 class EventDetailResponse(BaseModel):
     event: EventOccurrence
     activity: list[EventActivityResponse]
+    history: EventHistoryResponse
 
 
 class EventListResponse(BaseModel):

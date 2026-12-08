@@ -5915,6 +5915,14 @@ body.sheet-open {
   line-height: 1.55;
   white-space: pre-wrap;
 }
+.event-history p {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+}
+.event-history p span {
+  color: var(--colour-muted);
+}
 .event-view-actions {
   border-top: 1px solid #f1ece1;
   display: grid;
