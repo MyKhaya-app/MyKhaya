@@ -55,6 +55,7 @@ from mykhaya.themes import (
     EntitlementContext,
     PreferenceState,
     SeasonalState,
+    SeasonalSwitchSource,
     ThemeKey,
     ThemeState,
     effective_activation_mode,
@@ -156,9 +157,13 @@ def test_automatic_applies_without_storing_or_overwriting_a_choice() -> None:
     result = evaluate(NEVER_SET, AUTO, DEC_10, LONDON, PAID)
     assert result.effective_theme == ThemeKey.christmas
     assert result.activation == ActivationSource.automatic
-    # Nothing is chosen on the person's behalf; their switch is untouched.
+    # Nothing is chosen on the person's behalf. The switch is reported as it
+    # is in effect (on, by the platform default, while the theme shows: the
+    # app never says "off" over a theme that is on); the stored switch is
+    # untouched (test_automatic_activation_opt_out_and_manual_return).
     assert result.selected_theme is None
-    assert result.seasonal_themes_enabled is False
+    assert result.seasonal_themes_enabled is True
+    assert result.seasonal_themes_source == SeasonalSwitchSource.platform_default
 
 
 def test_an_explicit_choice_still_wins_and_is_reported_as_the_persons() -> None:

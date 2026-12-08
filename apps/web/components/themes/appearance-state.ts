@@ -1,5 +1,11 @@
 import { ApiError } from "@mykhaya/api-client";
-import type { Appearance, AppearanceThemeOption, AppearanceWelcome, ThemeKey } from "@mykhaya/shared-types";
+import type {
+  Appearance,
+  AppearanceThemeOption,
+  AppearanceWelcome,
+  SeasonalThemesSource,
+  ThemeKey,
+} from "@mykhaya/shared-types";
 
 /** Upper bound on how long one answer may be relied on (server MAX_EVALUATION_TTL). */
 export const MAX_VALIDITY_MS = 15 * 60 * 1000;
@@ -108,7 +114,14 @@ export function parseAppearance(value: unknown): Appearance | null {
     timezone: body.timezone,
     activation: body.activation === "selection" || body.activation === "automatic" ? body.activation : null,
     welcome: parseWelcome(body.welcome),
+    seasonal_themes_source: parseSource(body.seasonal_themes_source),
   };
+}
+
+/** An older server sends no source; an unknown one is treated as the
+ * person's own (the conservative reading: nothing was decided for them). */
+function parseSource(value: unknown): SeasonalThemesSource {
+  return value === "platform_default" || value === "administrative_enablement" ? value : "user";
 }
 
 /**

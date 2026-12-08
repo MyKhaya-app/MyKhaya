@@ -1,7 +1,9 @@
 # Personal app themes
 
-- **Status:** Phase 1 (backend foundation) implemented on `dev`. There is no
-  consumer UI yet. Everything is seeded **disabled** in every environment.
+- **Status:** Phases 1 to 6, activation modes (2026-12-07) and seasonal
+  themes enablement (2026-12-08) implemented on `dev`. Everything is seeded
+  **disabled** in every environment, and the enablement policy starts as
+  User controlled.
 - **Decision record:** [ADR 0015](adr/0015-personal-app-themes.md)
 - **Code:** `apps/api/mykhaya/themes.py`, `GET`/`PUT /api/v1/users/me/appearance`
   in `apps/api/mykhaya/routers/users.py`
@@ -45,6 +47,8 @@ range.
 | `platform_theme_windows` | platform | Availability windows for a theme | `ENVIRONMENT_LOCAL`, never transferred |
 | `user_theme_preferences` | person | `seasonal_themes_enabled`, `selected_theme`, `selected_at`, `selection_starts_on`, `selection_ends_on`, `selection_home_id` (the Home whose entitlement authorised the choice; `SET NULL` on Home deletion), and (0138) `seasonal_themes_changed_at` | `MIGRATE` with its user, opt-in only (see below) |
 | `user_seasonal_theme_states` | person | (0138) Per (person, theme, season): `opted_out_at`, `welcomed_at`. Unique on (`user_id`, `theme_key`, `season_starts_on`), indexed by `user_id`, `ON DELETE CASCADE` | `ENVIRONMENT_LOCAL`, never transferred |
+| `user_seasonal_enablement_grants` | platform action, per person | (0139) `user_id` (unique, `ON DELETE CASCADE`), `action_id` (indexed): the people included in the current one-time seasonal themes enablement action. See "Seasonal themes enablement" | `ENVIRONMENT_LOCAL`, never transferred |
+| `platform_settings` row `seasonal_themes_enablement` | platform | The seasonal themes enablement policy and the current action (`mode`, `action_id`, `action_at`, `action_grants`). No row means User controlled | `platform_settings` is never transferred |
 
 If a person has no `user_theme_preferences` row, they get Classic with
 seasonal themes off. Reading never creates a row. Database `CHECK`
@@ -205,7 +209,10 @@ gates. See "Activation modes and the seasonal welcome".)
 
 1. The global `app_themes` feature flag is on. If it is off, the endpoints
    return 404.
-2. `seasonal_themes_enabled` is true.
+2. The effective seasonal themes switch is on (since 2026-12-08: the
+   person's own decision, or the enablement policy or one-time action; see
+   "Seasonal themes enablement"). A stored selection always has the stored
+   switch on (`ck_user_theme_selection_requires_seasonal`).
 3. `selected_theme` is a registered seasonal theme.
 4. That theme's `platform_themes.enabled` is true.
 5. A valid window contains today, in the person's effective timezone.
@@ -225,7 +232,8 @@ Transitions (`mykhaya.themes.apply_change`):
 | Select a seasonal theme without the entitlement | 403 `plan_feature_unavailable` |
 | Turn seasonal themes off | Off **and the selection is cleared**, so turning them back on never revives an old choice. |
 | Select `classic` or `null` | Selection cleared; switch unchanged. |
-| Select a seasonal theme while off (and not turned on in the same request) | 409 "Turn on seasonal themes…" |
+| Select a seasonal theme while the effective switch is off (and not turned on in the same request) | 409 "Turn on seasonal themes…" |
+| Select a seasonal theme while the effective switch is on only by the platform default or the one-time action | Stores the switch on with the selection, stamped as the person's own decision, so the choice survives a later policy change. No other effective value is ever stored. |
 | Select a seasonal theme that is not available today | 409 "…not available right now." |
 | Select an available seasonal theme | Records the theme, `selected_at`, and the current occurrence (Christmas 2026: 2026-12-01 to 2027-01-01). |
 
@@ -256,6 +264,17 @@ Both endpoints act only on the signed-in person and take no user identifier.
 They work for adults and managed children alike, through cookie (CSRF
 required) or native bearer sessions. They return 404 while `app_themes` is
 off, and they send `Cache-Control: no-store`.
+
+**`seasonal_themes_enabled` and `seasonal_themes_source` (2026-12-08).**
+`seasonal_themes_enabled` is the *effective* switch, never stored by
+reading it: the person's own decision; where they never set it, the
+enablement policy (and it also reads true while automatic activation is
+showing them a seasonal theme, so the app never says "off" over a theme
+that is on); or the one-time enablement action over an earlier switch-off.
+The additive `seasonal_themes_source` says which: `user`,
+`platform_default` or `administrative_enablement`. Older clients ignore it;
+the web client reads a missing or unknown value as `user`. The stored
+preference is unchanged and stays in `user_theme_preferences`.
 
 `GET /api/v1/users/me/appearance?home_id=<active Home>` returns
 `AppearanceResponse`. It may also clear a selection whose entitlement has
@@ -386,9 +405,10 @@ PCC → Platform → Themes (see below).
   key and dates, plus per-season opt-out and welcome-acknowledgement
   instants (`user_seasonal_theme_states`).
   - User anonymisation (`_apply_user_anonymise`) and child anonymisation
-    (`anonymise_child`) delete both, through
-    `clear_user_theme_preferences`.
-  - Account deletion cascades to both (`ON DELETE CASCADE`).
+    (`anonymise_child`) delete both, and any seasonal enablement grant,
+    through `clear_user_theme_preferences` (anonymisation keeps the user
+    row, so the cascade alone would not remove the grant).
+  - Account deletion cascades to all three (`ON DELETE CASCADE`).
   - No separate retention period: the rows live exactly as long as the
     account (at most one seasonal row per theme per season).
   - Personal-data export is a designed, not yet implemented, capability
@@ -418,6 +438,13 @@ PCC → Platform → Themes (see below).
 - `user_seasonal_theme_states` is `ENVIRONMENT_LOCAL` (0138): opt-outs and
   welcome acknowledgements belong to that environment's own activation
   decisions and are never transferred.
+- `user_seasonal_enablement_grants` is `ENVIRONMENT_LOCAL` (0139), and the
+  enablement policy lives in `platform_settings`, which is never
+  transferred: DEV and PROD policies and actions are independent, and an
+  imported person never inherits the target's earlier action (they have no
+  grant there). This is why the action records grants rather than relying
+  on timestamps: an imported person keeps their source `users.created_at`
+  and preference timestamps, which can predate the target's action.
 - **A person in several Homes, only one migrated.** Theme state is personal,
   never per Home, and is never duplicated:
   - Their preference row travels only if the import creates them in the
@@ -657,6 +684,8 @@ theme keys return 404.
 | Change a window | `PUT /platform/themes/{key}/windows/{id}` | `app_theme.window_updated` |
 | Delete a window | `DELETE /platform/themes/{key}/windows/{id}` | `app_theme.window_deleted` |
 | Set activation (Manual / Invite / Automatic, welcome) | `PUT /platform/themes/{key}/activation` | `app_theme.activation_updated` |
+| Seasonal themes enablement policy | `PUT /platform/themes/seasonal-enablement` `{mode}` | `app_theme.enablement_policy_updated` |
+| Enable for all eligible users | `POST /platform/themes/seasonal-enablement/enable-all` `{expected_eligible}` | `app_theme.enable_all_applied` |
 
 Each audit record has the actor and role, the reason, the request and
 session references, previous and new values, and whether selections were
@@ -934,7 +963,9 @@ theme. After those, first match wins:
 2. Classic, if the person switched seasonal themes off themselves. The
    switch has an explicit off once `seasonal_themes_changed_at` is set;
    rows from before 0138 were backfilled because only that switch ever
-   created them.
+   created them. Since 2026-12-08 the one exception is a switch-off made
+   before a current one-time enablement action that included the person
+   (see "Seasonal themes enablement").
 3. Classic, if they returned to Classic during automatic activation this
    season (an opt-out).
 4. The theme, if Automatic is in force for this season. Nothing is stored
@@ -1070,6 +1101,156 @@ season:
 3. Edit the wording in Notifications → Templates if needed.
 
 Nothing carries into next year.
+
+## Seasonal themes enablement
+
+ADR 0015 amendment (Owner, 2026-12-08). Code: `mykhaya.themes`
+(`SeasonalEnablementPolicy`, `effective_preference`, `granted_action`),
+`mykhaya.theme_admin` (`set_enablement_mode`, `enablement_impact`,
+`apply_enable_all`), `/api/v1/platform/themes/seasonal-enablement`, and PCC →
+Platform → Themes (the "Seasonal themes enablement" bar, between the App
+Themes capability bar and the theme cards).
+
+**Seasonal only.** The policy, the effective switch, the action and its
+grants govern seasonal themes only. Classic never depends on them, and a
+future standard theme must not reuse them (see "Future standard themes").
+
+**Policies.**
+
+| Policy | Never set | Switched on | Switched off |
+| --- | --- | --- | --- |
+| User controlled (default; no row) | Off (Automatic activation can still show a theme, and the switch then reads on) | On | Off |
+| Enabled by default | On, where entitled in the active Home (existing people, new accounts, and anyone who becomes eligible later) | On | Off, unless the current one-time action included them and they have not decided since |
+
+**Effective switch (`effective_preference`), first match wins.**
+
+1. Stored on: on (`user`).
+2. Switched off by the person: on (`administrative_enablement`) only if the
+   current action included them (a grant with the current `action_id`),
+   their switch-off was at or before `action_at`, and they are entitled in
+   the active Home. Otherwise off (`user`).
+3. Never set: on (`platform_default`) under Enabled by default where they
+   are entitled in the active Home; otherwise off (`platform_default`), and
+   reported on while automatic activation is showing them a seasonal theme.
+
+Policy-derived values apply only where the person is entitled, so a Free
+or unsponsored context looks exactly as before. Nothing here confers the
+entitlement; every evaluation still resolves it through
+`explain_user_entitlement`. Enabling seasonal themes never selects a theme:
+Manual, Invite and Automatic still decide.
+
+**What is stored.** Only the person's own actions: the switch (stamped by
+the server) when they set it; the switch on, also stamped, when choosing a
+seasonal theme turns a stored "off" into "on" (the selection constraint
+requires it, and it is their decision); nothing otherwise. Every stamp is
+ordered strictly after a current enablement action.
+Reading, welcome acknowledgements, "Return to Classic" and profile saves
+never store an effective value. Policy changes and actions never write a
+preference or seasonal-state row.
+
+**The one-time action ("Enable for all eligible users").**
+
+- Available only under Enabled by default.
+- PCC first shows a review (`GET …/seasonal-enablement/impact`): exact
+  counts of people who switched seasonal themes off themselves, of those
+  entitled in at least one Home now (included), and of the rest (unchanged).
+  Counts only, never identities. Above 5,000 switch-offs it reports the
+  switch-off count exactly and does not resolve eligibility, and the action
+  is refused rather than applied to part of the population.
+- The confirmation needs a reason, an explicit acknowledgement that earlier
+  switch-offs are overridden, and recent authentication.
+- On confirm, in one transaction: lock the policy row; share-lock every
+  switch-off; take `action_at` from the theme clock after the locks; keep
+  switch-offs at or before it; resolve current entitlement; refuse if the
+  count differs from the one reviewed; delete any earlier action's grants;
+  insert one grant per included person; record the action; audit it. Any
+  failure rolls everything back, so a partial population is never active.
+- The review is bound to the count, not to individuals (Owner decision): the
+  population is recalculated when the action runs, so the people can differ
+  from the review while the number is the same, but every recipient is
+  eligible at that moment. The audit records the reviewed count
+  (`reviewed_eligible`) and the counts the run applied; never identities.
+- Who is included is fixed at that moment. A person who becomes eligible
+  later (an upgrade, a sponsorship grant, joining a Home) is not included;
+  an imported person never is (see "Home Migration").
+
+**Lost and regained entitlement (accepted, tested).** A grant is not
+removed when the person loses entitlement: they get Classic and an "off"
+switch wherever they are not entitled, exactly as today. If they regain it
+while the same action is current, the grant applies again. They were part
+of the eligible population when the action was authorised, so this is not a
+later-eligible person inheriting it. Entitlement-loss selection clearing is
+unchanged.
+
+**Repeated actions and reversal.**
+
+- A new action replaces the previous one (its grants are deleted with it).
+  It can override a switch-off made after the earlier action, which is the
+  point of authorising it separately; it is audited on its own.
+- Returning to User controlled deletes the grants and clears the action in
+  the same transaction. Everyone returns to their stored decision; people
+  who decided since keep that decision; a choice made under the action
+  stays (it stored the switch on). Choosing Enabled by default again starts
+  with no action.
+
+**Grant lifecycle and retention.** At most one action's grants exist. They
+are deleted when superseded or reverted, with the account
+(`ON DELETE CASCADE`) and on anonymisation. The history is the audit log
+(`app_theme.enable_all_applied`, `app_theme.enablement_policy_updated`),
+which records each action's id, instant, counts and the action cleared by a
+reversal; per-person grants are not kept to duplicate it. No cleanup job is
+needed.
+
+**Concurrency.**
+
+- Every PCC write locks the policy row first (`lock_enablement_row`, which
+  creates it as User controlled with `ON CONFLICT DO NOTHING` if missing),
+  so policy changes and actions apply one after the other.
+- The action share-locks the switch-off rows it reads (ordered by id). A
+  consumer update in flight on one of them commits first and is then read;
+  one that starts later waits, reads the action after its own row lock, and
+  is stamped strictly after `action_at` even if its clock is behind.
+- Lock order is always the policy row, then preference rows. The consumer
+  path locks only its own preference row and the theme rows and reads the
+  policy without locking it, so there is no cycle.
+
+**Performance.** A consumer evaluation reads the policy by its unique key,
+and makes one lookup by the unique `user_id` index for a person whose own
+switch-off predates a current action; nobody else causes a grant query, and
+nothing scans the grants. The action resolves each candidate (person, Home)
+pair with the authoritative resolver, after excluding Homes whose effective
+plan cannot include the entitlement with the existing
+`effective_plan_sql_filter` (a narrowing only), in batches of 500, with
+grants inserted in batches of 500.
+
+**Recovery.** 0139 is additive; code before it reads neither the table nor
+the policy row. Downgrade drops the table (the current action's grants are
+lost) and deletes the policy row, so the platform is User controlled with no
+action, which is exactly the behaviour before 0139. It is not lossless: the
+policy and any action must be set again in PCC after a re-upgrade, and the
+audit log keeps what they were. Nobody's stored preference, choice, opt-out
+or acknowledgement is affected either way. Rollback follows the existing
+roll-forward convention; a schema downgrade is only for a restore into a
+fresh database.
+
+### Future standard themes
+
+Seasonal themes are one category of App Themes. A future standard
+(year-round) theme must not inherit the seasonal switch, the enablement
+policy or action, windows, season authorisation, activation modes, welcomes,
+opt-outs or seasonal expiry. Two existing constraints will need a migration
+then, and were deliberately not changed now:
+
+- `selected_theme` is a single column holding a seasonal selection;
+- `ck_user_theme_selection_requires_seasonal` ties any stored selection to
+  the seasonal switch.
+
+The intended model: a separate standard-theme preference; a seasonal theme
+applies over it temporarily and never overwrites it; when the seasonal theme
+expires, is disabled or is opted out of, the preferred standard theme
+returns if the person is still entitled to it; otherwise Classic. The
+fallback is decided in one place (`DEFAULT_THEME` in `evaluate`), so that
+change stays contained.
 
 ## Native iOS Home Screen icon (Phase 6)
 

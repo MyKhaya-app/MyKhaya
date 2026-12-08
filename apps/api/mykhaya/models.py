@@ -3058,6 +3058,34 @@ class UserSeasonalThemeState(UuidTimeMixin, Base):
     welcomed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class UserSeasonalEnablementGrant(UuidTimeMixin, Base):
+    """One person included in PCC's one-time "Enable for all eligible users"
+    action for seasonal themes (ADR 0015 amendment, Owner 2026-12-08).
+
+    Written only by that action, for people who had switched seasonal themes
+    off themselves and were entitled to them in at least one Home at that
+    moment. It overrides that historical switch-off only while `action_id`
+    is the action currently recorded in the seasonal themes enablement
+    policy (platform_settings), and never a decision made after the action.
+    It confers no entitlement: every evaluation still requires
+    `seasonal_themes.enabled` in the active Home. Seasonal themes only; it
+    has no meaning for any other kind of theme.
+
+    At most one per person: a new action or a return to User controlled
+    deletes the earlier action's rows in the same transaction (the audit log
+    keeps the history). Environment-local, never transferred by Home
+    Migration; deleted with the account and on anonymisation."""
+
+    __tablename__ = "user_seasonal_enablement_grants"
+    __table_args__ = (
+        # Also the index for the one lookup a consumer evaluation makes.
+        UniqueConstraint("user_id", name="uq_user_seasonal_enablement_grants_user_id"),
+        Index("ix_user_seasonal_enablement_grants_action_id", "action_id"),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    action_id: Mapped[uuid.UUID] = mapped_column()
+
+
 class NotificationPreferences(UuidTimeMixin, Base):
     __tablename__ = "notification_preferences"
     user_id: Mapped[uuid.UUID] = mapped_column(

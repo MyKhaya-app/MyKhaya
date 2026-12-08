@@ -463,6 +463,24 @@
 }
 .pcc-root .cc-theme-capability-bar > div { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; min-width: 0; }
 .pcc-root .cc-theme-capability-help { align-items: center; color: var(--cc-text-muted); display: inline-flex; font-size: .78rem; gap: .3rem; }
+/* Seasonal themes enablement: a global seasonal policy, kept visually apart
+   from the App Themes capability bar above and the theme cards below. */
+.pcc-root .cc-theme-enablement { background: var(--cc-surface); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); box-shadow: var(--cc-shadow-sm); display: grid; gap: .45rem; margin-bottom: 1.4rem; padding: .8rem 1rem; }
+.pcc-root .cc-theme-enablement-row { align-items: center; display: flex; flex-wrap: wrap; gap: .75rem 1rem; justify-content: space-between; }
+.pcc-root .cc-theme-enablement-state { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; min-width: 0; }
+.pcc-root .cc-theme-enablement-state > svg { color: var(--cc-primary); flex: none; }
+.pcc-root .cc-theme-enablement-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pcc-root .cc-theme-enablement-action { color: var(--cc-text-muted); font-size: .78rem; margin: 0; }
+.pcc-root .cc-theme-help { font-size: .8rem; }
+.pcc-root .cc-theme-help > summary { align-items: center; color: var(--cc-primary); cursor: pointer; display: inline-flex; gap: .3rem; font-weight: 600; }
+.pcc-root .cc-theme-help > summary:focus-visible { outline: 3px solid var(--cc-focus-ring); outline-offset: 2px; }
+.pcc-root .cc-theme-help > ul { color: var(--cc-text-muted); display: grid; gap: .3rem; margin: .5rem 0 0; padding-left: 1.1rem; }
+.pcc-root .cc-theme-impact { display: grid; gap: .5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: .25rem 0 .75rem; }
+.pcc-root .cc-theme-impact > div { background: var(--cc-surface-elevated); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-sm); padding: .5rem .6rem; }
+.pcc-root .cc-theme-impact dt { color: var(--cc-text-muted); font-size: .72rem; }
+.pcc-root .cc-theme-impact dd { font-size: 1rem; margin: .15rem 0 0; }
+.pcc-root .cc-dialog-scroll label.cc-theme-ack { align-items: flex-start; display: flex; font-weight: 600; gap: .55rem; }
+.pcc-root .cc-dialog-scroll label.cc-theme-ack input { flex: none; height: 1.05rem; margin: .1rem 0 0; min-height: 0; padding: 0; width: 1.05rem; }
 .pcc-root .cc-theme-card-grid { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .pcc-root .cc-theme-card-wrap { min-width: 0; }
 .pcc-root .cc-theme-card { align-items: stretch; background: var(--cc-surface-elevated); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); color: var(--cc-text); cursor: pointer; display: flex; flex-direction: column; gap: .7rem; min-width: 0; padding: .9rem; text-align: left; transition: border-color var(--cc-transition-fast), box-shadow var(--cc-transition-fast); width: 100%; }
@@ -488,6 +506,10 @@
 @media (max-width: 700px) {
   .pcc-root .cc-theme-capability-bar { align-items: stretch; flex-direction: column; }
   .pcc-root .cc-theme-capability-bar .button { width: 100%; }
+  .pcc-root .cc-theme-enablement-actions, .pcc-root .cc-theme-enablement-actions button { width: 100%; }
+  .pcc-root .cc-theme-impact { grid-template-columns: 1fr; }
+  /* Four tabs never fit one phone-width row: wrap rather than clip. */
+  .pcc-root .cc-theme-tabs { flex-wrap: wrap; overflow-x: visible; }
   .pcc-root .cc-theme-art-gallery { grid-template-columns: 1fr; }
 }
 

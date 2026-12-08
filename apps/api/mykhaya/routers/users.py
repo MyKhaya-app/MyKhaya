@@ -163,6 +163,7 @@ async def _appearance_response(db: AsyncSession, value: Appearance) -> Appearanc
         timezone=value.timezone,
         activation=value.activation,
         welcome=welcome,
+        seasonal_themes_source=value.seasonal_themes_source,
     )
 
 
@@ -227,6 +228,7 @@ async def update_my_appearance(
     log.info(
         "appearance_preferences_updated",
         seasonal_themes_enabled=value.seasonal_themes_enabled,
+        seasonal_themes_source=value.seasonal_themes_source.value,
         effective_theme=value.effective_theme.value,
         welcome_acknowledged=body.welcome_acknowledged is not None,
     )

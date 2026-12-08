@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { CalendarRange, Check, Info, Lock, Palette, Plus } from "lucide-react";
+import { CalendarRange, Check, Info, Lock, Palette, Plus, Sparkles } from "lucide-react";
 import { ApiError, platformApi } from "@mykhaya/api-client";
 import type { ThemeKey } from "@mykhaya/shared-types";
 import { PlatformShell } from "@/components/platform-shell";
@@ -101,7 +101,54 @@ type ThemesOverview = {
   can_manage: boolean;
   feature: { key: string; enabled: boolean; release_state: string };
   themes: PlatformThemeRow[];
+  // Absent on older servers.
+  seasonal_enablement?: SeasonalEnablement;
 };
+
+/*
+ * Seasonal themes enablement (ADR 0015 amendment, 2026-12-08): one global
+ * policy for seasonal themes only, separate from the App Themes capability
+ * and from each theme's own configuration. Mirrors
+ * /platform/themes/seasonal-enablement.
+ */
+type EnablementMode = "user_controlled" | "enabled_by_default";
+
+type SeasonalEnablement = {
+  mode: EnablementMode;
+  configured: boolean;
+  // The current "Enable for all eligible users" action, if any.
+  action: { applied_at: string | null; people: number | null } | null;
+  action_available: boolean;
+  entitlement: { key: string; plans: { plan: string; included: boolean }[] };
+};
+
+type EnablementImpact = {
+  // Exact: people who switched seasonal themes off themselves.
+  explicit_off: number;
+  // False when there are too many to resolve; eligible/excluded are then null.
+  resolved: boolean;
+  eligible: number | null;
+  excluded: number | null;
+  currently_granted: number;
+  limit: number;
+};
+
+type EnablementPending = { action: "policy"; mode: EnablementMode } | { action: "enable_all"; impact: EnablementImpact };
+
+const ENABLEMENT_LABEL: Record<EnablementMode, string> = {
+  user_controlled: "User controlled",
+  enabled_by_default: "Enabled by default",
+};
+
+function includedPlans(plans: { plan: string; included: boolean }[]): string {
+  const included = plans.filter((plan) => plan.included).map((plan) => titleCase(plan.plan));
+  return included.length ? included.join(" and ") : "No plan";
+}
+
+function people(count: number | null | undefined): string {
+  if (count === null || count === undefined) return "—";
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "person" : "people"}`;
+}
 
 type WindowDraft = {
   kind: WindowKind;
@@ -309,6 +356,8 @@ export default function PlatformThemesPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [selectedThemeKey, setSelectedThemeKey] = useState<ThemeKey | null>(null);
   const [activeTab, setActiveTab] = useState<ThemeTab>("activation");
+  const [enablementPending, setEnablementPending] = useState<EnablementPending | null>(null);
+  const [reviewingImpact, setReviewingImpact] = useState(false);
   const { guarded, modal } = useReauthGuard();
 
   const load = useCallback(async () => {
@@ -377,16 +426,73 @@ export default function PlatformThemesPage() {
           if (cause instanceof ApiError && cause.status === 403) throw cause;
           const text = safeError(cause, "The change could not be saved.");
           setPending(null);
+          // Reload first: load() clears the page error, so the refusal is
+          // shown after it rather than wiped by it.
+          await load();
           if ((change.action === "create" || change.action === "update") && editor) {
             setEditorError(text);
           } else {
             setError(text);
           }
-          await load();
         }
       })(),
     [editor, guarded, load],
   );
+
+  const submitEnablement = useCallback(
+    (change: EnablementPending, reason: string) =>
+      guarded(async () => {
+        setError("");
+        setMessage("");
+        const body = { reason, confirmed: true };
+        try {
+          if (change.action === "policy") {
+            await platformApi.put("/themes/seasonal-enablement", { ...body, mode: change.mode });
+            setMessage(
+              `Seasonal themes are now ${ENABLEMENT_LABEL[change.mode]} and the change was audited. Nobody's stored setting, choice, opt-out or icon was changed.`,
+            );
+          } else {
+            await platformApi.post("/themes/seasonal-enablement/enable-all", {
+              ...body,
+              expected_eligible: change.impact.eligible,
+            });
+            setMessage(
+              `Seasonal themes were enabled for ${people(change.impact.eligible)} and the action was audited. They can switch them off again.`,
+            );
+          }
+          setEnablementPending(null);
+          await load();
+        } catch (cause) {
+          // 403 is the recent-authentication challenge: the guard asks for
+          // the password and retries this same change.
+          if (cause instanceof ApiError && cause.status === 403) throw cause;
+          setEnablementPending(null);
+          await load();
+          setError(safeError(cause, "The change could not be saved."));
+        }
+      })(),
+    [guarded, load],
+  );
+
+  async function reviewEnableAll() {
+    setError("");
+    setMessage("");
+    setReviewingImpact(true);
+    try {
+      const impact = await platformApi.get<EnablementImpact>("/themes/seasonal-enablement/impact");
+      if (!impact.resolved || impact.eligible === null) {
+        setError(
+          `${people(impact.explicit_off)} have switched seasonal themes off, more than the ${impact.limit.toLocaleString("en-GB")} that can be checked exactly in one action, so it cannot run. Nothing was changed.`,
+        );
+        return;
+      }
+      setEnablementPending({ action: "enable_all", impact });
+    } catch (cause) {
+      setError(safeError(cause, "Could not work out who would be affected."));
+    } finally {
+      setReviewingImpact(false);
+    }
+  }
 
   function openEditor(theme: PlatformThemeRow, window: ThemeWindow | null) {
     setEditorError("");
@@ -505,6 +611,20 @@ export default function PlatformThemesPage() {
               <Link className="button secondary" href="/modules">Open Modules &amp; Features</Link>
             </div>
 
+            {overview.seasonal_enablement && (
+              <SeasonalEnablementControl
+                enablement={overview.seasonal_enablement}
+                timezone={timezone}
+                canManage={canManage}
+                reviewing={reviewingImpact}
+                onPolicy={(mode) => {
+                  setMessage("");
+                  setEnablementPending({ action: "policy", mode });
+                }}
+                onEnableAll={() => void reviewEnableAll()}
+              />
+            )}
+
             <CcSection title="Themes" description="Select a registered theme to view its current configuration.">
               <div className="cc-theme-card-grid" role="list" aria-label="Registered themes">
                 {overview.themes.map((theme) => (
@@ -621,6 +741,25 @@ export default function PlatformThemesPage() {
         />
       )}
 
+      {enablementPending && overview?.seasonal_enablement && (
+        <CcConfirmDialog
+          open
+          onClose={() => setEnablementPending(null)}
+          title={enablementTitle(enablementPending)}
+          description={enablementDescription(enablementPending, overview.seasonal_enablement, overview)}
+          extraFields={enablementDetails(enablementPending, overview.seasonal_enablement, timezone)}
+          confirmLabel={
+            enablementPending.action === "enable_all"
+              ? `Enable for ${people(enablementPending.impact.eligible)}`
+              : `Set to ${ENABLEMENT_LABEL[enablementPending.mode]}`
+          }
+          onConfirm={(formData) => {
+            const raw = formData.get("audit_reason");
+            return submitEnablement(enablementPending, typeof raw === "string" ? raw : "");
+          }}
+        />
+      )}
+
       {modal}
     </PlatformShell>
   );
@@ -700,6 +839,193 @@ function confirmDescription(pending: Pending, minutes: number) {
   }
 }
 
+function enablementTitle(pending: EnablementPending): string {
+  return pending.action === "enable_all"
+    ? "Enable seasonal themes for all eligible users"
+    : `Set seasonal themes to ${ENABLEMENT_LABEL[pending.mode]}`;
+}
+
+function enablementDescription(pending: EnablementPending, enablement: SeasonalEnablement, overview: ThemesOverview) {
+  const plans = includedPlans(enablement.entitlement.plans);
+  const minutes = overview.max_propagation_minutes;
+  if (pending.action === "enable_all") {
+    return (
+      <>
+        This switches seasonal themes on for people who switched them off themselves and are eligible now ({plans},
+        including sponsored children). <strong>It overrides that earlier choice.</strong> It applies within {minutes}{" "}
+        minutes and only once: anyone can switch seasonal themes off again, and that choice is then kept.
+      </>
+    );
+  }
+  if (pending.mode === "enabled_by_default") {
+    return (
+      <>
+        Seasonal themes become on for eligible people ({plans}, including sponsored children) who have never set them,
+        including new accounts and people who become eligible later, within {minutes} minutes. Anyone who switched them
+        off keeps them off.
+      </>
+    );
+  }
+  return (
+    <>
+      Each person&apos;s own setting decides again; people who have never set it have seasonal themes off, within{" "}
+      {minutes} minutes.
+    </>
+  );
+}
+
+function enablementDetails(pending: EnablementPending, enablement: SeasonalEnablement, timezone: string) {
+  const unchanged =
+    "Nothing selects a theme: each theme's activation still decides whether it shows. Stored settings, chosen themes, opt-outs this season, welcome acknowledgements and app icons are not changed.";
+  if (pending.action === "enable_all") {
+    const { impact } = pending;
+    return (
+      <>
+        <dl className="cc-theme-impact" aria-label="People affected">
+          <div>
+            <dt>Switched off by the person</dt>
+            <dd>{people(impact.explicit_off)}</dd>
+          </div>
+          <div>
+            <dt>Eligible now: switched on</dt>
+            <dd>
+              <strong>{people(impact.eligible)}</strong>
+            </dd>
+          </div>
+          <div>
+            <dt>Not eligible now: unchanged</dt>
+            <dd>{people(impact.excluded)}</dd>
+          </div>
+        </dl>
+        <p className="muted">
+          The eligible users are recalculated when you confirm. If the number of affected users has changed,
+          nothing will be applied and you will need to review the action again. People who become eligible later are
+          not included.
+          {enablement.action?.applied_at &&
+            ` This replaces the action of ${instant(enablement.action.applied_at, timezone)} (${people(enablement.action.people)}).`}
+        </p>
+        <p className="muted">{unchanged} To undo it, set the policy back to User controlled.</p>
+        <label className="cc-theme-ack">
+          <input type="checkbox" name="override_acknowledged" required />
+          <span>I understand this overrides earlier choices to switch seasonal themes off.</span>
+        </label>
+      </>
+    );
+  }
+  if (pending.mode === "user_controlled" && enablement.action) {
+    return (
+      <p className="muted">
+        This also ends the &ldquo;Enable for all eligible users&rdquo; action of{" "}
+        {instant(enablement.action.applied_at, timezone)}: the {people(enablement.action.people)} it included return to
+        their own setting, unless they have changed it since. Choosing Enabled by default again later does not bring that
+        action back. {unchanged}
+      </p>
+    );
+  }
+  return (
+    <p className="muted">
+      {pending.mode === "enabled_by_default"
+        ? "“Enable for all eligible users” becomes available as a separate action. "
+        : "Choosing Enabled by default again later starts without any earlier action. "}
+      {unchanged}
+    </p>
+  );
+}
+
+/**
+ * The global seasonal themes enablement policy: seasonal themes only, kept
+ * apart from the App Themes capability and from each theme's configuration.
+ * Concise by default; the detail is in the disclosure.
+ */
+function SeasonalEnablementControl({
+  enablement,
+  timezone,
+  canManage,
+  reviewing,
+  onPolicy,
+  onEnableAll,
+}: {
+  enablement: SeasonalEnablement;
+  timezone: string;
+  canManage: boolean;
+  reviewing: boolean;
+  onPolicy: (mode: EnablementMode) => void;
+  onEnableAll: () => void;
+}) {
+  const byDefault = enablement.mode === "enabled_by_default";
+  const plans = includedPlans(enablement.entitlement.plans);
+  const other: EnablementMode = byDefault ? "user_controlled" : "enabled_by_default";
+  return (
+    <section className="cc-theme-enablement" aria-labelledby="seasonal-enablement-title">
+      <div className="cc-theme-enablement-row">
+        <div className="cc-theme-enablement-state">
+          <Sparkles aria-hidden size={17} />
+          <strong id="seasonal-enablement-title">Seasonal themes enablement</strong>
+          <CcBadge tone={byDefault ? "success" : "neutral"}>{ENABLEMENT_LABEL[enablement.mode]}</CcBadge>
+          <span className="cc-theme-capability-help">
+            {byDefault
+              ? "On for eligible people who never set it; switch-offs are kept."
+              : "Each person's own setting decides."}{" "}
+            Eligible: {plans}.
+          </span>
+        </div>
+        {canManage && (
+          <div className="cc-theme-enablement-actions">
+            <button type="button" className="secondary" onClick={() => onPolicy(other)}>
+              Set to {ENABLEMENT_LABEL[other]}
+            </button>
+            <button
+              type="button"
+              onClick={onEnableAll}
+              disabled={!enablement.action_available || reviewing}
+              aria-describedby="seasonal-enablement-action"
+            >
+              {reviewing ? "Checking who is affected…" : "Enable for all eligible users"}
+            </button>
+          </div>
+        )}
+      </div>
+      <p className="cc-theme-enablement-action" id="seasonal-enablement-action">
+        {enablement.action
+          ? `Enabled for all eligible users on ${instant(enablement.action.applied_at, timezone)} (${people(enablement.action.people)}). Later choices are kept.`
+          : byDefault
+            ? "“Enable for all eligible users” has not been used. It may override earlier switch-offs."
+            : "“Enable for all eligible users” is available only while Enabled by default."}
+      </p>
+      <details className="cc-theme-help">
+        <summary>
+          <Info aria-hidden size={15} /> How seasonal themes enablement works
+        </summary>
+        <ul>
+          <li>
+            Seasonal themes only. Classic is unaffected, and the App Themes capability above must also be enabled.
+          </li>
+          <li>
+            <strong>User controlled:</strong> each person&apos;s setting decides. Never set means off, although Automatic
+            activation can still show a theme to them.
+          </li>
+          <li>
+            <strong>Enabled by default:</strong> on for eligible people who never set it, including new accounts and
+            people who become eligible later. Anyone who switched it off keeps it off.
+          </li>
+          <li>
+            <strong>Enable for all eligible users:</strong> a one-time action that also switches it on for people who
+            switched it off before the action and are eligible at that moment. They can switch it off again, and that is
+            kept. People who become eligible later are not included.
+          </li>
+          <li>
+            Enabling never selects a theme: each theme&apos;s activation (Manual, Invite or Automatic) still decides.
+            Opt-outs, welcome acknowledgements, chosen themes and app icons are never changed.
+          </li>
+          <li>
+            Setting it back to User controlled ends the action: everyone it included returns to their own setting.
+            Choosing Enabled by default again does not bring it back.
+          </li>
+        </ul>
+      </details>
+    </section>
+  );
+}
 
 function seasonLabel(value: string | null): string {
   if (!value) return "its season";
@@ -715,7 +1041,8 @@ function activationDescription(pending: Extract<Pending, { action: "activation" 
         <>
           {name} is switched on for every eligible person (Family and Ultimate, including sponsored children) for{" "}
           {season} only, within {minutes} minutes, while it is enabled and inside its windows. Nothing is saved as their
-          choice, and anyone who switched seasonal themes off keeps Classic. Each person can return to Classic, which
+          choice, and anyone who switched seasonal themes off keeps Classic (unless an &ldquo;Enable for all eligible
+          users&rdquo; action included them). Each person can return to Classic, which
           then lasts for the rest of the season.{" "}
           {pending.welcome ? "They see the welcome once on Home." : "No welcome is shown."} It does not recur next year
           without a new decision here, and no app icon is changed.
@@ -837,14 +1164,16 @@ function ThemeConfiguration({
     { key: "kind", header: "Type", render: (window) => KIND_LABEL[window.kind] ?? titleCase(window.kind) },
     { key: "dates", header: "Dates", render: (window) => describeWindow(window) },
     { key: "status", header: "Status", render: (window) => { const status = windowStatus(window, overview.reference_date); return <CcBadge tone={status.tone}>{status.label}</CcBadge>; } },
-    ...(canManage ? [{ key: "actions", header: "", render: (window: ThemeWindow) => <span className="cc-inline-control"><button type="button" className="secondary" onClick={() => onEdit(window)}>Change</button><button type="button" className="secondary" onClick={() => onDelete(window)}>Delete</button></span> } satisfies CcTableColumn<ThemeWindow>] : []),
+    ...(canManage ? [{ key: "actions", header: "", render: (window: ThemeWindow) => <span className="cc-inline-control"><button type="button" className="secondary" onClick={() => onEdit(window)} aria-label={`Change window: ${describeWindow(window)}`}>Change</button><button type="button" className="secondary" onClick={() => onDelete(window)} aria-label={`Delete window: ${describeWindow(window)}`}>Delete</button></span> } satisfies CcTableColumn<ThemeWindow>] : []),
   ];
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
-    onTabChange(tabs[next].id);
-    document.getElementById(`theme-tab-${tabs[next].id}`)?.focus();
+    const target = tabs[next];
+    if (!target) return;
+    onTabChange(target.id);
+    document.getElementById(`theme-tab-${target.id}`)?.focus();
   }
   return (
     <CcCard className="cc-theme-configuration" title={`${theme.name} configuration`} icon={Palette} actions={theme.protected ? <CcBadge tone="success">Protected</CcBadge> : canManage ? <button type="button" className={theme.enabled ? "danger" : undefined} onClick={() => onToggle(theme.enabled ? "disable" : "enable")}>{theme.enabled ? `Disable ${theme.name}` : `Enable ${theme.name}`}</button> : undefined}>
@@ -853,14 +1182,18 @@ function ThemeConfiguration({
       <div className="cc-theme-tabs" role="tablist" aria-label={`${theme.name} configuration`}>
         {tabs.map((tab, index) => <button key={tab.id} id={`theme-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`theme-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} className={activeTab === tab.id ? "is-active" : ""} onClick={() => onTabChange(tab.id)} onKeyDown={(event) => moveTab(event, index)}>{tab.label}</button>)}
       </div>
-      <div id={`theme-panel-${activeTab}`} role="tabpanel" aria-labelledby={`theme-tab-${activeTab}`} className="cc-theme-tabpanel" tabIndex={0}>
-        {activeTab === "activation" && !theme.protected && theme.activation && <ActivationControl theme={theme} activation={theme.activation} canManage={canManage} onChange={onActivation} />}
-        {activeTab === "activation" && theme.protected && <p className="muted">Classic is the default presentation for everyone. It has no activation mode.</p>}
-        {activeTab === "schedule" && !theme.protected && <CcSection title="Availability windows" description={`Allowed: ${permittedLabel(theme)} Start included, end not included, in each person's local date. Reference timezone: ${overview.reference_timezone}.`} actions={canManage ? <button type="button" className="secondary cc-action" onClick={onAdd} disabled={theme.max_windows !== undefined && theme.windows.length >= theme.max_windows}><Plus aria-hidden size={16} /> Add window</button> : undefined}><CcTable columns={windowColumns} rows={theme.windows} rowKey={(window) => window.id} caption={`${theme.name} availability windows`} emptyMessage={<span><CalendarRange aria-hidden size={16} /> No windows. {theme.name} cannot be chosen until one is added.</span>} /></CcSection>}
-        {activeTab === "schedule" && theme.protected && <p className="muted">Classic is permanent and has no availability windows.</p>}
-        {activeTab === "appearance" && <AppearancePanel theme={theme} drawable={drawable} />}
-        {activeTab === "details" && <CcMetadataGrid dense><CcMetadataItem label="Theme ID"><span className="cc-technical-value">{theme.key}</span></CcMetadataItem><CcMetadataItem label="Version">{theme.version}</CcMetadataItem><CcMetadataItem label="Category">{theme.category === "seasonal" ? "Seasonal" : "Standard"}</CcMetadataItem><CcMetadataItem label="Platform state">{theme.protected ? "Permanent" : theme.enabled ? "Enabled" : "Disabled"}</CcMetadataItem><CcMetadataItem label="Availability today"><CcBadge tone={badge.tone}>{badge.label}</CcBadge> {badge.detail}</CcMetadataItem><CcMetadataItem label="Activation"><ActivationSummary theme={theme} /></CcMetadataItem><CcMetadataItem label="Required plan">{entitlementLabel(theme)}</CcMetadataItem><CcMetadataItem label="Supported clients">Web, PWA, iOS and Android share one web build. {webBuild}</CcMetadataItem><CcMetadataItem label="Selections last reset">{theme.selections_reset_at ? instant(theme.selections_reset_at, overview.reference_timezone) : "Never"}</CcMetadataItem></CcMetadataGrid>}
-      </div>
+      {/* Every panel stays mounted (inactive ones hidden), so switching tabs
+          never discards an unsaved change, such as an Activation draft. */}
+      {tabs.map((tab) => (
+        <div key={tab.id} id={`theme-panel-${tab.id}`} role="tabpanel" aria-labelledby={`theme-tab-${tab.id}`} className="cc-theme-tabpanel" tabIndex={0} hidden={activeTab !== tab.id}>
+          {tab.id === "activation" && !theme.protected && theme.activation && <ActivationControl theme={theme} activation={theme.activation} canManage={canManage} onChange={onActivation} />}
+          {tab.id === "schedule" && !theme.protected && <CcSection title="Availability windows" description={`Allowed: ${permittedLabel(theme)} Start included, end not included, in each person's local date. Reference timezone: ${overview.reference_timezone}.`} actions={canManage ? <button type="button" className="secondary cc-action" onClick={onAdd} disabled={theme.max_windows !== undefined && theme.windows.length >= theme.max_windows}><Plus aria-hidden size={16} /> Add window</button> : undefined}><CcTable columns={windowColumns} rows={theme.windows} rowKey={(window) => window.id} caption={`${theme.name} availability windows`} emptyMessage={<span><CalendarRange aria-hidden size={16} /> No windows. {theme.name} cannot be chosen until one is added.</span>} /></CcSection>}
+          {tab.id === "activation" && theme.protected && <p className="muted">Classic is the default presentation for everyone. It has no activation mode.</p>}
+          {tab.id === "schedule" && theme.protected && <p className="muted">Classic is permanent and has no availability windows.</p>}
+          {tab.id === "appearance" && <AppearancePanel theme={theme} drawable={drawable} />}
+          {tab.id === "details" && <CcMetadataGrid dense><CcMetadataItem label="Theme ID"><span className="cc-technical-value">{theme.key}</span></CcMetadataItem><CcMetadataItem label="Version">{theme.version}</CcMetadataItem><CcMetadataItem label="Category">{theme.category === "seasonal" ? "Seasonal" : "Standard"}</CcMetadataItem><CcMetadataItem label="Platform state">{theme.protected ? "Permanent" : theme.enabled ? "Enabled" : "Disabled"}</CcMetadataItem><CcMetadataItem label="Availability today"><CcBadge tone={badge.tone}>{badge.label}</CcBadge> {badge.detail}</CcMetadataItem><CcMetadataItem label="Activation"><ActivationSummary theme={theme} /></CcMetadataItem><CcMetadataItem label="Required plan">{entitlementLabel(theme)}</CcMetadataItem><CcMetadataItem label="Supported clients">Web, PWA, iOS and Android share one web build. {webBuild}</CcMetadataItem><CcMetadataItem label="Selections last reset">{theme.selections_reset_at ? instant(theme.selections_reset_at, overview.reference_timezone) : "Never"}</CcMetadataItem></CcMetadataGrid>}
+        </div>
+      ))}
     </CcCard>
   );
 }
@@ -869,183 +1202,6 @@ function AppearancePanel({ theme, drawable }: { theme: PlatformThemeRow; drawabl
   const presentation = presentationFor(theme.key);
   const HomeHeroDecoration = presentation.HomeHeroDecoration;
   return <div className="cc-theme-appearance"><div className="cc-theme-art-gallery"><div><ThemeArtworkPreview themeKey={theme.key} name={theme.name} /><strong>Logo, header and More artwork</strong></div><div className="cc-theme-art-home"><span className="cc-theme-preview-scene">{HomeHeroDecoration ? <HomeHeroDecoration /> : <span className="muted">No separate Home artwork</span>}</span><strong>Home artwork</strong></div><div><CcBadge tone={drawable ? "success" : "neutral"}>{drawable ? "Registered artwork" : "Classic fallback"}</CcBadge><p className="muted">First Snow is part of Christmas, not a separate theme.</p></div></div><div className="cc-theme-icon-note"><strong>Native alternate app icon</strong><span>{(NATIVE_ICON_KEYS as readonly string[]).includes(theme.key) ? "iOS users control this optional icon on their own device. PCC cannot change, apply or restore it." : "No alternate icon is registered for this theme. Native icons remain user-controlled."}</span></div></div>;
-}
-
-function ThemeDetail({
-  theme,
-  overview,
-  canManage,
-  onToggle,
-  onActivation,
-  onAdd,
-  onEdit,
-  onDelete,
-}: {
-  theme: PlatformThemeRow;
-  overview: ThemesOverview;
-  canManage: boolean;
-  onToggle: (action: "enable" | "disable") => void;
-  onActivation: (mode: ActivationMode, welcome: boolean) => void;
-  onAdd: () => void;
-  onEdit: (window: ThemeWindow) => void;
-  onDelete: (window: ThemeWindow) => void;
-}) {
-  const timezone = overview.reference_timezone;
-  const badge = availabilityBadge(theme, timezone);
-  const drawable = isClientSupported(theme.key);
-  const webBuild = drawable
-    ? "This build can draw it. An app or tab opened on an earlier build shows Classic until it reloads."
-    : "Awaiting implementation: this build draws Classic instead.";
-
-  const windowColumns: CcTableColumn<ThemeWindow>[] = [
-    { key: "kind", header: "Type", render: (window) => KIND_LABEL[window.kind] ?? titleCase(window.kind) },
-    { key: "dates", header: "Dates", render: (window) => describeWindow(window) },
-    {
-      key: "status",
-      header: "Status",
-      render: (window) => {
-        const status = windowStatus(window, overview.reference_date);
-        return <CcBadge tone={status.tone}>{status.label}</CcBadge>;
-      },
-    },
-    ...(canManage
-      ? [
-          {
-            key: "actions",
-            header: "",
-            render: (window: ThemeWindow) => (
-              <span className="cc-inline-control">
-                <button type="button" className="secondary" onClick={() => onEdit(window)} aria-label={`Change window: ${describeWindow(window)}`}>
-                  Change
-                </button>
-                <button type="button" className="secondary" onClick={() => onDelete(window)} aria-label={`Delete window: ${describeWindow(window)}`}>
-                  Delete
-                </button>
-              </span>
-            ),
-          } satisfies CcTableColumn<ThemeWindow>,
-        ]
-      : []),
-  ];
-
-  return (
-    <CcCard
-      title={theme.name}
-      icon={Palette}
-      description={theme.description}
-      actions={
-        theme.protected ? (
-          <CcBadge tone="success">Protected</CcBadge>
-        ) : canManage ? (
-          <button
-            type="button"
-            className={theme.enabled ? "danger" : undefined}
-            onClick={() => onToggle(theme.enabled ? "disable" : "enable")}
-          >
-            {theme.enabled ? `Disable ${theme.name}` : `Enable ${theme.name}`}
-          </button>
-        ) : undefined
-      }
-    >
-      {theme.protected && (
-        <CcNotice tone="info" icon={Lock}>
-          {theme.name} is permanent. It cannot be disabled, scheduled or overridden, and it is what everyone sees
-          whenever anything is uncertain.
-        </CcNotice>
-      )}
-      {!theme.protected && theme.enabled && theme.availability.reason === "outside_window" && (
-        <CcNotice tone="warning">
-          {theme.name} is enabled but has no current or future window, so nobody can choose it.
-        </CcNotice>
-      )}
-      <CcMetadataGrid dense>
-        <CcMetadataItem label="Theme ID">
-          <span className="cc-technical-value">{theme.key}</span>
-        </CcMetadataItem>
-        <CcMetadataItem label="Version">{theme.version}</CcMetadataItem>
-        <CcMetadataItem label="Category">{theme.category === "seasonal" ? "Seasonal" : "Standard"}</CcMetadataItem>
-        <CcMetadataItem label="Platform state">
-          {theme.protected ? "Permanent" : theme.enabled ? "Enabled" : "Disabled"}
-        </CcMetadataItem>
-        <CcMetadataItem label="Availability today">
-          <CcBadge tone={badge.tone}>{badge.label}</CcBadge> {badge.detail}
-        </CcMetadataItem>
-        <CcMetadataItem label="Activation">
-          <ActivationSummary theme={theme} />
-        </CcMetadataItem>
-        <CcMetadataItem label="Required plan">
-          {entitlementLabel(theme)}
-          {theme.entitlement && (
-            <small className="cc-table-subtext">
-              {theme.entitlement.plans
-                .map((plan) => `${titleCase(plan.plan)}: ${plan.included ? "included" : "not included"}`)
-                .join(" · ")}
-              . Read-only: plans are defined in code ({theme.entitlement.key}).
-            </small>
-          )}
-        </CcMetadataItem>
-        <CcMetadataItem label="Clients">
-          Web, PWA, iOS and Android apps share one web build. {webBuild}
-        </CcMetadataItem>
-        {!theme.protected && (
-          <>
-            <CcMetadataItem label="Artwork">
-              {drawable
-                ? "In-app logo, header and More decorations, and a Home decoration beside the family avatars. Owner-approved, built into the app (no uploads)."
-                : "Awaiting implementation (Owner-approved assets only)."}
-            </CcMetadataItem>
-            <CcMetadataItem label="Preview">
-              {drawable ? <ThemeArtworkPreview themeKey={theme.key} name={theme.name} /> : "Awaiting implementation."}
-            </CcMetadataItem>
-            <CcMetadataItem label="Native app icon">
-              {(NATIVE_ICON_KEYS as readonly string[]).includes(theme.key)
-                ? "iOS only, in app builds that include it: an optional Home Screen icon each person can apply on their own device from App Themes while the theme applies to them. Earlier iOS builds and Android: in-app theme only. PCC cannot change, apply or restore anyone's icon, and switching the theme off does not change icons already applied."
-                : "Awaiting implementation. iOS only, always a separate user action. PCC cannot change or restore an icon someone has already applied. Android: in-app theme only."}
-            </CcMetadataItem>
-            <CcMetadataItem label="Selections last reset">
-              {theme.selections_reset_at ? instant(theme.selections_reset_at, timezone) : "Never"}
-            </CcMetadataItem>
-          </>
-        )}
-      </CcMetadataGrid>
-
-      {!theme.protected && theme.activation && (
-        <ActivationControl theme={theme} activation={theme.activation} canManage={canManage} onChange={onActivation} />
-      )}
-
-      {!theme.protected && (
-        <CcSection
-          title="Availability windows"
-          description={`Allowed: ${permittedLabel(theme)} Start included, end not included, in each person's local date. Reference timezone for this page: ${timezone}.`}
-          actions={
-            canManage ? (
-              <button
-                type="button"
-                className="secondary cc-action"
-                onClick={onAdd}
-                disabled={theme.max_windows !== undefined && theme.windows.length >= theme.max_windows}
-              >
-                <Plus aria-hidden size={16} strokeWidth={2} />
-                <span>Add window</span>
-              </button>
-            ) : undefined
-          }
-        >
-          <CcTable
-            columns={windowColumns}
-            rows={theme.windows}
-            rowKey={(window) => window.id}
-            caption={`${theme.name} availability windows`}
-            emptyMessage={
-              <span>
-                <CalendarRange aria-hidden size={16} /> No windows. {theme.name} cannot be chosen until one is added.
-              </span>
-            }
-          />
-        </CcSection>
-      )}
-    </CcCard>
-  );
 }
 
 function ActivationSummary({ theme }: { theme: PlatformThemeRow }) {

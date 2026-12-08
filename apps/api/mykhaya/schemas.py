@@ -29,7 +29,13 @@ from mykhaya.models import (
     SupportTicketStatus,
     SupportTicketType,
 )
-from mykhaya.themes import ActivationMode, ActivationSource, AvailabilityReason, ThemeKey
+from mykhaya.themes import (
+    ActivationMode,
+    ActivationSource,
+    AvailabilityReason,
+    SeasonalSwitchSource,
+    ThemeKey,
+)
 
 
 class StrictModel(BaseModel):
@@ -352,6 +358,12 @@ class AppearanceWelcome(BaseModel):
 class AppearanceResponse(BaseModel):
     """The signed-in person's own app-theme state. Never another person's."""
 
+    # The effective seasonal themes switch (seasonal themes only; it never
+    # governs Classic): the person's own decision, or where they never set
+    # it, the platform's seasonal themes enablement policy, or PCC's one-time
+    # enablement action over an earlier switch-off. It also reads true while
+    # automatic activation is showing a seasonal theme to someone who never
+    # set it. Reading it never stores it.
     seasonal_themes_enabled: bool
     # Whether the person holds the seasonal-themes entitlement (Family or
     # Ultimate) in the requested Home, resolved by mykhaya.entitlements.
@@ -375,6 +387,11 @@ class AppearanceResponse(BaseModel):
     activation: ActivationSource | None = None
     # A seasonal welcome to show on Home, or null.
     welcome: AppearanceWelcome | None = None
+    # Why seasonal_themes_enabled has its value: "user" (the person's own
+    # switch or choice), "platform_default" (never set; the platform policy
+    # decides) or "administrative_enablement" (PCC's one-time action).
+    # Additive: older clients ignore it.
+    seasonal_themes_source: SeasonalSwitchSource = SeasonalSwitchSource.user
 
 
 class AppearanceUpdate(StrictModel):

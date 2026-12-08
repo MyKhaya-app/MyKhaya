@@ -90,6 +90,7 @@ function setTheme(overrides: Partial<AppThemeContextValue> = {}) {
     status: "ready",
     homeId: "home-1",
     seasonalThemesEnabled: false,
+    seasonalThemesSource: "user",
     selectedTheme: null,
     entitled: true,
     themes: [CLASSIC, christmas()],

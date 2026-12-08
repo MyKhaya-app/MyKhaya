@@ -8,6 +8,7 @@ import type {
   AppearanceThemeOption,
   AppearanceUpdate,
   AppearanceWelcome,
+  SeasonalThemesSource,
   ThemeKey,
 } from "@mykhaya/shared-types";
 import { ApiError, api } from "@mykhaya/api-client";
@@ -58,8 +59,12 @@ export interface AppThemeState {
   status: AppThemeStatus;
   /** The active Home the eligibility below belongs to. */
   homeId: string | null;
-  /** Master personal preference: seasonal themes switched on. */
+  /** The effective seasonal themes switch, as the server resolved it (the
+   * person's own setting, the platform default, or PCC's one-time
+   * enablement). Never stored by reading it. */
   seasonalThemesEnabled: boolean;
+  /** Why seasonalThemesEnabled has its value. */
+  seasonalThemesSource: SeasonalThemesSource;
   /** Personal choice that is still valid this season, if any. */
   selectedTheme: ThemeKey | null;
   /** Family/Ultimate entitlement in the active Home (server-resolved). */
@@ -116,6 +121,7 @@ const CLASSIC_STATE: AppThemeState = {
   status: "inactive",
   homeId: null,
   seasonalThemesEnabled: false,
+  seasonalThemesSource: "user",
   selectedTheme: null,
   entitled: false,
   themes: [],
@@ -443,6 +449,7 @@ function useAppThemeState(): AppThemeContextValue {
       status: "ready",
       homeId: homeFromKey(current.key ?? ""),
       seasonalThemesEnabled: appearance.seasonal_themes_enabled,
+      seasonalThemesSource: appearance.seasonal_themes_source ?? "user",
       selectedTheme: appearance.selected_theme,
       entitled: appearance.seasonal_themes_entitled,
       themes: appearance.themes,

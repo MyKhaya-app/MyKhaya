@@ -52,8 +52,24 @@ const SAMPLE = {
 
 describe("parseAppearance", () => {
   it("accepts the backend contract", () => {
-    // An older server sends neither activation nor welcome: both null.
-    expect(parseAppearance(SAMPLE)).toEqual({ ...SAMPLE, activation: null, welcome: null });
+    // An older server sends no activation, welcome or source: null, null,
+    // and the person's own switch.
+    expect(parseAppearance(SAMPLE)).toEqual({
+      ...SAMPLE,
+      activation: null,
+      welcome: null,
+      seasonal_themes_source: "user",
+    });
+  });
+
+  it("carries why the seasonal themes switch has its value", () => {
+    for (const source of ["user", "platform_default", "administrative_enablement"] as const) {
+      expect(parseAppearance({ ...SAMPLE, seasonal_themes_source: source })?.seasonal_themes_source).toBe(source);
+    }
+    // An unknown value never claims something was decided for the person.
+    expect(parseAppearance({ ...SAMPLE, seasonal_themes_source: "everyone" })?.seasonal_themes_source).toBe("user");
+    // A source alone never makes an answer valid or invalid.
+    expect(parseAppearance({ ...SAMPLE, seasonal_themes_source: 3 })).not.toBeNull();
   });
 
   it("carries the activation and a well-formed welcome", () => {

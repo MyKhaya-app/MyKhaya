@@ -1725,6 +1725,11 @@ export type AvailabilityReason =
   | "scheduled"
   | "outside_window";
 export interface Appearance {
+  // The effective seasonal themes switch (seasonal themes only): the
+  // person's own decision, or where they never set it the platform's
+  // seasonal themes enablement policy, or PCC's one-time enablement action
+  // over an earlier switch-off. Also true while automatic activation shows
+  // a seasonal theme to someone who never set it.
   seasonal_themes_enabled: boolean;
   // Family/Ultimate entitlement in the requested (active) Home.
   seasonal_themes_entitled: boolean;
@@ -1744,8 +1749,14 @@ export interface Appearance {
   activation?: AppearanceActivation | null;
   // A seasonal welcome to show on Home, or null (optional for older servers).
   welcome?: AppearanceWelcome | null;
+  // Why seasonal_themes_enabled has its value (optional for older servers).
+  seasonal_themes_source?: SeasonalThemesSource;
 }
 export type AppearanceActivation = "selection" | "automatic";
+// "user": the person's own switch or choice. "platform_default": never set,
+// so the platform's seasonal themes enablement policy decides.
+// "administrative_enablement": PCC's one-time "Enable for all eligible users".
+export type SeasonalThemesSource = "user" | "platform_default" | "administrative_enablement";
 // A seasonal welcome (ADR 0015 amendment): part of the theme, not a
 // notification. Shown on Home until acknowledged (welcome_acknowledged).
 export interface AppearanceWelcome {

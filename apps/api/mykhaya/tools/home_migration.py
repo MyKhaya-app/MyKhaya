@@ -215,6 +215,9 @@ ENVIRONMENT_LOCAL_TABLES = {
     # Per-season opt-outs and welcome acknowledgements: short-lived, tied to
     # that environment's own activation decisions, and never carried across.
     "user_seasonal_theme_states",
+    # Grants from that environment's own seasonal themes enablement action:
+    # an imported person never inherits the target's earlier action.
+    "user_seasonal_enablement_grants",
 }
 FORBIDDEN_TABLES = EXCLUDED_TABLES | {"wishlist_guest_sessions"}
 TABLE_CLASSIFICATIONS: dict[str, CoverageClass] = {
