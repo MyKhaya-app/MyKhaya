@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { CalendarRange, Lock, Palette, Plus, ToggleLeft } from "lucide-react";
+import { CalendarRange, Check, Info, Lock, Palette, Plus } from "lucide-react";
 import { ApiError, platformApi } from "@mykhaya/api-client";
 import type { ThemeKey } from "@mykhaya/shared-types";
 import { PlatformShell } from "@/components/platform-shell";
@@ -307,6 +307,8 @@ export default function PlatformThemesPage() {
   );
   const [editorError, setEditorError] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
+  const [selectedThemeKey, setSelectedThemeKey] = useState<ThemeKey | null>(null);
+  const [activeTab, setActiveTab] = useState<ThemeTab>("activation");
   const { guarded, modal } = useReauthGuard();
 
   const load = useCallback(async () => {
@@ -320,6 +322,14 @@ export default function PlatformThemesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!overview) return;
+    setSelectedThemeKey((current) => {
+      if (current && overview.themes.some((theme) => theme.key === current)) return current;
+      return overview.themes.find((theme) => !theme.protected)?.key ?? overview.themes[0]?.key ?? null;
+    });
+  }, [overview]);
 
   const submit = useCallback(
     (change: Pending, reason: string) =>
@@ -402,7 +412,10 @@ export default function PlatformThemesPage() {
 
   const timezone = overview?.reference_timezone ?? "UTC";
   const canManage = overview?.can_manage === true;
+  const selectedTheme = overview?.themes.find((theme) => theme.key === selectedThemeKey) ?? null;
 
+  /* Legacy table columns are intentionally no longer rendered: themes are
+     presented as selectable cards, while the schedule still uses CcTable. */
   const columns: CcTableColumn<PlatformThemeRow>[] = [
     {
       key: "theme",
@@ -450,6 +463,7 @@ export default function PlatformThemesPage() {
     },
     { key: "entitlement", header: "Plans", render: (theme) => entitlementLabel(theme) },
   ];
+  void columns;
 
   return (
     <PlatformShell>
@@ -457,7 +471,7 @@ export default function PlatformThemesPage() {
         <CcPageHeader
           eyebrow="Platform · Themes"
           title="Themes"
-          description="Registered app themes. Classic MyKhaya is permanent. Seasonal themes are optional and included with Family and Ultimate: each person chooses them, unless a theme's Activation invites them or switches it on for one season."
+          description="Manage MyKhaya's appearance and seasonal experiences."
           meta={
             overview && (
               <span>
@@ -480,68 +494,39 @@ export default function PlatformThemesPage() {
           <CcLoadingState label="Loading themes…" />
         ) : overview ? (
           <>
-            <CcCard
-              title="Global switch"
-              icon={ToggleLeft}
-              description="App Themes as a whole is switched in Modules & Features. There is no second switch here."
-              actions={
-                <Link className="button secondary" href="/modules">
-                  Open Modules & Features
-                </Link>
-              }
-            >
-              <CcMetadataGrid dense>
-                <CcMetadataItem label="App Themes">
-                  <CcBadge tone={overview.feature.enabled ? "success" : "neutral"}>
-                    {overview.feature.enabled ? "Enabled" : "Disabled"}
-                  </CcBadge>
-                </CcMetadataItem>
-                <CcMetadataItem label="Key">
-                  <span className="cc-technical-value">{overview.feature.key}</span>
-                </CcMetadataItem>
-                <CcMetadataItem label="Lifecycle">{titleCase(overview.feature.release_state)}</CcMetadataItem>
-                <CcMetadataItem label="Scope">Platform capability. No Home override.</CcMetadataItem>
-                <CcMetadataItem label="While it is off" span>
-                  A pause. Everyone sees Classic MyKhaya and saved choices are kept. If it is switched back
-                  on within the same season, a choice applies again only while the person is still eligible.
-                  To withdraw a theme and end choices for good, disable the theme below: that resets every
-                  selection.
-                </CcMetadataItem>
-              </CcMetadataGrid>
-            </CcCard>
+            <div className="cc-theme-capability-bar" role="status">
+              <div>
+                <strong>App Themes</strong>
+                <CcBadge tone={overview.feature.enabled ? "success" : "neutral"}>
+                  {overview.feature.enabled ? "Enabled" : "Disabled"}
+                </CcBadge>
+                <span className="cc-theme-capability-help"><Info aria-hidden size={15} /> Global capability; no Home override. When disabled, Classic remains visible and saved choices are kept.</span>
+              </div>
+              <Link className="button secondary" href="/modules">Open Modules &amp; Features</Link>
+            </div>
 
-            <CcSection title="Registered themes" description="Themes are implemented and approved in code. Nothing can be added here.">
-              <CcTable
-                columns={columns}
-                rows={overview.themes}
-                rowKey={(theme) => theme.key}
-                caption="Registered themes"
-                emptyMessage="No registered themes."
-              />
+            <CcSection title="Themes" description="Select a registered theme to view its current configuration.">
+              <div className="cc-theme-card-grid" role="list" aria-label="Registered themes">
+                {overview.themes.map((theme) => (
+                  <ThemeCard key={theme.key} theme={theme} timezone={timezone} selected={theme.key === selectedThemeKey} onSelect={() => { setSelectedThemeKey(theme.key); setActiveTab(theme.protected ? "details" : "activation"); }} />
+                ))}
+              </div>
             </CcSection>
 
-            {overview.themes.map((theme) => (
-              <ThemeDetail
-                key={theme.key}
-                theme={theme}
+            {selectedTheme && (
+              <ThemeConfiguration
+                theme={selectedTheme}
                 overview={overview}
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
                 canManage={canManage}
-                onToggle={(action) => {
-                  setMessage("");
-                  setPending({ action, theme });
-                }}
-                onActivation={(mode, welcome) => {
-                  setMessage("");
-                  setPending({ action: "activation", theme, mode, welcome });
-                }}
-                onAdd={() => openEditor(theme, null)}
-                onEdit={(window) => openEditor(theme, window)}
-                onDelete={(window) => {
-                  setMessage("");
-                  setPending({ action: "delete", theme, window });
-                }}
+                onToggle={(action) => { setMessage(""); setPending({ action, theme: selectedTheme }); }}
+                onActivation={(mode, welcome) => { setMessage(""); setPending({ action: "activation", theme: selectedTheme, mode, welcome }); }}
+                onAdd={() => openEditor(selectedTheme, null)}
+                onEdit={(window) => openEditor(selectedTheme, window)}
+                onDelete={(window) => { setMessage(""); setPending({ action: "delete", theme: selectedTheme, window }); }}
               />
-            ))}
+            )}
           </>
         ) : null}
       </CcPage>
@@ -778,6 +763,112 @@ function ThemeArtworkPreview({ themeKey, name }: { themeKey: PlatformThemeRow["k
       </span>
     </span>
   );
+}
+
+type ThemeTab = "activation" | "schedule" | "appearance" | "details";
+
+const THEME_TABS: { id: ThemeTab; label: string }[] = [
+  { id: "activation", label: "Activation" },
+  { id: "schedule", label: "Schedule" },
+  { id: "appearance", label: "Appearance" },
+  { id: "details", label: "Details" },
+];
+
+function ThemeCard({
+  theme,
+  timezone,
+  selected,
+  onSelect,
+}: {
+  theme: PlatformThemeRow;
+  timezone: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const badge = availabilityBadge(theme, timezone);
+  return (
+    <div className="cc-theme-card-wrap" role="listitem">
+    <button type="button" className={`cc-theme-card ${selected ? "is-selected" : ""}`} aria-pressed={selected} onClick={onSelect}>
+      <span className="cc-theme-card-heading">
+        <span><h3>{theme.name}</h3><small>{theme.category === "seasonal" ? "Seasonal" : "Standard"}</small></span>
+        {selected && <Check aria-hidden size={17} />}
+      </span>
+      {!theme.protected && <ThemeArtworkPreview themeKey={theme.key} name={theme.name} />}
+      <span className="cc-theme-card-status">
+        <CcBadge tone={theme.protected ? "success" : theme.enabled ? "success" : "neutral"}>{theme.protected ? "Permanent · Protected" : theme.enabled ? "Platform enabled" : "Platform disabled"}</CcBadge>
+        <CcBadge tone={badge.tone}>{badge.label}</CcBadge>
+      </span>
+      <span className="cc-theme-card-meta">{theme.protected ? "Permanent, protected and available on every plan" : entitlementLabel(theme)}</span>
+    </button>
+    </div>
+  );
+}
+
+function ThemeConfiguration({
+  theme,
+  overview,
+  activeTab,
+  onTabChange,
+  canManage,
+  onToggle,
+  onActivation,
+  onAdd,
+  onEdit,
+  onDelete,
+}: {
+  theme: PlatformThemeRow;
+  overview: ThemesOverview;
+  activeTab: ThemeTab;
+  onTabChange: (tab: ThemeTab) => void;
+  canManage: boolean;
+  onToggle: (action: "enable" | "disable") => void;
+  onActivation: (mode: ActivationMode, welcome: boolean) => void;
+  onAdd: () => void;
+  onEdit: (window: ThemeWindow) => void;
+  onDelete: (window: ThemeWindow) => void;
+}) {
+  const tabs = theme.protected ? THEME_TABS.filter((tab) => tab.id !== "activation" && tab.id !== "schedule") : THEME_TABS;
+  const badge = availabilityBadge(theme, overview.reference_timezone);
+  const drawable = isClientSupported(theme.key);
+  const webBuild = drawable
+    ? "This build can draw it. Earlier builds show Classic until they reload."
+    : "This build draws Classic instead.";
+  const windowColumns: CcTableColumn<ThemeWindow>[] = [
+    { key: "kind", header: "Type", render: (window) => KIND_LABEL[window.kind] ?? titleCase(window.kind) },
+    { key: "dates", header: "Dates", render: (window) => describeWindow(window) },
+    { key: "status", header: "Status", render: (window) => { const status = windowStatus(window, overview.reference_date); return <CcBadge tone={status.tone}>{status.label}</CcBadge>; } },
+    ...(canManage ? [{ key: "actions", header: "", render: (window: ThemeWindow) => <span className="cc-inline-control"><button type="button" className="secondary" onClick={() => onEdit(window)}>Change</button><button type="button" className="secondary" onClick={() => onDelete(window)}>Delete</button></span> } satisfies CcTableColumn<ThemeWindow>] : []),
+  ];
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
+    onTabChange(tabs[next].id);
+    document.getElementById(`theme-tab-${tabs[next].id}`)?.focus();
+  }
+  return (
+    <CcCard className="cc-theme-configuration" title={`${theme.name} configuration`} icon={Palette} actions={theme.protected ? <CcBadge tone="success">Protected</CcBadge> : canManage ? <button type="button" className={theme.enabled ? "danger" : undefined} onClick={() => onToggle(theme.enabled ? "disable" : "enable")}>{theme.enabled ? `Disable ${theme.name}` : `Enable ${theme.name}`}</button> : undefined}>
+      {theme.protected && <CcNotice tone="info" icon={Lock}>Classic MyKhaya is permanent, protected and available on every plan.</CcNotice>}
+      {!theme.protected && theme.enabled && theme.availability.reason === "outside_window" && <CcNotice tone="warning">{theme.name} is enabled but has no current or future window, so nobody can choose it.</CcNotice>}
+      <div className="cc-theme-tabs" role="tablist" aria-label={`${theme.name} configuration`}>
+        {tabs.map((tab, index) => <button key={tab.id} id={`theme-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`theme-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} className={activeTab === tab.id ? "is-active" : ""} onClick={() => onTabChange(tab.id)} onKeyDown={(event) => moveTab(event, index)}>{tab.label}</button>)}
+      </div>
+      <div id={`theme-panel-${activeTab}`} role="tabpanel" aria-labelledby={`theme-tab-${activeTab}`} className="cc-theme-tabpanel" tabIndex={0}>
+        {activeTab === "activation" && !theme.protected && theme.activation && <ActivationControl theme={theme} activation={theme.activation} canManage={canManage} onChange={onActivation} />}
+        {activeTab === "activation" && theme.protected && <p className="muted">Classic is the default presentation for everyone. It has no activation mode.</p>}
+        {activeTab === "schedule" && !theme.protected && <CcSection title="Availability windows" description={`Allowed: ${permittedLabel(theme)} Start included, end not included, in each person's local date. Reference timezone: ${overview.reference_timezone}.`} actions={canManage ? <button type="button" className="secondary cc-action" onClick={onAdd} disabled={theme.max_windows !== undefined && theme.windows.length >= theme.max_windows}><Plus aria-hidden size={16} /> Add window</button> : undefined}><CcTable columns={windowColumns} rows={theme.windows} rowKey={(window) => window.id} caption={`${theme.name} availability windows`} emptyMessage={<span><CalendarRange aria-hidden size={16} /> No windows. {theme.name} cannot be chosen until one is added.</span>} /></CcSection>}
+        {activeTab === "schedule" && theme.protected && <p className="muted">Classic is permanent and has no availability windows.</p>}
+        {activeTab === "appearance" && <AppearancePanel theme={theme} drawable={drawable} />}
+        {activeTab === "details" && <CcMetadataGrid dense><CcMetadataItem label="Theme ID"><span className="cc-technical-value">{theme.key}</span></CcMetadataItem><CcMetadataItem label="Version">{theme.version}</CcMetadataItem><CcMetadataItem label="Category">{theme.category === "seasonal" ? "Seasonal" : "Standard"}</CcMetadataItem><CcMetadataItem label="Platform state">{theme.protected ? "Permanent" : theme.enabled ? "Enabled" : "Disabled"}</CcMetadataItem><CcMetadataItem label="Availability today"><CcBadge tone={badge.tone}>{badge.label}</CcBadge> {badge.detail}</CcMetadataItem><CcMetadataItem label="Activation"><ActivationSummary theme={theme} /></CcMetadataItem><CcMetadataItem label="Required plan">{entitlementLabel(theme)}</CcMetadataItem><CcMetadataItem label="Supported clients">Web, PWA, iOS and Android share one web build. {webBuild}</CcMetadataItem><CcMetadataItem label="Selections last reset">{theme.selections_reset_at ? instant(theme.selections_reset_at, overview.reference_timezone) : "Never"}</CcMetadataItem></CcMetadataGrid>}
+      </div>
+    </CcCard>
+  );
+}
+
+function AppearancePanel({ theme, drawable }: { theme: PlatformThemeRow; drawable: boolean }) {
+  const presentation = presentationFor(theme.key);
+  const HomeHeroDecoration = presentation.HomeHeroDecoration;
+  return <div className="cc-theme-appearance"><div className="cc-theme-art-gallery"><div><ThemeArtworkPreview themeKey={theme.key} name={theme.name} /><strong>Logo, header and More artwork</strong></div><div className="cc-theme-art-home"><span className="cc-theme-preview-scene">{HomeHeroDecoration ? <HomeHeroDecoration /> : <span className="muted">No separate Home artwork</span>}</span><strong>Home artwork</strong></div><div><CcBadge tone={drawable ? "success" : "neutral"}>{drawable ? "Registered artwork" : "Classic fallback"}</CcBadge><p className="muted">First Snow is part of Christmas, not a separate theme.</p></div></div><div className="cc-theme-icon-note"><strong>Native alternate app icon</strong><span>{(NATIVE_ICON_KEYS as readonly string[]).includes(theme.key) ? "iOS users control this optional icon on their own device. PCC cannot change, apply or restore it." : "No alternate icon is registered for this theme. Native icons remain user-controlled."}</span></div></div>;
 }
 
 function ThemeDetail({

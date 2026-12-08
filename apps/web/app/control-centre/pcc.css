@@ -447,6 +447,50 @@
   background-size: 100% 100%, 100% 14px;
 }
 
+/* Themes page: compact presentation-only controls. Kept page-specific so
+   the PCC component foundation and other administrative pages are unchanged. */
+.pcc-root .cc-theme-capability-bar {
+  align-items: center;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: var(--cc-radius-md);
+  box-shadow: var(--cc-shadow-sm);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-bottom: 1.4rem;
+  padding: .8rem 1rem;
+}
+.pcc-root .cc-theme-capability-bar > div { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; min-width: 0; }
+.pcc-root .cc-theme-capability-help { align-items: center; color: var(--cc-text-muted); display: inline-flex; font-size: .78rem; gap: .3rem; }
+.pcc-root .cc-theme-card-grid { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.pcc-root .cc-theme-card-wrap { min-width: 0; }
+.pcc-root .cc-theme-card { align-items: stretch; background: var(--cc-surface-elevated); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); color: var(--cc-text); cursor: pointer; display: flex; flex-direction: column; gap: .7rem; min-width: 0; padding: .9rem; text-align: left; transition: border-color var(--cc-transition-fast), box-shadow var(--cc-transition-fast); width: 100%; }
+.pcc-root .cc-theme-card:hover, .pcc-root .cc-theme-card.is-selected { border-color: var(--cc-primary); box-shadow: 0 0 0 2px rgb(47 111 107 / 14%); }
+.pcc-root .cc-theme-card:focus-visible, .pcc-root .cc-theme-tabs button:focus-visible { outline: 3px solid var(--cc-focus-ring); outline-offset: 2px; }
+.pcc-root .cc-theme-card-heading { align-items: flex-start; display: flex; gap: .5rem; justify-content: space-between; }
+.pcc-root .cc-theme-card-heading h3, .pcc-root .cc-theme-card-heading small { display: block; }
+.pcc-root .cc-theme-card-heading h3 { font-size: 1rem; margin: 0; }
+.pcc-root .cc-theme-card-heading small { color: var(--cc-text-muted); font-size: .75rem; margin-top: .15rem; }
+.pcc-root .cc-theme-card-status { display: flex; flex-wrap: wrap; gap: .35rem; }
+.pcc-root .cc-theme-card-meta { color: var(--cc-text-muted); font-size: .78rem; margin-top: auto; }
+.pcc-root .cc-theme-configuration { margin-top: 1.4rem; }
+.pcc-root .cc-theme-tabs { border-bottom: 1px solid var(--cc-border); display: flex; gap: .2rem; margin: 0 0 1rem; overflow-x: auto; }
+.pcc-root .cc-theme-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--cc-text-muted); min-height: 42px; padding: .55rem .8rem; white-space: nowrap; }
+.pcc-root .cc-theme-tabs button.is-active { border-bottom-color: var(--cc-primary); color: var(--cc-primary); font-weight: 700; }
+.pcc-root .cc-theme-tabpanel { min-height: 7rem; }
+.pcc-root .cc-theme-art-gallery { align-items: start; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.3fr) minmax(150px, .8fr) minmax(180px, .8fr); }
+.pcc-root .cc-theme-art-gallery > div { display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
+.pcc-root .cc-theme-art-home .cc-theme-preview-scene { align-items: center; display: flex; height: 88px; justify-content: center; overflow: hidden; width: 132px; }
+.pcc-root .cc-theme-art-home .cc-theme-preview-scene svg { max-height: 100%; max-width: 100%; }
+.pcc-root .cc-theme-icon-note { border-top: 1px solid var(--cc-border); display: grid; gap: .2rem; margin-top: 1rem; padding-top: .8rem; }
+.pcc-root .cc-theme-icon-note span { color: var(--cc-text-muted); font-size: .8rem; }
+@media (max-width: 700px) {
+  .pcc-root .cc-theme-capability-bar { align-items: stretch; flex-direction: column; }
+  .pcc-root .cc-theme-capability-bar .button { width: 100%; }
+  .pcc-root .cc-theme-art-gallery { grid-template-columns: 1fr; }
+}
+
 .cc-badge {
   border-radius: 999px;
   display: inline-block;

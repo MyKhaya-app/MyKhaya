@@ -108,20 +108,18 @@ beforeEach(() => {
 });
 
 function card(name: string): HTMLElement {
-  return screen.getByRole("heading", { name }).closest(".cc-card") as HTMLElement;
+  return screen.getByRole("heading", { name }).closest(".cc-theme-card") as HTMLElement;
 }
 
 describe("Platform → Themes", () => {
   it("lists only the registered themes, with the global switch linked to Modules & Features", async () => {
     render(<PlatformThemesPage />);
     expect(await screen.findByRole("heading", { name: "Themes", level: 1 })).toBeInTheDocument();
-    const table = screen.getByRole("table", { name: "Registered themes" });
-    expect(within(table).getByText("Classic MyKhaya")).toBeInTheDocument();
-    expect(within(table).getByText("Christmas")).toBeInTheDocument();
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByRole("list", { name: "Registered themes" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Classic MyKhaya" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Christmas" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Modules & Features" })).toHaveAttribute("href", "/modules");
-    // No second global switch on this page.
-    expect(screen.queryByRole("button", { name: /App Themes/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("App Themes");
     expect(screen.getByText(/Reference timezone:/)).toHaveTextContent("Europe/London");
     expect(screen.getByText(/within 15 minutes/)).toBeInTheDocument();
   });
@@ -130,10 +128,10 @@ describe("Platform → Themes", () => {
     render(<PlatformThemesPage />);
     await screen.findByRole("heading", { name: "Classic MyKhaya" });
     const classic = card("Classic MyKhaya");
-    expect(within(classic).getByText("Protected")).toBeInTheDocument();
-    expect(within(classic).getByText(/is permanent\. It cannot be disabled, scheduled or overridden/)).toBeInTheDocument();
-    expect(within(classic).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(classic).queryByText("Availability windows")).not.toBeInTheDocument();
+    expect(within(classic).getByText(/Permanent · Protected/)).toBeInTheDocument();
+    expect(within(classic).getByText(/available on every plan/)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Details" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Schedule" })).not.toBeInTheDocument();
   });
 
   it("shows the seasonal configuration honestly: plans read-only, artwork built in, icon awaiting implementation", async () => {
@@ -342,7 +340,7 @@ describe("Platform → Themes artwork preview", () => {
 
 describe("Platform → Themes — activation (ADR 0015 amendment)", () => {
   async function findCard(name: string): Promise<HTMLElement> {
-    return (await screen.findByRole("heading", { name })).closest(".cc-card") as HTMLElement;
+    return document.querySelector(".cc-theme-configuration") as HTMLElement;
   }
 
   const MANUAL = {
@@ -427,5 +425,22 @@ describe("Platform → Themes — activation (ADR 0015 amendment)", () => {
     render(<PlatformThemesPage />);
     const scene = await within(await findCard("Christmas")).findByRole("img", { name: "Christmas header decoration" });
     expect(scene).toHaveClass("cc-theme-preview-snow");
+  });
+
+  it("uses accessible tabs and preserves the selected theme across refreshes", async () => {
+    const user = userEvent.setup();
+    render(<PlatformThemesPage />);
+    const configuration = await screen.findByRole("heading", { name: "Christmas configuration" });
+    expect(configuration).toBeInTheDocument();
+    const tablist = screen.getByRole("tablist", { name: "Christmas configuration" });
+    const appearance = within(tablist).getByRole("tab", { name: "Appearance" });
+    expect(appearance).toHaveAttribute("aria-selected", "false");
+    await user.click(appearance);
+    expect(appearance).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "theme-tab-appearance");
+    await user.click(screen.getByRole("tab", { name: "Details" }));
+    get.mockResolvedValue(overview({ christmas: { enabled: true } }));
+    await user.click(screen.getByRole("tab", { name: "Activation" }));
+    expect(screen.getByRole("heading", { name: "Christmas configuration" })).toBeInTheDocument();
   });
 });
