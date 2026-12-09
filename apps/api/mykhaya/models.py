@@ -1504,6 +1504,13 @@ class PlatformTheme(UuidTimeMixin, Base):
             "(activation_mode = 'manual') = (activation_season_starts_on IS NULL)",
             name="ck_platform_themes_activation_season",
         ),
+        # The welcome announcement revision belongs to one seasonal occurrence;
+        # revision 0 (the original welcome) has none.
+        CheckConstraint(
+            "welcome_revision >= 0 AND "
+            "(welcome_revision = 0) = (welcome_revision_season_starts_on IS NULL)",
+            name="ck_platform_themes_welcome_revision",
+        ),
     )
     theme_key: Mapped[str] = mapped_column(String(40), unique=True)
     # Per-theme kill switch, seeded off. Classic has no row and cannot be
@@ -1530,6 +1537,21 @@ class PlatformTheme(UuidTimeMixin, Base):
     # Whether automatic activation also shows the welcome sheet. Invitation
     # always does: the welcome is the invitation.
     welcome_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The welcome announcement revision for one seasonal occurrence (ADR 0015
+    # amendment, 2026-12-08). 0 is the original welcome; PCC's "Reissue"
+    # increments it, so everyone eligible is offered it again when they are
+    # next evaluated. A revision stored for another occurrence counts as 0,
+    # so each season starts with the original welcome.
+    welcome_revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    welcome_revision_season_starts_on: Mapped[date | None] = mapped_column(Date)
+    welcome_reissued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    welcome_reissued_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "platform_administrators.id",
+            ondelete="SET NULL",
+            name="fk_platform_themes_welcome_reissued_by",
+        )
+    )
 
 
 class PlatformThemeWindow(UuidTimeMixin, Base):
@@ -3056,6 +3078,39 @@ class UserSeasonalThemeState(UuidTimeMixin, Base):
     season_starts_on: Mapped[date] = mapped_column(Date)
     opted_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     welcomed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserSeasonalWelcomeAcknowledgement(UuidTimeMixin, Base):
+    """One person's acknowledgement of one reissued seasonal welcome.
+
+    Identified by theme, seasonal occurrence and announcement revision, so an
+    acknowledgement can never stand for another season's announcement or a
+    later revision. Revision 0 (the original welcome) is acknowledged by
+    UserSeasonalThemeState.welcomed_at instead and never appears here.
+    Add-only: nothing updates or deletes a row except the person's own
+    account deletion or anonymisation. Environment-local for Home Migration."""
+
+    __tablename__ = "user_seasonal_welcome_acknowledgements"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "theme_key",
+            "season_starts_on",
+            "revision",
+            name="uq_user_seasonal_welcome_acknowledgement",
+        ),
+        CheckConstraint(
+            f"theme_key IN {APP_THEME_KEYS_SQL}", name="ck_user_seasonal_welcome_ack_key"
+        ),
+        CheckConstraint("revision >= 1", name="ck_user_seasonal_welcome_ack_revision"),
+        # PCC's aggregate count of the current revision's acknowledgements.
+        Index("ix_user_seasonal_welcome_ack_revision", "theme_key", "season_starts_on", "revision"),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    theme_key: Mapped[str] = mapped_column(String(40))
+    season_starts_on: Mapped[date] = mapped_column(Date)
+    revision: Mapped[int] = mapped_column(Integer)
+    acknowledged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class UserSeasonalEnablementGrant(UuidTimeMixin, Base):

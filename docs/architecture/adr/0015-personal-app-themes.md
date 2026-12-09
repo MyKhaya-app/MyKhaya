@@ -203,3 +203,37 @@ Classic as the fallback whenever the preferred theme is unavailable or no
 longer entitled.
 
 See [Personal app themes](../app-themes.md) ("Seasonal themes enablement").
+
+### Amendment: reissuing the seasonal welcome (Owner approval, 2026-12-08)
+
+**Context.** A welcome acknowledgement suppressed the welcome for the rest
+of the season. After an enablement action, people who had dismissed it
+could not be welcomed again without clearing their acknowledgement, which
+would destroy history.
+
+**Decision.**
+
+- A global announcement revision per seasonal theme and seasonal
+  occurrence (`platform_themes.welcome_revision`, scoped by
+  `welcome_revision_season_starts_on`). Revision 0 is the original welcome,
+  still acknowledged by `welcomed_at`. PCC's "Reissue welcome to all
+  eligible users" increments it, for Invite and Automatic only.
+- Individual, add-only acknowledgements for revisions 1 and later
+  (`user_seasonal_welcome_acknowledgements`), identified by theme,
+  occurrence and revision. Nothing is written per person at reissue time;
+  eligibility is decided when the welcome is offered.
+- Acknowledgements name the exact announcement; another season's or a
+  future revision is refused, and an earlier revision never stands for a
+  later one. PCC's reissue carries the reviewed season and revision.
+- Older clients (without `welcome_revisions=true`) keep exactly the
+  original welcome behaviour.
+- Targeted reissues to individual people are out of scope.
+
+**Consequences.** Additive migration `0140_seasonal_welcome_revisions`;
+new audit action `app_theme.welcome_reissued`; additive API fields
+(`welcome.revision`, `welcome_season_starts_on`, `welcome_revision`). A
+downgrade loses later-revision acknowledgements and may offer the original
+welcome again to people who only acknowledged a later revision.
+Seasonal-only: standard themes have no welcome and are unaffected.
+
+See [Personal app themes](../app-themes.md) ("Reissuing the seasonal welcome").

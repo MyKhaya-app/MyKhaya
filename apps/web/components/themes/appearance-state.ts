@@ -73,10 +73,16 @@ function parseWelcome(value: unknown): AppearanceWelcome | null {
   ) {
     return null;
   }
+  // Missing (an older server) or malformed: the original welcome.
+  const revision =
+    typeof welcome.revision === "number" && Number.isInteger(welcome.revision) && welcome.revision >= 0
+      ? welcome.revision
+      : 0;
   return {
     theme: welcome.theme,
     season_starts_on: welcome.season_starts_on,
     mode: welcome.mode,
+    revision,
     // Plain text, rendered as text only; bounded so a long override cannot
     // break the sheet.
     title: welcome.title.slice(0, 200),

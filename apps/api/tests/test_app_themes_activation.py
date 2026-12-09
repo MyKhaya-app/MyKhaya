@@ -562,6 +562,7 @@ async def test_the_welcome_lifecycle(
         "theme": "christmas",
         "season_starts_on": "2026-12-01",
         "mode": "automatic",
+        "revision": 0,
         "title": "It's Christmas! \U0001f384",
         "message": "Enjoy the Christmas Theme! \U0001f60a",
     }
@@ -937,7 +938,8 @@ async def test_the_welcome_can_never_be_rendered_as_an_email() -> None:
 
 def test_only_the_appearance_answer_renders_the_welcome_and_nothing_delivers_it() -> None:
     """Structural guarantee: the welcome template is referenced only by the
-    theme registry and the appearance response, and no module that calls
+    theme registry, the appearance response and PCC's read-only preview
+    (routers/platform_themes.py, rendered only), and no module that calls
     notify() (in-app, push, email) refers to it or to welcome templates."""
     import pathlib
 
@@ -950,6 +952,7 @@ def test_only_the_appearance_answer_renders_the_welcome_and_nothing_delivers_it(
     )
     assert referencing == [
         "notifications/default_templates.py",
+        "routers/platform_themes.py",
         "routers/users.py",
         "theme_admin.py",
         "themes.py",

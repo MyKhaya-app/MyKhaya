@@ -20,6 +20,9 @@ const AUTOMATIC: AppearanceWelcome = {
   message: "Enjoy the Christmas Theme! \u{1F60A}",
 };
 
+// The exact announcement presented: theme, season and revision.
+const ORIGINAL = { theme: "christmas", season_starts_on: "2026-12-01", revision: 0 };
+
 function offer(welcome: AppearanceWelcome | null, extra: Record<string, unknown> = {}) {
   theme.value = {
     status: "ready",
@@ -72,14 +75,14 @@ describe("Seasonal welcome", () => {
     offer(AUTOMATIC);
     const { unmount } = render(<SeasonalWelcome />);
     fireEvent.click(await screen.findByRole("button", { name: "Enjoy Christmas!" }));
-    expect(theme.update).toHaveBeenCalledWith({ acknowledgeWelcome: "christmas" });
+    expect(theme.update).toHaveBeenCalledWith({ acknowledgeWelcome: ORIGINAL });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     unmount();
 
     offer(AUTOMATIC);
     render(<SeasonalWelcome />);
     fireEvent.click(await screen.findByRole("button", { name: "Return to Classic" }));
-    expect(theme.update).toHaveBeenLastCalledWith({ acknowledgeWelcome: "christmas", selectedTheme: "classic" });
+    expect(theme.update).toHaveBeenLastCalledWith({ acknowledgeWelcome: ORIGINAL, selectedTheme: "classic" });
   });
 
   it("invite: Enable Christmas theme turns it on and chooses it; Maybe later only acknowledges", async () => {
@@ -87,7 +90,7 @@ describe("Seasonal welcome", () => {
     const { unmount } = render(<SeasonalWelcome />);
     fireEvent.click(await screen.findByRole("button", { name: "Enable Christmas theme" }));
     expect(theme.update).toHaveBeenCalledWith({
-      acknowledgeWelcome: "christmas",
+      acknowledgeWelcome: ORIGINAL,
       seasonalThemesEnabled: true,
       selectedTheme: "christmas",
     });
@@ -96,7 +99,7 @@ describe("Seasonal welcome", () => {
     offer({ ...AUTOMATIC, mode: "invite" });
     render(<SeasonalWelcome />);
     fireEvent.click(await screen.findByRole("button", { name: "Maybe later" }));
-    expect(theme.update).toHaveBeenLastCalledWith({ acknowledgeWelcome: "christmas" });
+    expect(theme.update).toHaveBeenLastCalledWith({ acknowledgeWelcome: ORIGINAL });
   });
 
   it("dismissing (Escape or Close) counts as seen, like Maybe later", async () => {
@@ -104,7 +107,7 @@ describe("Seasonal welcome", () => {
     render(<SeasonalWelcome />);
     await screen.findByRole("dialog");
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(theme.update).toHaveBeenCalledWith({ acknowledgeWelcome: "christmas" });
+    expect(theme.update).toHaveBeenCalledWith({ acknowledgeWelcome: ORIGINAL });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -196,6 +199,48 @@ describe("Seasonal welcome", () => {
     closeOther();
     expect(welcomeDialog()).toBeNull();
     expect(theme.update).not.toHaveBeenCalled();
+  });
+
+  it("a reissued revision is a new offer in the same open app, acknowledged by its revision", async () => {
+    offer({ ...AUTOMATIC, revision: 0 });
+    const { rerender } = render(<SeasonalWelcome />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enjoy Christmas!" }));
+    await waitFor(() => expect(welcomeDialog()).toBeNull());
+    // The provider's next answer (no reload, no sign-out) carries revision 2.
+    offer({ ...AUTOMATIC, revision: 2 });
+    rerender(<SeasonalWelcome />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enjoy Christmas!" }));
+    expect(theme.update).toHaveBeenLastCalledWith({
+      acknowledgeWelcome: { theme: "christmas", season_starts_on: "2026-12-01", revision: 2 },
+    });
+    await waitFor(() => expect(welcomeDialog()).toBeNull());
+    // The same revision again (a later answer) is not shown again here.
+    offer({ ...AUTOMATIC, revision: 2 });
+    rerender(<SeasonalWelcome />);
+    await act(async () => undefined);
+    expect(welcomeDialog()).toBeNull();
+  });
+
+  it("a failed acknowledgement is offered again from the next answer, never immediately", async () => {
+    theme.update.mockResolvedValueOnce({ ok: false, reason: "network" });
+    const presented = { ...AUTOMATIC, revision: 1 };
+    offer(presented);
+    const { rerender } = render(<SeasonalWelcome />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enjoy Christmas!" }));
+    await waitFor(() => expect(welcomeDialog()).toBeNull());
+    // Same answer still current: stays hidden (no loop).
+    rerender(<SeasonalWelcome />);
+    await act(async () => undefined);
+    expect(welcomeDialog()).toBeNull();
+    // A fresh answer still offering it: shown again, through the usual
+    // coordination with other sheets.
+    const closeOther = openOtherSheet();
+    offer({ ...presented });
+    rerender(<SeasonalWelcome />);
+    await act(async () => undefined);
+    expect(welcomeDialog()).toBeNull();
+    closeOther();
+    expect(await screen.findByRole("dialog", { name: /Christmas/ })).toBeInTheDocument();
   });
 
   it("renders PCC wording as text only", async () => {

@@ -658,7 +658,14 @@ describe("AppThemeProvider — saving preferences", () => {
     appearance.mockResolvedValue(answer());
     updateAppearance.mockResolvedValue(answer({ seasonal_themes_enabled: false, selected_theme: null, effective_theme: "classic" }));
     const results: unknown[] = [];
-    render(withUpdater({ acknowledgeWelcome: "christmas", selectedTheme: "classic" }, results));
+    render(withUpdater(
+        {
+          acknowledgeWelcome: { theme: "christmas", season_starts_on: "2026-12-01", revision: 3 },
+          selectedTheme: "classic",
+        },
+        results,
+      ),
+    );
     await flush();
     await click("save");
     await flush();
@@ -666,6 +673,8 @@ describe("AppThemeProvider — saving preferences", () => {
       home_id: "home-1",
       selected_theme: "classic",
       welcome_acknowledged: "christmas",
+      welcome_season_starts_on: "2026-12-01",
+      welcome_revision: 3,
     });
     expect(results).toEqual([{ ok: true }]);
   });

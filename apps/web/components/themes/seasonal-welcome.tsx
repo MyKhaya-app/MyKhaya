@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { ThemeKey } from "@mykhaya/shared-types";
+import type { AppearanceWelcome, ThemeKey } from "@mykhaya/shared-types";
 import { BottomSheet } from "../bottom-sheet";
 import { openDismissibleCount, subscribeDismissibles } from "../dismissal-stack";
 import { useOneShotOverlaysSettled } from "../one-shot-overlays";
@@ -27,15 +27,26 @@ import { presentationFor } from "./registry";
  *   where every BottomSheet registers while it is open), then appears by
  *   itself, without leaving Home. It listens only while pending.
  * - Never changes the native app icon.
+ * - Reissues (PCC "Reissue welcome"): the offer's identity is the theme,
+ *   season and announcement revision, so a reissued revision is a new offer
+ *   in an already-open app (picked up by the provider's existing refresh,
+ *   at most MAX_EVALUATION_TTL later), and the acknowledgement names exactly
+ *   the revision presented. If saving the acknowledgement fails, the sheet
+ *   is offered again from the next answer, through the same coordination.
  */
 export function SeasonalWelcome() {
   const theme = useAppTheme();
   const overlaysSettled = useOneShotOverlaysSettled();
-  const [handled, setHandled] = useState<string | null>(null);
+  // The offer the person answered. `answer` null: saved (or in flight), so
+  // that offer is never shown again here. Otherwise saving failed: hidden
+  // only while the same answer object is current, then offered again.
+  const [handled, setHandled] = useState<{ id: string; answer: AppearanceWelcome | null } | null>(null);
   const [shownId, setShownId] = useState<string | null>(null);
   const welcome = theme.status === "ready" ? theme.welcome : null;
-  const id = welcome ? `${welcome.theme}:${welcome.season_starts_on}` : null;
-  const pending = id !== null && handled !== id && shownId !== id;
+  const id = welcome ? `${welcome.theme}:${welcome.season_starts_on}:${welcome.revision ?? 0}` : null;
+  const isHandled =
+    handled !== null && handled.id === id && (handled.answer === null || handled.answer === welcome);
+  const pending = id !== null && !isHandled && shownId !== id;
   // Other open sheets, watched only while the offer is pending. Once the
   // welcome is showing it stops listening, so its own sheet never counts.
   const openSheets = useSyncExternalStore(
@@ -48,7 +59,7 @@ export function SeasonalWelcome() {
     if (pending && overlaysSettled && openSheets === 0) setShownId(id);
   }, [pending, overlaysSettled, openSheets, id]);
 
-  if (!welcome || !id || handled === id || shownId !== id) return null;
+  if (!welcome || !id || isHandled || shownId !== id) return null;
 
   const name = theme.themes.find((option) => option.key === welcome.theme)?.name ?? "Seasonal";
   const Artwork = presentationFor(welcome.theme).HomeHeroDecoration;
@@ -56,13 +67,26 @@ export function SeasonalWelcome() {
   async function respond(change: { enable?: boolean; classic?: boolean }) {
     if (!welcome) return;
     const key: ThemeKey = welcome.theme;
-    // Hidden at once; if saving fails it is simply offered again later.
-    setHandled(id);
-    await theme.update({
-      acknowledgeWelcome: key,
+    const presented = welcome;
+    const answered = id;
+    if (!answered) return;
+    // Hidden at once.
+    setHandled({ id: answered, answer: null });
+    const result = await theme.update({
+      acknowledgeWelcome: {
+        theme: presented.theme,
+        season_starts_on: presented.season_starts_on,
+        revision: presented.revision ?? 0,
+      },
       ...(change.enable ? { seasonalThemesEnabled: true, selectedTheme: key } : {}),
       ...(change.classic ? { selectedTheme: "classic" as ThemeKey } : {}),
     });
+    if (!result.ok) {
+      // Not recorded: offer it again from the next answer, waiting again
+      // for other sheets and the native prompts.
+      setHandled({ id: answered, answer: presented });
+      setShownId(null);
+    }
   }
 
   const invite = welcome.mode === "invite";

@@ -515,18 +515,26 @@ export class MyKhayaClient {
   me = () => this.request<User>("/users/me");
   /** The signed-in person's own app theme, evaluated in the active Home
    * (its entitlement decides seasonal eligibility). 404 means the App Themes
-   * capability is switched off: callers show Classic, not an error. */
+   * capability is switched off: callers show Classic, not an error.
+   *
+   * welcome_revisions=true declares that this client acknowledges a seasonal
+   * welcome by its season and revision (welcome_season_starts_on /
+   * welcome_revision), so the server may offer a reissued welcome. Older
+   * clients omit it and are only ever offered the original welcome. */
   appearance = (homeId: string | null) =>
     this.request<import("@mykhaya/shared-types").Appearance>(
       homeId
-        ? `/users/me/appearance?home_id=${encodeURIComponent(homeId)}`
-        : "/users/me/appearance",
+        ? `/users/me/appearance?home_id=${encodeURIComponent(homeId)}&welcome_revisions=true`
+        : "/users/me/appearance?welcome_revisions=true",
     );
   updateAppearance = (body: import("@mykhaya/shared-types").AppearanceUpdate) =>
-    this.request<import("@mykhaya/shared-types").Appearance>("/users/me/appearance", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    });
+    this.request<import("@mykhaya/shared-types").Appearance>(
+      "/users/me/appearance?welcome_revisions=true",
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      },
+    );
   buildInfo = () =>
     this.request<{
       version: string;

@@ -472,6 +472,10 @@
 .pcc-root .cc-theme-enablement-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pcc-root .cc-theme-enablement-action { color: var(--cc-text-muted); font-size: .78rem; margin: 0; }
 .pcc-root .cc-theme-help { font-size: .8rem; }
+.pcc-root .cc-theme-welcome-preview { background: var(--cc-surface-muted); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); display: grid; gap: .2rem; margin: .75rem 0 0; padding: .65rem .8rem; }
+.pcc-root .cc-theme-welcome-preview p { margin: 0; white-space: pre-wrap; }
+.pcc-root .cc-theme-welcome-preview figcaption { font-size: .78rem; margin-top: .25rem; }
+.pcc-root .cc-theme-welcome-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem .75rem; margin-top: .75rem; }
 .pcc-root .cc-theme-help > summary { align-items: center; color: var(--cc-primary); cursor: pointer; display: inline-flex; gap: .3rem; font-weight: 600; }
 .pcc-root .cc-theme-help > summary:focus-visible { outline: 3px solid var(--cc-focus-ring); outline-offset: 2px; }
 .pcc-root .cc-theme-help > ul { color: var(--cc-text-muted); display: grid; gap: .3rem; margin: .5rem 0 0; padding-left: 1.1rem; }

@@ -51,10 +51,13 @@ from mykhaya.models import (
     Group,
     HomeSubscription,
     Membership,
+    PlatformAdministrator,
     PlatformSetting,
     PlatformTheme,
     PlatformThemeWindow,
     UserSeasonalEnablementGrant,
+    UserSeasonalThemeState,
+    UserSeasonalWelcomeAcknowledgement,
     UserThemePreference,
 )
 from mykhaya.themes import (
@@ -74,9 +77,11 @@ from mykhaya.themes import (
     ThemeWindowError,
     WindowKind,
     availability,
+    current_welcome_revision,
     effective_activation_mode,
     next_season_of,
     parse_enablement_policy,
+    season_of,
     validate_window,
 )
 
@@ -304,6 +309,155 @@ class ActivationChange:
     mode: ActivationMode
     season: date | None
     welcome_enabled: bool
+
+
+@dataclass(frozen=True)
+class WelcomeReissue:
+    season: date
+    previous_revision: int
+    revision: int
+    reissued_at: datetime
+
+
+def _welcome_state(
+    row: PlatformTheme | None, windows: tuple[AvailabilityWindow, ...]
+) -> ThemeState:
+    stored = ActivationMode(row.activation_mode) if row is not None else ActivationMode.manual
+    return ThemeState(
+        enabled=bool(row.enabled) if row is not None else False,
+        windows=windows,
+        activation_mode=stored,
+        activation_season_starts_on=row.activation_season_starts_on if row is not None else None,
+        welcome_enabled=bool(row.welcome_enabled) if row is not None else False,
+        welcome_revision=int(row.welcome_revision or 0) if row is not None else 0,
+        welcome_revision_season_starts_on=(
+            row.welcome_revision_season_starts_on if row is not None else None
+        ),
+    )
+
+
+def reissue_refusal(theme: ThemeKey, state: ThemeState, today: date) -> str | None:
+    """Why the welcome cannot be reissued today, or None when it can.
+
+    Only a welcome that can currently be offered: the theme is enabled and
+    available, in a season under Invite or Automatic (never Manual), and
+    under Automatic the welcome is switched on."""
+    definition = THEMES[theme]
+    if definition.welcome_template is None:
+        return f"{definition.name} has no welcome wording."
+    if not state.enabled:
+        return f"{definition.name} is switched off."
+    season = season_of(theme, today)
+    if season is None or availability(theme, state, today) is None:
+        return f"{definition.name} is not available today."
+    mode = effective_activation_mode(theme, state, today)
+    if mode == ActivationMode.manual:
+        return "Reissuing needs Invite or Automatic activation for this season."
+    if mode == ActivationMode.automatic and not state.welcome_enabled:
+        return "The welcome is switched off for Automatic activation."
+    return None
+
+
+async def welcome_status(
+    db: AsyncSession, theme: ThemeKey, row: PlatformTheme | None, today: date
+) -> dict[str, object]:
+    """The welcome announcement as PCC shows it: the revision in force for
+    the current season, the aggregate number of acknowledgements of that
+    revision (acknowledgements only, not deliveries or the eligible
+    population), the last reissue and whether a reissue is possible now."""
+    windows = tuple(window for _, window in await theme_windows(db, theme))
+    state = _welcome_state(row, windows)
+    season = season_of(theme, today)
+    revision = current_welcome_revision(state, season) if season is not None else 0
+    acknowledgements = 0
+    if season is not None:
+        if revision == 0:
+            acknowledgements = int(
+                await db.scalar(
+                    select(func.count())
+                    .select_from(UserSeasonalThemeState)
+                    .where(
+                        UserSeasonalThemeState.theme_key == theme.value,
+                        UserSeasonalThemeState.season_starts_on == season,
+                        UserSeasonalThemeState.welcomed_at.is_not(None),
+                    )
+                )
+                or 0
+            )
+        else:
+            acknowledgements = int(
+                await db.scalar(
+                    select(func.count())
+                    .select_from(UserSeasonalWelcomeAcknowledgement)
+                    .where(
+                        UserSeasonalWelcomeAcknowledgement.theme_key == theme.value,
+                        UserSeasonalWelcomeAcknowledgement.season_starts_on == season,
+                        UserSeasonalWelcomeAcknowledgement.revision == revision,
+                    )
+                )
+                or 0
+            )
+    current_reissue = revision > 0 and row is not None
+    reissued_by = None
+    if current_reissue and row is not None and row.welcome_reissued_by is not None:
+        reissued_by = await db.scalar(
+            select(PlatformAdministrator.display_name).where(
+                PlatformAdministrator.id == row.welcome_reissued_by
+            )
+        )
+    return {
+        "season_starts_on": season.isoformat() if season is not None else None,
+        "revision": revision,
+        "acknowledgements": acknowledgements,
+        "reissued_at": (
+            row.welcome_reissued_at.isoformat()
+            if current_reissue and row is not None and row.welcome_reissued_at is not None
+            else None
+        ),
+        "reissued_by": reissued_by if current_reissue else None,
+        "reissue_refusal": reissue_refusal(theme, state, today),
+    }
+
+
+async def reissue_welcome(
+    db: AsyncSession,
+    theme: ThemeKey,
+    administrator_id: uuid.UUID,
+    now: datetime,
+    today: date,
+    expected_season: date,
+    expected_revision: int,
+) -> WelcomeReissue:
+    """Reissue the seasonal welcome to everyone eligible: one new revision
+    for the current seasonal occurrence. The caller audits and commits.
+
+    Writes nothing per person: eligibility is evaluated when the welcome is
+    offered. Never changes the theme switch, windows, activation, welcome
+    switch, wording, anyone's preference, grant, opt-out or earlier
+    acknowledgement. The theme row is locked (lock_theme_row) and the
+    reviewed season and revision must still be current, so concurrent or
+    repeated confirmations add exactly one revision, and a review from
+    another season can never reissue this one."""
+    row = await lock_theme_row(db, theme)
+    windows = tuple(window for _, window in await theme_windows(db, theme))
+    state = _welcome_state(row, windows)
+    refusal = reissue_refusal(theme, state, today)
+    if refusal is not None:
+        raise ThemeAdminError(409, refusal)
+    season = season_of(theme, today)
+    assert season is not None
+    previous = current_welcome_revision(state, season)
+    if expected_season != season or expected_revision != previous:
+        raise ThemeAdminError(
+            409, "The welcome announcement has changed since you reviewed it. Review it again."
+        )
+    row.welcome_revision = previous + 1
+    row.welcome_revision_season_starts_on = season
+    row.welcome_reissued_at = now
+    row.welcome_reissued_by = administrator_id
+    row.updated_by = administrator_id
+    await db.flush()
+    return WelcomeReissue(season, previous, previous + 1, now)
 
 
 def activation_status(theme: ThemeKey, row: PlatformTheme | None, today: date) -> dict[str, object]:

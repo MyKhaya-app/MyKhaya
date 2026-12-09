@@ -38,6 +38,7 @@ from mykhaya.entitlements import PLAN_DEFINITIONS
 from mykhaya.models import FeatureFlag, FeatureKey, PlatformSetting, PlatformTheme
 from mykhaya.module_registry import module_definition
 from mykhaya.notifications.quiet_hours import effective_timezone
+from mykhaya.notifications.templates import render_notification
 from mykhaya.platform_audit import platform_audit
 from mykhaya.platform_schemas import SensitiveActionRequest
 from mykhaya.platform_security import PlatformContext, require_recent_auth, require_roles
@@ -50,10 +51,12 @@ from mykhaya.theme_admin import (
     change_window,
     enablement_impact,
     policy_value,
+    reissue_welcome,
     set_activation,
     set_enablement_mode,
     set_theme_enabled,
     theme_windows,
+    welcome_status,
     window_values,
 )
 from mykhaya.themes import (
@@ -90,6 +93,16 @@ class ThemeActivationUpdate(SensitiveActionRequest):
     # Automatic activation only: also show the seasonal welcome. Invitation
     # always shows it (the welcome is the invitation).
     welcome_enabled: bool = False
+
+
+class ThemeWelcomeReissue(SensitiveActionRequest):
+    """Reissue the seasonal welcome to everyone eligible. The season and
+    revision reviewed must still be current (otherwise 409, nothing
+    changes), so a repeated or concurrent confirmation, or a review from an
+    earlier season, can never add an unintended revision."""
+
+    expected_season_starts_on: date
+    expected_revision: int = Field(ge=0)
 
 
 class ThemeWindowRequest(SensitiveActionRequest):
@@ -175,6 +188,17 @@ async def _theme_payload(
     reason, available_from = availability_reason(key, state, today, entitled=True)
     occurrence = availability(key, state, today)
     activation = activation_status(key, row, today)
+    welcome = await welcome_status(db, key, row, today)
+    if definition.welcome_template is not None:
+        # The resolved wording people are shown (existing template registry,
+        # override-aware, rendered only). Edited in Notifications → Templates.
+        title, message = await render_notification(
+            db, definition.welcome_template, {"theme_name": definition.name}
+        )
+        welcome["preview"] = {"title": title, "message": message}
+    else:
+        welcome["preview"] = None
+    activation["welcome"] = welcome
     base["activation_policy"] = policy_names[ActivationMode(str(activation["effective_mode"]))]
     window_rows = []
     for stored, window in windows:
@@ -530,6 +554,65 @@ async def update_theme_activation(
             "activation_mode": change.mode.value,
             "season_starts_on": _iso(change.season),
             "welcome_enabled": change.welcome_enabled,
+        },
+    )
+    await db.commit()
+    return await _theme_payload(db, key, now, settings)
+
+
+@router.post("/{theme_key}/welcome/reissue")
+async def reissue_theme_welcome(
+    theme_key: str,
+    body: ThemeWelcomeReissue,
+    request: Request,
+    context: PlatformContext = Depends(require_roles(*OPERATORS)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Reissue a seasonal theme's welcome to all eligible users: a new
+    announcement revision for the current season, offered to everyone the
+    welcome rules select when they are next evaluated (eligibility is
+    decided then, not now). Invite or Automatic only. Never changes
+    entitlement, the seasonal themes switch, grants, activation, the welcome
+    switch or wording, opt-outs, choices, windows or any native app icon."""
+    require_recent_auth(context, settings)
+    key = _theme(theme_key)
+    if not THEMES[key].seasonal:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{THEMES[key].name} has no welcome.")
+    now = themes.utc_now()
+    zone = effective_timezone(None, settings.default_timezone)
+    try:
+        reissue = await reissue_welcome(
+            db,
+            key,
+            context.administrator.id,
+            now,
+            now.astimezone(zone).date(),
+            body.expected_season_starts_on,
+            body.expected_revision,
+        )
+    except ThemeAdminError as exc:
+        await db.rollback()
+        raise _refusal(exc) from exc
+    row = await db.scalar(select(PlatformTheme).where(PlatformTheme.theme_key == key.value))
+    platform_audit(
+        db,
+        request,
+        context,
+        "app_theme.welcome_reissued",
+        "app_theme",
+        target_id=row.id if row is not None else None,
+        reason=body.reason,
+        previous={
+            "theme": key.value,
+            "season_starts_on": _iso(reissue.season),
+            "welcome_revision": reissue.previous_revision,
+        },
+        new={
+            "theme": key.value,
+            "season_starts_on": _iso(reissue.season),
+            "welcome_revision": reissue.revision,
+            "reissued_at": _iso(reissue.reissued_at),
         },
     )
     await db.commit()

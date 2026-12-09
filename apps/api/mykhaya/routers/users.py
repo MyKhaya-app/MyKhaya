@@ -137,6 +137,7 @@ async def _appearance_response(db: AsyncSession, value: Appearance) -> Appearanc
             theme=value.welcome.theme,
             season_starts_on=value.welcome.season_starts_on,
             mode=value.welcome.mode,
+            revision=value.welcome.revision,
             title=title,
             message=message,
         )
@@ -171,6 +172,7 @@ async def _appearance_response(db: AsyncSession, value: Appearance) -> Appearanc
 async def my_appearance(
     response: Response,
     home_id: uuid.UUID | None = Query(default=None),
+    welcome_revisions: bool = Query(default=False),
     auth: AuthContext = Depends(auth_context),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -179,12 +181,18 @@ async def my_appearance(
     (`home_id`), whose seasonal-themes entitlement decides eligibility.
     Adults and managed children alike: a theme is cosmetic and grants nothing.
     Without `home_id`, or for a Home the person is not entitled in, every
-    seasonal theme is locked and the effective theme is Classic."""
+    seasonal theme is locked and the effective theme is Classic.
+
+    `welcome_revisions=true` declares that the client acknowledges a welcome
+    by its season and revision, so it may be offered a reissued welcome.
+    Without it (older clients) only the original welcome is offered."""
     await _require_app_themes(db)
     # Personal, time-bounded state: never stored by a shared cache.
     response.headers["Cache-Control"] = "no-store"
     zone = effective_timezone(auth.user.timezone, settings.default_timezone)
-    value = await appearance_for_user(db, auth.user.id, zone, home_id)
+    value = await appearance_for_user(
+        db, auth.user.id, zone, home_id, welcome_revisions=welcome_revisions
+    )
     # Persists a selection cleared because the entitlement was lost.
     await db.commit()
     return await _appearance_response(db, value)
@@ -195,6 +203,7 @@ async def update_my_appearance(
     body: AppearanceUpdate,
     request: Request,
     response: Response,
+    welcome_revisions: bool = Query(default=False),
     auth: AuthContext = Depends(auth_context),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -213,6 +222,9 @@ async def update_my_appearance(
             selected_theme_given="selected_theme" in body.model_fields_set,
             home_id=body.home_id,
             welcome_acknowledged=body.welcome_acknowledged,
+            welcome_season_starts_on=body.welcome_season_starts_on,
+            welcome_revision=body.welcome_revision,
+            welcome_revisions=welcome_revisions,
         )
     except ThemeSelectionError as exc:
         await db.rollback()
@@ -231,6 +243,7 @@ async def update_my_appearance(
         seasonal_themes_source=value.seasonal_themes_source.value,
         effective_theme=value.effective_theme.value,
         welcome_acknowledged=body.welcome_acknowledged is not None,
+        welcome_revision=body.welcome_revision,
     )
     return await _appearance_response(db, value)
 

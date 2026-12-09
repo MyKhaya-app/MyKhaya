@@ -85,6 +85,21 @@ type ThemeActivation = {
   next_season_starts_on: string | null;
   welcome_enabled: boolean;
   welcome_template: string | null;
+  // Optional for older servers without welcome reissues.
+  welcome?: ThemeWelcome;
+};
+
+// The seasonal welcome announcement for the current season (Owner approval
+// 2026-12-08). `acknowledgements` counts acknowledgements of this revision
+// only: not deliveries, impressions or the eligible population.
+type ThemeWelcome = {
+  season_starts_on: string | null;
+  revision: number;
+  acknowledgements: number;
+  reissued_at: string | null;
+  reissued_by: string | null;
+  reissue_refusal: string | null;
+  preview: { title: string; message: string } | null;
 };
 
 const MODE_LABEL: Record<ActivationMode, string> = {
@@ -163,6 +178,7 @@ type WindowDraft = {
 type Pending =
   | { action: "enable" | "disable"; theme: PlatformThemeRow }
   | { action: "activation"; theme: PlatformThemeRow; mode: ActivationMode; welcome: boolean }
+  | { action: "reissue"; theme: PlatformThemeRow; welcome: ThemeWelcome }
   | { action: "create" | "update"; theme: PlatformThemeRow; windowId: string | null; draft: WindowDraft }
   | { action: "delete"; theme: PlatformThemeRow; window: ThemeWindow };
 
@@ -396,6 +412,17 @@ export default function PlatformThemesPage() {
             });
             setMessage(
               `${change.theme.name} activation is now ${MODE_LABEL[change.mode]} and the change was audited. Nobody's own choice, opt-out or icon was changed.`,
+            );
+          } else if (change.action === "reissue") {
+            // The reviewed season and revision: refused (nothing changes) if
+            // either has moved on since this review.
+            await platformApi.post(`/themes/${theme}/welcome/reissue`, {
+              ...body,
+              expected_season_starts_on: change.welcome.season_starts_on,
+              expected_revision: change.welcome.revision,
+            });
+            setMessage(
+              `The ${change.theme.name} welcome was reissued and the action was audited. Eligible people see it the next time MyKhaya checks their theme.`,
             );
           } else if (change.action === "enable" || change.action === "disable") {
             await platformApi.put(`/themes/${theme}`, { ...body, enabled: change.action === "enable" });
@@ -642,6 +669,7 @@ export default function PlatformThemesPage() {
                 canManage={canManage}
                 onToggle={(action) => { setMessage(""); setPending({ action, theme: selectedTheme }); }}
                 onActivation={(mode, welcome) => { setMessage(""); setPending({ action: "activation", theme: selectedTheme, mode, welcome }); }}
+                onReissue={(welcome) => { setMessage(""); setPending({ action: "reissue", theme: selectedTheme, welcome }); }}
                 onAdd={() => openEditor(selectedTheme, null)}
                 onEdit={(window) => openEditor(selectedTheme, window)}
                 onDelete={(window) => { setMessage(""); setPending({ action: "delete", theme: selectedTheme, window }); }}
@@ -733,6 +761,7 @@ export default function PlatformThemesPage() {
           variant={pending.action === "disable" || pending.action === "delete" ? "destructive" : "default"}
           title={confirmTitle(pending)}
           description={confirmDescription(pending, overview?.max_propagation_minutes ?? 15)}
+          extraFields={pending.action === "reissue" ? reissueDetails(pending, timezone) : undefined}
           confirmLabel={confirmLabel(pending)}
           onConfirm={(formData) => {
             const raw = formData.get("audit_reason");
@@ -769,6 +798,8 @@ function confirmTitle(pending: Pending): string {
   switch (pending.action) {
     case "activation":
       return `Set ${pending.theme.name} activation to ${MODE_LABEL[pending.mode]}`;
+    case "reissue":
+      return `Reissue the ${pending.theme.name} welcome to all eligible users`;
     case "enable":
       return `Enable ${pending.theme.name}`;
     case "disable":
@@ -786,6 +817,8 @@ function confirmLabel(pending: Pending): string {
   switch (pending.action) {
     case "activation":
       return "Save activation";
+    case "reissue":
+      return "Reissue welcome";
     case "enable":
       return "Enable theme";
     case "disable":
@@ -801,6 +834,14 @@ function confirmDescription(pending: Pending, minutes: number) {
   switch (pending.action) {
     case "activation":
       return activationDescription(pending, minutes);
+    case "reissue":
+      return (
+        <>
+          Everyone eligible for the {pending.theme.name} welcome is offered it again on Home, within {minutes} minutes,
+          including people who already acknowledged it. Who is eligible is decided when it is offered to them, not now,
+          so no exact number of recipients can be given. Older app versions keep showing only the original welcome.
+        </>
+      );
     case "disable":
       return (
         <>
@@ -1027,6 +1068,133 @@ function SeasonalEnablementControl({
   );
 }
 
+function welcomeRevisionLabel(revision: number): string {
+  return revision === 0 ? "Original (revision 0)" : `Revision ${revision}`;
+}
+
+function reissueDetails(pending: Extract<Pending, { action: "reissue" }>, timezone: string) {
+  const { welcome } = pending;
+  return (
+    <>
+      <dl className="cc-theme-impact" aria-label="Welcome announcement">
+        <div>
+          <dt>Season</dt>
+          <dd>{welcome.season_starts_on ? localDate(welcome.season_starts_on) : "—"}</dd>
+        </div>
+        <div>
+          <dt>Current announcement</dt>
+          <dd>{welcomeRevisionLabel(welcome.revision)}</dd>
+        </div>
+        <div>
+          <dt>After reissue</dt>
+          <dd>
+            <strong>Revision {welcome.revision + 1}</strong>
+          </dd>
+        </div>
+        <div>
+          <dt>Acknowledgements of the current announcement</dt>
+          <dd>{welcome.acknowledgements.toLocaleString("en-GB")}</dd>
+        </div>
+      </dl>
+      {welcome.preview && (
+        <figure className="cc-theme-welcome-preview" aria-label="Welcome wording">
+          <strong>{welcome.preview.title}</strong>
+          <p>{welcome.preview.message}</p>
+        </figure>
+      )}
+      <p className="muted">
+        Not offered to people who switched seasonal themes off themselves (unless an &ldquo;Enable for all eligible
+        users&rdquo; action covers them), who returned to Classic this season, or who are not eligible in the Home they
+        are using. Nothing else changes: no one&apos;s setting, chosen theme, opt-out, earlier acknowledgement, plan or app
+        icon.
+        {welcome.reissued_at && ` Last reissued ${instant(welcome.reissued_at, timezone)}.`}
+      </p>
+      <label className="cc-theme-ack">
+        <input type="checkbox" name="reissue_acknowledged" required />
+        <span>I understand everyone eligible will see the welcome again, including people who already dismissed it.</span>
+      </label>
+    </>
+  );
+}
+
+/**
+ * The seasonal welcome announcement for this season: compact, read-only
+ * except for the reviewed reissue action. The wording is the existing
+ * template (Notifications → Templates); editing it, or changing activation
+ * or the welcome switch, never reissues anything.
+ */
+function WelcomeAnnouncement({
+  theme,
+  activation,
+  welcome,
+  timezone,
+  canManage,
+  onReissue,
+}: {
+  theme: PlatformThemeRow;
+  activation: ThemeActivation;
+  welcome: ThemeWelcome;
+  timezone: string;
+  canManage: boolean;
+  onReissue: (welcome: ThemeWelcome) => void;
+}) {
+  const shown =
+    activation.effective_mode === "invite"
+      ? "Shown (Invite)"
+      : activation.effective_mode === "automatic"
+        ? activation.welcome_enabled
+          ? "Shown (Automatic)"
+          : "Off for Automatic"
+        : "Not shown (Manual)";
+  return (
+    <CcSection
+      title="Welcome announcement"
+      description={`The ${theme.name} welcome for ${welcome.season_starts_on ? `the season starting ${localDate(welcome.season_starts_on)}` : "its season"}.`}
+    >
+      <CcMetadataGrid dense>
+        <CcMetadataItem label="Welcome">{shown}</CcMetadataItem>
+        <CcMetadataItem label="Announcement">{welcomeRevisionLabel(welcome.revision)}</CcMetadataItem>
+        <CcMetadataItem label="Acknowledgements (this announcement)">
+          {welcome.acknowledgements.toLocaleString("en-GB")}
+        </CcMetadataItem>
+        <CcMetadataItem label="Last reissued">
+          {welcome.reissued_at
+            ? `${instant(welcome.reissued_at, timezone)}${welcome.reissued_by ? ` by ${welcome.reissued_by}` : ""}`
+            : "Not reissued this season"}
+        </CcMetadataItem>
+      </CcMetadataGrid>
+      {welcome.preview && (
+        <figure className="cc-theme-welcome-preview" aria-label="Welcome wording preview">
+          <strong>{welcome.preview.title}</strong>
+          <p>{welcome.preview.message}</p>
+          <figcaption className="muted">
+            Edit the wording in <Link href="/notifications/templates">Notifications → Templates</Link>. Editing it does
+            not reissue the welcome.
+          </figcaption>
+        </figure>
+      )}
+      {canManage && (
+        <div className="cc-theme-welcome-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => onReissue(welcome)}
+            disabled={welcome.reissue_refusal !== null}
+            aria-describedby={welcome.reissue_refusal ? "welcome-reissue-refusal" : undefined}
+          >
+            Review reissue…
+          </button>
+          {welcome.reissue_refusal && (
+            <span className="muted" id="welcome-reissue-refusal">
+              {welcome.reissue_refusal}
+            </span>
+          )}
+        </div>
+      )}
+    </CcSection>
+  );
+}
+
 function seasonLabel(value: string | null): string {
   if (!value) return "its season";
   return `the season starting ${localDate(value)}`;
@@ -1139,6 +1307,7 @@ function ThemeConfiguration({
   canManage,
   onToggle,
   onActivation,
+  onReissue,
   onAdd,
   onEdit,
   onDelete,
@@ -1150,6 +1319,7 @@ function ThemeConfiguration({
   canManage: boolean;
   onToggle: (action: "enable" | "disable") => void;
   onActivation: (mode: ActivationMode, welcome: boolean) => void;
+  onReissue: (welcome: ThemeWelcome) => void;
   onAdd: () => void;
   onEdit: (window: ThemeWindow) => void;
   onDelete: (window: ThemeWindow) => void;
@@ -1187,6 +1357,7 @@ function ThemeConfiguration({
       {tabs.map((tab) => (
         <div key={tab.id} id={`theme-panel-${tab.id}`} role="tabpanel" aria-labelledby={`theme-tab-${tab.id}`} className="cc-theme-tabpanel" tabIndex={0} hidden={activeTab !== tab.id}>
           {tab.id === "activation" && !theme.protected && theme.activation && <ActivationControl theme={theme} activation={theme.activation} canManage={canManage} onChange={onActivation} />}
+          {tab.id === "activation" && !theme.protected && theme.activation?.welcome && theme.activation.welcome_template && <WelcomeAnnouncement theme={theme} activation={theme.activation} welcome={theme.activation.welcome} timezone={overview.reference_timezone} canManage={canManage} onReissue={onReissue} />}
           {tab.id === "schedule" && !theme.protected && <CcSection title="Availability windows" description={`Allowed: ${permittedLabel(theme)} Start included, end not included, in each person's local date. Reference timezone: ${overview.reference_timezone}.`} actions={canManage ? <button type="button" className="secondary cc-action" onClick={onAdd} disabled={theme.max_windows !== undefined && theme.windows.length >= theme.max_windows}><Plus aria-hidden size={16} /> Add window</button> : undefined}><CcTable columns={windowColumns} rows={theme.windows} rowKey={(window) => window.id} caption={`${theme.name} availability windows`} emptyMessage={<span><CalendarRange aria-hidden size={16} /> No windows. {theme.name} cannot be chosen until one is added.</span>} /></CcSection>}
           {tab.id === "activation" && theme.protected && <p className="muted">Classic is the default presentation for everyone. It has no activation mode.</p>}
           {tab.id === "schedule" && theme.protected && <p className="muted">Classic is permanent and has no availability windows.</p>}

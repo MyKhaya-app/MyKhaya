@@ -91,8 +91,9 @@ export interface AppThemeState {
 export type AppThemeChange = {
   seasonalThemesEnabled?: boolean;
   selectedTheme?: ThemeKey | null;
-  /** Acknowledge this theme's seasonal welcome (idempotent, this season). */
-  acknowledgeWelcome?: ThemeKey;
+  /** Acknowledge exactly the seasonal welcome presented: its theme, season
+   * and announcement revision (idempotent). */
+  acknowledgeWelcome?: Pick<AppearanceWelcome, "theme" | "season_starts_on" | "revision">;
 };
 
 /**
@@ -392,7 +393,11 @@ function useAppThemeState(): AppThemeContextValue {
       const body: AppearanceUpdate = { home_id: homeFromKey(requestKey) };
       if (change.seasonalThemesEnabled !== undefined) body.seasonal_themes_enabled = change.seasonalThemesEnabled;
       if ("selectedTheme" in change) body.selected_theme = change.selectedTheme ?? null;
-      if (change.acknowledgeWelcome) body.welcome_acknowledged = change.acknowledgeWelcome;
+      if (change.acknowledgeWelcome) {
+        body.welcome_acknowledged = change.acknowledgeWelcome.theme;
+        body.welcome_season_starts_on = change.acknowledgeWelcome.season_starts_on;
+        body.welcome_revision = change.acknowledgeWelcome.revision ?? 0;
+      }
       setUpdating(true);
       const promise: Promise<AppThemeUpdateResult> = Promise.resolve()
         .then(() => api.updateAppearance(body))

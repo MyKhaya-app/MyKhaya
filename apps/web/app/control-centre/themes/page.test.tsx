@@ -483,6 +483,92 @@ describe("Platform → Themes — activation (ADR 0015 amendment)", () => {
     expect(within(christmas).queryByRole("button", { name: "Review change" })).not.toBeInTheDocument();
   });
 
+  const REISSUABLE = {
+    ...MANUAL,
+    mode: "automatic",
+    season_starts_on: "2026-12-01",
+    effective_mode: "automatic",
+    welcome_enabled: true,
+    welcome: {
+      season_starts_on: "2026-12-01",
+      revision: 1,
+      acknowledgements: 42,
+      reissued_at: "2026-12-09T10:00:00Z",
+      reissued_by: "Ops Admin",
+      reissue_refusal: null,
+      preview: { title: "It's Christmas! \u{1F384}", message: "Enjoy the Christmas Theme!" },
+    },
+  };
+
+  it("shows the welcome announcement compactly with its acknowledgements and wording", async () => {
+    get.mockResolvedValue(overview({ christmas: { enabled: true, activation: REISSUABLE } }));
+    render(<PlatformThemesPage />);
+    const christmas = await findCard("Christmas");
+    const section = (await within(christmas).findByRole("heading", { name: "Welcome announcement" })).closest("section");
+    expect(section).not.toBeNull();
+    const announcement = within(section as HTMLElement);
+    expect(announcement.getByText("Shown (Automatic)")).toBeInTheDocument();
+    expect(announcement.getByText("Revision 1")).toBeInTheDocument();
+    // Clearly acknowledgements of this announcement, never deliveries.
+    expect(announcement.getByText("Acknowledgements (this announcement)")).toBeInTheDocument();
+    expect(announcement.getByText("42")).toBeInTheDocument();
+    expect(announcement.getByText(/by Ops Admin/)).toBeInTheDocument();
+    expect(announcement.getByText("It's Christmas! \u{1F384}")).toBeInTheDocument();
+    expect(announcement.getByRole("link", { name: "Notifications → Templates" })).toHaveAttribute(
+      "href",
+      "/notifications/templates",
+    );
+    expect(announcement.queryByText(/deliver|impression/i)).toBeNull();
+  });
+
+  it("reissues exactly the reviewed season and revision after a reason and acknowledgement", async () => {
+    const user = userEvent.setup();
+    get.mockResolvedValue(overview({ christmas: { enabled: true, activation: REISSUABLE } }));
+    post.mockResolvedValue({});
+    render(<PlatformThemesPage />);
+    const christmas = await findCard("Christmas");
+    await user.click(await within(christmas).findByRole("button", { name: "Review reissue…" }));
+    const dialog = screen.getByRole("dialog", { name: "Reissue the Christmas welcome to all eligible users" });
+    expect(within(dialog).getByText("Revision 2")).toBeInTheDocument();
+    expect(within(dialog).getByText(/no exact number of recipients can be given/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/returned to Classic this season/)).toBeInTheDocument();
+    await user.type(within(dialog).getByRole("textbox"), "Reissue after the welcome fix");
+    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("button", { name: "Reissue welcome" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/themes/christmas/welcome/reissue", {
+        expected_season_starts_on: "2026-12-01",
+        expected_revision: 1,
+        reason: "Reissue after the welcome fix",
+        confirmed: true,
+      }),
+    );
+    // Reissuing never changes activation or the theme switch.
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("explains why the welcome cannot be reissued, and hides the action from read-only roles", async () => {
+    const refused = {
+      ...REISSUABLE,
+      mode: "manual",
+      season_starts_on: null,
+      effective_mode: "manual",
+      welcome: { ...REISSUABLE.welcome, reissue_refusal: "Reissuing needs Invite or Automatic activation for this season." },
+    };
+    get.mockResolvedValue(overview({ christmas: { enabled: true, activation: refused } }));
+    const { unmount } = render(<PlatformThemesPage />);
+    const christmas = await findCard("Christmas");
+    expect(await within(christmas).findByRole("button", { name: "Review reissue…" })).toBeDisabled();
+    expect(within(christmas).getByText("Not shown (Manual)")).toBeInTheDocument();
+    expect(within(christmas).getByText(/needs Invite or Automatic/)).toBeInTheDocument();
+    unmount();
+    get.mockResolvedValue(overview({ canManage: false, christmas: { enabled: true, activation: REISSUABLE } }));
+    render(<PlatformThemesPage />);
+    const readOnly = await findCard("Christmas");
+    expect(await within(readOnly).findByText("Revision 1")).toBeInTheDocument();
+    expect(within(readOnly).queryByRole("button", { name: "Review reissue…" })).toBeNull();
+  });
+
   it("previews First Snow with the theme's own artwork", async () => {
     const user = userEvent.setup();
     get.mockResolvedValue(overview({ christmas: { activation: MANUAL } }));

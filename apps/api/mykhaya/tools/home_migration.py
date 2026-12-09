@@ -215,6 +215,10 @@ ENVIRONMENT_LOCAL_TABLES = {
     # Per-season opt-outs and welcome acknowledgements: short-lived, tied to
     # that environment's own activation decisions, and never carried across.
     "user_seasonal_theme_states",
+    # Acknowledgements of that environment's own reissued welcome revisions:
+    # a revision only means something next to the target's own platform_themes
+    # row, so they are never carried across.
+    "user_seasonal_welcome_acknowledgements",
     # Grants from that environment's own seasonal themes enablement action:
     # an imported person never inherits the target's earlier action.
     "user_seasonal_enablement_grants",

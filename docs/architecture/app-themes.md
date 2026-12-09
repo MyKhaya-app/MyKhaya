@@ -43,10 +43,11 @@ range.
 
 | Table | Owner | Purpose | Home Migration |
 | --- | --- | --- | --- |
-| `platform_themes` | platform | One row per registered seasonal theme: `enabled` kill switch (seeded false), `selections_reset_at`, and (0138) `activation_mode`, `activation_season_starts_on`, `welcome_enabled` | `ENVIRONMENT_LOCAL`, never transferred |
+| `platform_themes` | platform | One row per registered seasonal theme: `enabled` kill switch (seeded false), `selections_reset_at`, (0138) `activation_mode`, `activation_season_starts_on`, `welcome_enabled`, and (0140) `welcome_revision`, `welcome_revision_season_starts_on`, `welcome_reissued_at`, `welcome_reissued_by` | `ENVIRONMENT_LOCAL`, never transferred |
 | `platform_theme_windows` | platform | Availability windows for a theme | `ENVIRONMENT_LOCAL`, never transferred |
 | `user_theme_preferences` | person | `seasonal_themes_enabled`, `selected_theme`, `selected_at`, `selection_starts_on`, `selection_ends_on`, `selection_home_id` (the Home whose entitlement authorised the choice; `SET NULL` on Home deletion), and (0138) `seasonal_themes_changed_at` | `MIGRATE` with its user, opt-in only (see below) |
 | `user_seasonal_theme_states` | person | (0138) Per (person, theme, season): `opted_out_at`, `welcomed_at`. Unique on (`user_id`, `theme_key`, `season_starts_on`), indexed by `user_id`, `ON DELETE CASCADE` | `ENVIRONMENT_LOCAL`, never transferred |
+| `user_seasonal_welcome_acknowledgements` | person | (0140) Add-only acknowledgements of reissued welcomes: per (person, theme, season, revision ≥ 1), `acknowledged_at`. Unique on all four, `ON DELETE CASCADE`, indexed by (`theme_key`, `season_starts_on`, `revision`) for PCC's count. Revision 0 stays in `user_seasonal_theme_states.welcomed_at`. See "Reissuing the seasonal welcome" | `ENVIRONMENT_LOCAL`, never transferred |
 | `user_seasonal_enablement_grants` | platform action, per person | (0139) `user_id` (unique, `ON DELETE CASCADE`), `action_id` (indexed): the people included in the current one-time seasonal themes enablement action. See "Seasonal themes enablement" | `ENVIRONMENT_LOCAL`, never transferred |
 | `platform_settings` row `seasonal_themes_enablement` | platform | The seasonal themes enablement policy and the current action (`mode`, `action_id`, `action_at`, `action_grants`). No row means User controlled | `platform_settings` is never transferred |
 
@@ -684,6 +685,7 @@ theme keys return 404.
 | Change a window | `PUT /platform/themes/{key}/windows/{id}` | `app_theme.window_updated` |
 | Delete a window | `DELETE /platform/themes/{key}/windows/{id}` | `app_theme.window_deleted` |
 | Set activation (Manual / Invite / Automatic, welcome) | `PUT /platform/themes/{key}/activation` | `app_theme.activation_updated` |
+| Reissue the welcome to all eligible users | `POST /platform/themes/{key}/welcome/reissue` `{expected_season_starts_on, expected_revision}` | `app_theme.welcome_reissued` |
 | Seasonal themes enablement policy | `PUT /platform/themes/seasonal-enablement` `{mode}` | `app_theme.enablement_policy_updated` |
 | Enable for all eligible users | `POST /platform/themes/seasonal-enablement/enable-all` `{expected_eligible}` | `app_theme.enable_all_applied` |
 
@@ -1101,6 +1103,115 @@ season:
 3. Edit the wording in Notifications → Templates if needed.
 
 Nothing carries into next year.
+
+## Reissuing the seasonal welcome
+
+Owner approval, 2026-12-08 (ADR 0015 amendment). PCC can offer a seasonal
+theme's welcome again to everyone eligible, for example after the wording
+changes or after an enablement action switched seasonal themes on for
+people who had already dismissed it.
+
+**Model: a global announcement revision, not per-person rows.**
+
+- `platform_themes.welcome_revision` is the announcement revision for one
+  seasonal occurrence (`welcome_revision_season_starts_on`). Revision 0 is
+  the original welcome. A revision stored for another occurrence counts as
+  0 (`current_welcome_revision`), so each season starts with the original
+  welcome and nothing runs at a season's end.
+- Reissuing increments the revision: one row update. Nothing is written
+  per person, so its cost does not depend on the number of people.
+- Revision 0 is acknowledged by the existing
+  `user_seasonal_theme_states.welcomed_at`, unchanged: no existing value is
+  rewritten, cleared or backfilled. Revisions 1 and later are acknowledged
+  by add-only rows in `user_seasonal_welcome_acknowledgements`, identified
+  by theme, seasonal occurrence and revision.
+
+**Who is offered it (decided when it is offered, not when it is reissued).**
+Exactly the existing welcome rules: eligible (entitled in the active Home,
+sponsored children included), the theme enabled and available, Invite (not
+chosen yet) or Automatic with the welcome on and the theme showing for
+them, not switched off by the person (an enablement grant counts as on),
+not opted out this season. The only addition: not having acknowledged the
+current revision. Someone who becomes eligible after the reissue is offered
+it then. People only ever get the latest revision, never a queue of earlier
+ones. A reissue changes no entitlement, switch, grant, activation, opt-out,
+selection, window or icon.
+
+**Acknowledging exactly what was presented.** `PUT /users/me/appearance`
+(method and contract unchanged) accepts, additively,
+`welcome_season_starts_on` and `welcome_revision` with
+`welcome_acknowledged`:
+
+- another season's announcement is refused (409), so a December 2026
+  acknowledgement can never acknowledge December 2027's, even with the same
+  revision number;
+- a revision not yet issued is refused (409);
+- an earlier revision of this season is recorded as itself and never as
+  the current one: acknowledging revision N never acknowledges N+1;
+- recording is one atomic, idempotent statement (the first instant is kept;
+  a repeat or a second device changes nothing). The acknowledgement reads
+  the revision under the existing share lock on the theme rows, so a
+  concurrent reissue is either visible or waits.
+
+**Older clients.** A client declares that it acknowledges by revision with
+the query parameter `welcome_revisions=true` on `GET` and `PUT
+/users/me/appearance` (the current web app, and so every native shell,
+which loads the live web origin). Without it, the server behaves exactly
+as before reissues existed: only the original welcome (revision 0) is
+offered, until `welcomed_at` is set, and a theme-only acknowledgement
+records revision 0. An older client is therefore never shown a revision it
+cannot acknowledge, and a legacy acknowledgement never counts for a later
+revision. A person who acknowledged a later revision but never the original
+may be offered the original once on an older client. No client-version
+framework or native change is involved.
+
+**Consumer presentation.** `SeasonalWelcome` and `BottomSheet` are reused,
+with the same native-prompt and dismissible-sheet coordination. The offer's
+identity is (theme, season, revision), so a reissue is a new offer in an
+app that is already open. It arrives through the provider's existing
+refresh: before `valid_until` (at most `MAX_EVALUATION_TTL`, 15 minutes),
+and on foreground or resume. No sign-out or navigation away from Home is
+needed. If saving the acknowledgement fails, nothing is recorded and the
+sheet is offered again from the next answer, through the same coordination
+(never in a loop).
+
+**PCC.** Activation tab → Welcome announcement shows: whether the welcome is
+shown, the current revision, the number of acknowledgements of that
+revision (acknowledgements only, not deliveries, impressions or the
+eligible population; aggregate, no individual listed), the last reissue and
+who made it, and a read-only preview of the resolved wording with a link to
+Notifications → Templates. "Review reissue…" opens a dialog that promises
+no recipient count, requires a reason (≥ 10 characters) and an explicit
+acknowledgement, and sends the reviewed season and revision.
+
+- Owner and Administrator only (`OPERATORS`), with recent authentication,
+  CSRF, the network allowlist and the admin host (404 on the consumer
+  host), like every theme change.
+- Invite and Automatic only (Manual is refused), the theme enabled and
+  available, and under Automatic the welcome switched on.
+- The theme row is locked (`lock_theme_row`) and the reviewed season and
+  revision must still be current, so repeated or concurrent confirmations
+  add exactly one revision, and a review from an earlier season can never
+  reissue a later one (409, nothing changed, nothing audited).
+- Audited as `app_theme.welcome_reissued` with the theme, season, previous
+  and new revision, the administrator and the reason.
+- Editing the wording, changing activation, enabling seasonal themes or
+  toggling the welcome never changes the revision.
+
+**Data lifecycle.** Acknowledgements are deleted on anonymisation
+(`clear_user_theme_preferences`) and cascade with account deletion. They are
+environment-local for Home Migration: a revision only means something next
+to that environment's own `platform_themes` row. Backups include them with
+the rest of the database.
+
+**Rollback (0140).** Additive. Code before 0140 ignores the new columns and
+table. Downgrade drops the table and the columns, so acknowledgements of
+revisions 1 and later and the revision metadata are lost; `welcomed_at` is
+untouched in both directions. Consequence: a person who acknowledged a
+later revision but never the original welcome may be offered the original
+welcome again after a downgrade. This is accepted and not concealed by
+writing `welcomed_at`. Rehearsed 0139 → 0140 → 0139 → 0140 on the
+disposable stack.
 
 ## Seasonal themes enablement
 

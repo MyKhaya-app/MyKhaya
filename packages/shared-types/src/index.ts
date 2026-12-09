@@ -1773,6 +1773,9 @@ export interface AppearanceWelcome {
   season_starts_on: string;
   // invite: offers the theme; automatic: the theme is already on.
   mode: "invite" | "automatic";
+  // The announcement revision (0: the original welcome; a PCC reissue
+  // increments it). Optional for older servers, read as 0.
+  revision?: number;
   // PCC-editable wording; plain text, rendered as text only.
   title: string;
   message: string;
@@ -1784,4 +1787,8 @@ export interface AppearanceUpdate {
   home_id?: string | null;
   // Acknowledge this theme's seasonal welcome (idempotent, this season).
   welcome_acknowledged?: ThemeKey;
+  // The exact announcement presented, echoed from the welcome: its season
+  // and revision. Another season's, or a revision not yet issued, is refused.
+  welcome_season_starts_on?: string;
+  welcome_revision?: number;
 }

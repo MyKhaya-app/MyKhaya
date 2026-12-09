@@ -82,8 +82,27 @@ describe("parseAppearance", () => {
     };
     const parsed = parseAppearance({ ...SAMPLE, activation: "automatic", welcome });
     expect(parsed?.activation).toBe("automatic");
-    expect(parsed?.welcome).toEqual(welcome);
+    // An older server sends no revision: the original welcome (0).
+    expect(parsed?.welcome).toEqual({ ...welcome, revision: 0 });
     expect(parseAppearance({ ...SAMPLE, activation: "everyone" })?.activation).toBeNull();
+  });
+
+  it.each([
+    [3, 3],
+    [0, 0],
+    [-1, 0],
+    [1.5, 0],
+    ["2", 0],
+  ])("reads the welcome revision %s as %s", (revision, expected) => {
+    const welcome = {
+      theme: "christmas",
+      season_starts_on: "2026-12-01",
+      mode: "automatic",
+      title: "It's Christmas!",
+      message: "",
+      revision,
+    };
+    expect(parseAppearance({ ...SAMPLE, welcome })?.welcome?.revision).toBe(expected);
   });
 
   it.each([

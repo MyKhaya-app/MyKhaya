@@ -350,6 +350,11 @@ class AppearanceWelcome(BaseModel):
     season_starts_on: date
     # invite: offer the theme; automatic: the theme is already on.
     mode: ActivationMode
+    # The announcement revision (0: the original welcome; PCC's reissue
+    # increments it). Only offered above 0 to a client that asked with
+    # welcome_revisions=true; acknowledge with the same theme, season and
+    # revision. Additive: older clients ignore it.
+    revision: int = 0
     # PCC-editable wording (notification template registry, rendered only).
     title: str
     message: str
@@ -406,6 +411,11 @@ class AppearanceUpdate(StrictModel):
     # Acknowledge this theme's seasonal welcome (Enjoy / Maybe later /
     # dismiss). Idempotent; recorded for the current season only.
     welcome_acknowledged: ThemeKey | None = None
+    # The exact announcement presented: its season and revision, echoed from
+    # the welcome offered. Another season's, or a revision not yet issued, is
+    # refused (409). Omitted (older clients): the original welcome, revision 0.
+    welcome_season_starts_on: date | None = None
+    welcome_revision: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def check_not_empty(self) -> "AppearanceUpdate":
@@ -417,6 +427,14 @@ class AppearanceUpdate(StrictModel):
             self.welcome_acknowledged in (None, ThemeKey.classic)
         ):
             raise ValueError("welcome_acknowledged must be a seasonal theme.")
+        if (
+            self.welcome_season_starts_on is not None or self.welcome_revision is not None
+        ) and self.welcome_acknowledged is None:
+            raise ValueError(
+                "welcome_season_starts_on and welcome_revision need welcome_acknowledged."
+            )
+        if self.welcome_revision is not None and self.welcome_season_starts_on is None:
+            raise ValueError("welcome_revision needs welcome_season_starts_on.")
         if "seasonal_themes_enabled" in self.model_fields_set and (
             self.seasonal_themes_enabled is None
         ):

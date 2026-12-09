@@ -52,6 +52,7 @@ from mykhaya.models import (
     PlatformThemeWindow,
     UserSeasonalEnablementGrant,
     UserSeasonalThemeState,
+    UserSeasonalWelcomeAcknowledgement,
     UserThemePreference,
 )
 
@@ -345,6 +346,21 @@ class ThemeState:
     # The first day of the season invite/automatic was authorised for.
     activation_season_starts_on: date | None = None
     welcome_enabled: bool = False
+    # The welcome announcement revision and the occurrence it belongs to
+    # (current_welcome_revision); 0 is the original welcome.
+    welcome_revision: int = 0
+    welcome_revision_season_starts_on: date | None = None
+
+
+def current_welcome_revision(state: ThemeState | None, season: date) -> int:
+    """The welcome announcement revision in force for `season`.
+
+    A revision belongs to one seasonal occurrence: one stored for another
+    occurrence (last year's reissue) counts as 0, the original welcome, so
+    each season starts afresh without anything running at its end."""
+    if state is None or state.welcome_revision_season_starts_on != season:
+        return 0
+    return max(state.welcome_revision, 0)
 
 
 @dataclass(frozen=True)
@@ -516,7 +532,10 @@ class SeasonalState:
     """One person's own decisions for one theme in one season."""
 
     opted_out_at: datetime | None = None
+    # Acknowledged the original welcome (revision 0).
     welcomed_at: datetime | None = None
+    # Reissued welcome revisions (1 and later) acknowledged this season.
+    acknowledged_revisions: frozenset[int] = frozenset()
 
 
 # Keyed by (theme, first day of its season).
@@ -742,6 +761,8 @@ class WelcomeOffer:
     theme: ThemeKey
     season_starts_on: date
     mode: ActivationMode
+    # The announcement revision offered (0: the original welcome).
+    revision: int = 0
 
 
 def local_midnight(value: date, zone: ZoneInfo) -> datetime:
@@ -794,6 +815,7 @@ def evaluate(
     entitlement: EntitlementContext = NOT_ENTITLED,
     seasonal: SeasonalStates | None = None,
     source: SeasonalSwitchSource | None = None,
+    welcome_revisions: bool = False,
 ) -> Appearance:
     """Pure evaluation of one person's appearance at `now` (aware UTC).
 
@@ -819,7 +841,15 @@ def evaluate(
     to anyone the theme is showing for, whether by automatic activation or
     their own valid selection, who has not opted out of or acknowledged it
     this season; under Invite, to anyone who has not chosen the theme and
-    has not acknowledged it."""
+    has not acknowledged it.
+
+    Reissued welcomes (`welcome_revisions`: the client declared it can
+    acknowledge a revision): when PCC has reissued the welcome this season,
+    the offer is the current revision, to anyone the rules above select who
+    has not acknowledged that revision, whatever they did with earlier ones.
+    Without the declaration (an older client), only the original welcome is
+    ever offered, exactly as before reissues existed: it could not
+    acknowledge a later revision, so it would offer it again and again."""
     seasonal = seasonal or {}
     today = now.astimezone(zone).date()
     selected = selection_is_valid(preference, states, today, entitlement)
@@ -867,11 +897,15 @@ def evaluate(
             and decided.opted_out_at is None
         ):
             automatic = key
-        if welcome is not None or decided.welcomed_at is not None:
-            continue
-        if THEMES[key].welcome_template is None:
+        if welcome is not None or THEMES[key].welcome_template is None:
             continue
         state = states.get(key)
+        revision = current_welcome_revision(state, season) if welcome_revisions else 0
+        if revision > 0:
+            if revision in decided.acknowledged_revisions:
+                continue
+        elif decided.welcomed_at is not None:
+            continue
         # Automatic: offered to everyone it is showing for, however it
         # shows (automatic activation, or their own valid selection; Owner
         # clarification 2026-12-08), unless they opted out this season.
@@ -882,9 +916,9 @@ def evaluate(
             and state
             and state.welcome_enabled
         ):
-            welcome = WelcomeOffer(key, season, mode)
+            welcome = WelcomeOffer(key, season, mode, revision)
         elif mode == ActivationMode.invite and selected != key:
-            welcome = WelcomeOffer(key, season, mode)
+            welcome = WelcomeOffer(key, season, mode, revision)
     effective = selected or automatic or DEFAULT_THEME
     activation = (
         ActivationSource.selection
@@ -1042,6 +1076,8 @@ async def load_theme_states(db: AsyncSession) -> dict[ThemeKey, ThemeState]:
             activation_mode=mode,
             activation_season_starts_on=theme.activation_season_starts_on,
             welcome_enabled=bool(theme.welcome_enabled),
+            welcome_revision=int(theme.welcome_revision or 0),
+            welcome_revision_season_starts_on=theme.welcome_revision_season_starts_on,
         )
     return states
 
@@ -1060,7 +1096,58 @@ async def load_seasonal_states(db: AsyncSession, user_id: uuid.UUID) -> Seasonal
         except ValueError:
             continue
         found[(key, row.season_starts_on)] = SeasonalState(row.opted_out_at, row.welcomed_at)
+    acknowledgements = (
+        await db.execute(
+            select(
+                UserSeasonalWelcomeAcknowledgement.theme_key,
+                UserSeasonalWelcomeAcknowledgement.season_starts_on,
+                UserSeasonalWelcomeAcknowledgement.revision,
+            ).where(UserSeasonalWelcomeAcknowledgement.user_id == user_id)
+        )
+    ).all()
+    revisions: dict[tuple[ThemeKey, date], set[int]] = {}
+    for theme_key, season_starts_on, revision in acknowledgements:
+        try:
+            key = ThemeKey(theme_key)
+        except ValueError:
+            continue
+        revisions.setdefault((key, season_starts_on), set()).add(revision)
+    for identity, acknowledged in revisions.items():
+        found[identity] = replace(
+            found.get(identity, SeasonalState()), acknowledged_revisions=frozenset(acknowledged)
+        )
     return found
+
+
+async def record_welcome_acknowledgement(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    theme: ThemeKey,
+    season: date,
+    revision: int,
+    at: datetime,
+) -> None:
+    """Record that the person acknowledged exactly this announcement:
+    theme, seasonal occurrence and revision. Revision 0 is the original
+    welcome (welcomed_at, first instant kept); later revisions are add-only
+    rows, one atomic insert that ignores a repeat (two devices together, a
+    retried request). An acknowledgement never stands for any other season
+    or revision. The caller commits."""
+    if revision == 0:
+        await record_seasonal_decision(db, user_id, theme, season, welcomed_at=at)
+        return
+    await db.execute(
+        insert(UserSeasonalWelcomeAcknowledgement)
+        .values(
+            id=uuid7(),
+            user_id=user_id,
+            theme_key=theme.value,
+            season_starts_on=season,
+            revision=revision,
+            acknowledged_at=at,
+        )
+        .on_conflict_do_nothing(constraint="uq_user_seasonal_welcome_acknowledgement")
+    )
 
 
 async def record_seasonal_decision(
@@ -1199,6 +1286,7 @@ async def appearance_for_user(
     zone: ZoneInfo,
     home_id: uuid.UUID | None = None,
     now: datetime | None = None,
+    welcome_revisions: bool = False,
 ) -> Appearance:
     """Evaluate one person's appearance in the context of `home_id`.
 
@@ -1232,6 +1320,7 @@ async def appearance_for_user(
         entitlement,
         await load_seasonal_states(db, user_id),
         source,
+        welcome_revisions,
     )
 
 
@@ -1246,6 +1335,9 @@ async def update_user_preferences(
     home_id: uuid.UUID | None = None,
     now: datetime | None = None,
     welcome_acknowledged: ThemeKey | None = None,
+    welcome_season_starts_on: date | None = None,
+    welcome_revision: int | None = None,
+    welcome_revisions: bool = False,
 ) -> Appearance:
     """Apply one change for `user_id` only, in the context of `home_id`.
     The caller commits.
@@ -1257,7 +1349,11 @@ async def update_user_preferences(
     * returning to Classic while a theme is under automatic activation for
       this season records an opt-out for that theme and season only;
     * welcome_acknowledged records that the person has seen that theme's
-      welcome this season (idempotent)."""
+      welcome this season (idempotent). With welcome_season_starts_on and
+      welcome_revision it names the exact announcement presented: another
+      season's is refused, as is a revision not yet issued; an earlier
+      revision is recorded as itself and never as the current one. Without
+      a revision (older clients) it is the original welcome, revision 0."""
     moment = now or utc_now()
     entitlement = await entitlement_context(db, user_id, home_id)
     # Create the row if needed without racing a concurrent first write, then
@@ -1294,7 +1390,9 @@ async def update_user_preferences(
     stored = _preference_state(row)
     effective, source = await _effective(db, user_id, stored, policy, entitlement)
     seasonal = await load_seasonal_states(db, user_id)
-    before = evaluate(effective, states, moment, zone, entitlement, seasonal, source)
+    before = evaluate(
+        effective, states, moment, zone, entitlement, seasonal, source, welcome_revisions
+    )
     # The state machine works from the switch as the person sees it.
     current = replace(effective, seasonal_themes_enabled=before.seasonal_themes_enabled)
     today = moment.astimezone(zone).date()
@@ -1303,6 +1401,17 @@ async def update_user_preferences(
         acknowledged_season = season_of(welcome_acknowledged, today)
         if welcome_acknowledged not in SEASONAL_THEMES or acknowledged_season is None:
             raise ThemeSelectionError("theme_unavailable", "That theme is not in season.")
+        if welcome_season_starts_on is not None and welcome_season_starts_on != acknowledged_season:
+            raise ThemeSelectionError(
+                "welcome_stale", "That welcome belongs to another season. Reload and try again."
+            )
+        # Read under the share lock on the theme rows above, so a concurrent
+        # reissue is either already visible here or waits for this request.
+        issued = current_welcome_revision(states.get(welcome_acknowledged), acknowledged_season)
+        if welcome_revision is not None and welcome_revision > issued:
+            raise ThemeSelectionError(
+                "welcome_stale", "That welcome is not current. Reload and try again."
+            )
     updated = apply_change(
         current,
         before,
@@ -1368,8 +1477,13 @@ async def update_user_preferences(
             ):
                 await record_seasonal_decision(db, user_id, key, season, opted_out_at=moment)
     if welcome_acknowledged is not None and acknowledged_season is not None:
-        await record_seasonal_decision(
-            db, user_id, welcome_acknowledged, acknowledged_season, welcomed_at=moment
+        await record_welcome_acknowledgement(
+            db,
+            user_id,
+            welcome_acknowledged,
+            acknowledged_season,
+            welcome_revision or 0,
+            moment,
         )
     await db.flush()
     effective, source = await _effective(db, user_id, updated, policy, entitlement)
@@ -1381,6 +1495,7 @@ async def update_user_preferences(
         entitlement,
         await load_seasonal_states(db, user_id),
         source,
+        welcome_revisions,
     )
 
 
@@ -1391,6 +1506,11 @@ async def clear_user_theme_preferences(db: AsyncSession, user_id: uuid.UUID) -> 
     await db.execute(delete(UserThemePreference).where(UserThemePreference.user_id == user_id))
     await db.execute(
         delete(UserSeasonalThemeState).where(UserSeasonalThemeState.user_id == user_id)
+    )
+    await db.execute(
+        delete(UserSeasonalWelcomeAcknowledgement).where(
+            UserSeasonalWelcomeAcknowledgement.user_id == user_id
+        )
     )
     await db.execute(
         delete(UserSeasonalEnablementGrant).where(UserSeasonalEnablementGrant.user_id == user_id)
