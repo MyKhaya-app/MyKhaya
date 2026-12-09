@@ -58,6 +58,7 @@ from mykhaya.models import (
     UserSeasonalEnablementGrant,
     UserSeasonalThemeState,
     UserSeasonalWelcomeAcknowledgement,
+    UserThemePreference,
 )
 from mykhaya.theme_admin import ThemeAdminError, reissue_welcome
 from mykhaya.themes import (
@@ -337,19 +338,19 @@ async def _theme_row() -> PlatformTheme:
 
 async def _snapshot() -> dict[str, list[tuple]]:
     """Every personal and policy row, every column: proof nothing changed."""
-    tables = (
-        "user_theme_preferences",
-        "user_seasonal_theme_states",
-        "user_seasonal_enablement_grants",
-        "user_seasonal_welcome_acknowledgements",
+    tables = tuple(
+        model.__table__
+        for model in (
+            UserThemePreference,
+            UserSeasonalThemeState,
+            UserSeasonalEnablementGrant,
+            UserSeasonalWelcomeAcknowledgement,
+        )
     )
     async with SessionFactory() as db:
         found = {
-            table: [
-                tuple(row)
-                for row in (
-                    await db.execute(text(f"SELECT * FROM {table} ORDER BY id"))  # noqa: S608
-                ).all()
+            table.name: [
+                tuple(row) for row in (await db.execute(select(table).order_by(table.c.id))).all()
             ]
             for table in tables
         }
