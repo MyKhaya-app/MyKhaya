@@ -14508,13 +14508,25 @@ a.family-feed-row {
   gap: 0.4rem;
   justify-items: start;
 }
-.app-themes-page .card + .card,
-.app-themes-page .card + .app-themes-list {
+/* Grouped page (design "A · Grouped"): Showing now, Standard themes,
+   Seasonal themes. Ordinary settings-page CSS; nothing here is scoped to a
+   theme. Each group carries its own top gap. */
+.app-themes-page .app-themes-group,
+.app-themes-page .app-themes-seasonal {
   margin-top: var(--space-card-stack);
 }
 .app-themes-current h2,
 .app-themes-page .card h2 {
   margin-top: 0;
+}
+.app-themes-current-summary {
+  align-items: center;
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+.app-themes-current-text {
+  min-width: 0;
 }
 .app-themes-current-name {
   font-size: 1.15rem;
@@ -14524,12 +14536,158 @@ a.family-feed-row {
 .app-themes-current .muted {
   margin: 0.4rem 0 0;
 }
-.app-themes-list {
-  display: grid;
-  gap: var(--space-card-stack);
+.app-themes-current .app-themes-current-subtitle {
+  margin-top: 0.15rem;
 }
-.app-themes-list-heading {
+.app-themes-group-heading {
   margin: 0.5rem 0 0;
+}
+.app-themes-group-subtext {
+  margin: 0.25rem 0 0.75rem;
+}
+.app-themes-standard-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* A selectable card: the heading's button is stretched over the card so the
+   whole card is the (well over 44px) target. Selected: 2px brand green. */
+.app-themes-standard-card {
+  align-content: start;
+  background: var(--colour-white);
+  border: 2px solid var(--colour-line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  min-height: 44px;
+  padding: 0.85rem;
+  position: relative;
+}
+.app-themes-standard-card.is-selected {
+  border-color: var(--colour-forest);
+}
+.app-themes-standard-name {
+  font-size: 1rem;
+  margin: 0;
+  min-width: 0;
+}
+.app-themes-standard-button {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  min-height: 0;
+  padding: 0;
+  text-align: start;
+}
+.app-themes-standard-button::after {
+  border-radius: var(--radius-card);
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+.app-themes-standard-button:hover,
+.app-themes-standard-button:focus-visible {
+  background: none;
+  box-shadow: none;
+  outline: none;
+  transform: none;
+}
+.app-themes-standard-button:focus-visible::after {
+  outline: 3px solid var(--colour-mustard);
+  outline-offset: 3px;
+}
+.app-themes-standard-button[aria-pressed="true"] {
+  cursor: default;
+}
+.app-themes-standard-state {
+  align-items: center;
+  color: var(--colour-forest);
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 600;
+  gap: 0.3rem;
+}
+.app-themes-seasonal-header {
+  align-items: start;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.app-themes-seasonal-heading-text {
+  min-width: 0;
+}
+.app-themes-seasonal-heading-text p {
+  margin: 0.25rem 0 0;
+}
+.app-themes-switch-inline {
+  display: grid;
+  justify-items: end;
+}
+.app-themes-switch-inline-label {
+  align-items: center;
+  cursor: pointer;
+  display: inline-flex;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+.app-themes-switch-inline .notice {
+  grid-column: 1 / -1;
+  margin: 0.4rem 0 0;
+}
+.app-themes-seasonal-list {
+  display: grid;
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+.app-themes-seasonal-list .app-themes-seasonal-row {
+  border-top: 1px solid var(--colour-line);
+  padding: 0.85rem 0;
+}
+.app-themes-seasonal-list .app-themes-seasonal-row:last-child {
+  padding-bottom: 0.25rem;
+}
+.app-themes-seasonal-off {
+  margin: 0.75rem 0 0;
+}
+.app-themes-seasonal .app-themes-locked {
+  margin-top: 0.75rem;
+}
+.app-themes-badge {
+  align-items: center;
+  color: var(--colour-forest);
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 600;
+  gap: 0.35rem;
+  min-height: 44px;
+}
+/* Not interactive: a status, so it needs no target height. */
+.app-themes-badge-preview {
+  color: var(--colour-muted);
+  min-height: 0;
+}
+.app-themes-show-standard {
+  margin-top: 0.5rem;
+  min-height: 44px;
+  padding-inline: 0;
+}
+.app-themes-show-standard:hover {
+  background: none;
+  text-decoration: underline;
+}
+.app-themes-seasonal-footer {
+  border-top: 1px solid var(--colour-line);
+  color: var(--colour-muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  margin: 0.75rem 0 0;
+  padding-top: 0.75rem;
 }
 .app-themes-option {
   align-items: start;
@@ -14618,6 +14776,9 @@ a.family-feed-row {
   margin: 0;
 }
 @media (min-width: 760px) {
+  .app-themes-current-summary {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
   .app-themes-option {
     align-items: center;
     grid-template-columns: 72px minmax(0, 1fr) auto;

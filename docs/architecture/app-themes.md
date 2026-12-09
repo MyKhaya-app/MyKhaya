@@ -571,14 +571,52 @@ state is shown separately, as a temporary problem with a retry.
   - Turning it on requires the entitlement.
   - Turning it off is always possible.
   - It never selects a theme.
-- **`/settings/themes`** shows:
-  - "Showing now": what is actually drawn, never a theme this build cannot
-    draw;
-  - the preference;
-  - the registered themes the server lists, each previewed with its logo
-    from the client registry (Classic: the existing logo; Christmas: the
-    approved Christmas logo). A seasonal theme this build cannot draw keeps a
-    neutral "Preview coming soon" placeholder.
+  - Profile uses the default rendering (label, description and locked
+    explanation). App Themes uses `variant="inline"`: the switch alone, with
+    a visually hidden label that keeps the accessible name "Use seasonal
+    themes", described by the Seasonal themes subtext and, when it is
+    locked off, by the shared `SeasonalThemesLocked` explanation the page
+    renders under its rows.
+- **`/settings/themes`** (design "A · Grouped", 2026-12-09) shows, top to
+  bottom:
+  - **Showing now**: the preview and name of what is actually drawn, never
+    a theme this build cannot draw. The subtitle is "Your standard theme."
+    or, for a seasonal theme, "Seasonal, until 31 December. Then back to
+    Classic MyKhaya." (the last day comes from the server's
+    `available_until` in the person's timezone, never the device date). The
+    "saved but not shown in this version", "not included with this Home's
+    plan" and automatic-activation messages appear here too.
+  - **Standard themes**: the options with `seasonal: false`, in server
+    order, as selectable cards in a two-column grid. Each card's `h3` holds
+    a `<button aria-pressed>` whose hit area covers the card. A card is
+    pressed (2px brand-green border and a check) only when it is what is
+    drawn, so Classic is not pressed while a seasonal theme is shown.
+    Choosing Classic clears any seasonal selection (`selectedTheme: null`).
+    No placeholder or "coming soon" tiles are shown.
+  - **Seasonal themes**: one card with the heading, subtext and inline
+    switch. Options with `seasonal: true` are listed in server order as
+    rows (preview, name, availability, status, then Choose or an "In use"
+    badge), with every `themeStatus()` state and the plan link or
+    ask-your-Home-Admin wording. When the switch is off, one muted line
+    ("Turn on to choose seasonal themes") replaces the rows. Rows are still
+    listed when the Home's plan does not include seasonal themes, as
+    previews with a lock and "Preview" in place of Choose; the card's single
+    `SeasonalThemesLocked` block then gives the explanation and the plan
+    link or who to ask. A row carries its own status, plan link or ask line
+    only when the Home is entitled but that one option is restricted. Rows
+    are also listed whenever a seasonal theme is drawn or saved, and the
+    off line and the rows are never shown together. When a
+    seasonal theme is drawn, "Show my standard theme instead" makes the
+    same call as choosing Classic. A footer says the choice is personal and
+    included with Family and Ultimate. If the server lists no seasonal
+    themes, there is no filler.
+  - the Home Screen icon (iOS), below both groups.
+
+  Previews come from the client registry (Classic: the existing logo;
+  Christmas: the approved Christmas logo). A seasonal theme this build
+  cannot draw keeps a neutral "Preview coming soon" placeholder. Until a
+  separate standard-theme preference exists (see "Future standard themes"),
+  Classic is the only standard theme and the fallback after every season.
 
 **State wording** (`components/themes/theme-status.ts`, pure, no raw keys or
 codes) distinguishes:
@@ -626,8 +664,12 @@ explicitly unsponsored child is locked.
 - Changes made from another client reconcile on resume, expiry or the
   15-minute validity.
 
-**Classic restoration.** "Use Classic" is offered whenever a seasonal choice
-is saved, even one this build cannot show yet, and clears it.
+**Classic restoration.** Choosing Classic under Standard themes is offered
+whenever a seasonal choice is saved, even one this build cannot show yet,
+and clears it. While a seasonal theme is drawn, "Show my standard theme
+instead" does the same. Only during automatic activation does the page say
+the theme then stays off for the rest of the season, because only then is
+that certain from the client's answer.
 
 **Client asset compatibility.** A seasonal theme whose assets a build does
 not register is shown as "Coming soon to this version of MyKhaya" and cannot
@@ -996,7 +1038,7 @@ theme. After those, first match wins:
 | PCC changes the mode mid-season | Takes effect within the propagation bound; nobody's choice, opt-out or icon changes |
 | Window or season ends | Classic; the authorisation lapses |
 | Entitlement gained or lost (plan, sponsorship, Home switch) | Applies or stops at the next evaluation; nothing implicit needs clearing |
-| "Use Classic" during automatic activation | Opt-out for the rest of the season; choosing Christmas again in App Themes still works |
+| Returning to Classic during automatic activation | Opt-out for the rest of the season; choosing Christmas again in App Themes still works |
 | Next year | A new season: Manual unless PCC authorises it again |
 
 **The welcome.**
