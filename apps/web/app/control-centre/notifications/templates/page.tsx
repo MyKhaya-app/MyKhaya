@@ -30,6 +30,9 @@ type Template = {
   enabled: boolean;
   disableable: boolean;
   security_critical: boolean;
+  // False: shown inside the app and never sent (the seasonal theme welcome).
+  // Optional for older servers.
+  deliverable?: boolean;
   is_stale: boolean;
   updated_at: string | null;
   updated_by: string | null;
@@ -53,7 +56,8 @@ function StatusBadges({ template }: { template: Template }) {
     <>
       <CcBadge tone={template.is_override ? "info" : "neutral"}>{template.is_override ? "Customised" : "Default"}</CcBadge>{" "}
       <CcBadge tone={template.enabled ? "success" : "danger"}>{template.enabled ? "Enabled" : "Disabled"}</CcBadge>{" "}
-      {!template.disableable && <CcBadge tone="warning">Required</CcBadge>}{" "}
+      {!template.disableable && template.deliverable !== false && <CcBadge tone="warning">Required</CcBadge>}{" "}
+      {template.deliverable === false && <CcBadge tone="info">Shown in the app — never sent</CcBadge>}{" "}
       {template.is_stale && <CcBadge tone="warning">Built-in wording changed</CcBadge>}
     </>
   );

@@ -212,6 +212,16 @@ ENVIRONMENT_LOCAL_TABLES = {
     # switches and schedules must never be carried into PROD.
     "platform_themes",
     "platform_theme_windows",
+    # Per-season opt-outs and welcome acknowledgements: short-lived, tied to
+    # that environment's own activation decisions, and never carried across.
+    "user_seasonal_theme_states",
+    # Acknowledgements of that environment's own reissued welcome revisions:
+    # a revision only means something next to the target's own platform_themes
+    # row, so they are never carried across.
+    "user_seasonal_welcome_acknowledgements",
+    # Grants from that environment's own seasonal themes enablement action:
+    # an imported person never inherits the target's earlier action.
+    "user_seasonal_enablement_grants",
 }
 FORBIDDEN_TABLES = EXCLUDED_TABLES | {"wishlist_guest_sessions"}
 TABLE_CLASSIFICATIONS: dict[str, CoverageClass] = {
@@ -240,6 +250,17 @@ THEME_SELECTION_COLUMNS = (
 
 def _without_theme_selection(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, **{column: None for column in THEME_SELECTION_COLUMNS if column in row}}
+
+
+def _with_switch_provenance(row: dict[str, Any]) -> dict[str, Any]:
+    """A user_theme_preferences row exported before migration 0138 has no
+    seasonal_themes_changed_at. Apply 0138's own backfill rule (such a row
+    was only ever written through the seasonal-themes switch), so an
+    explicit "off" in the source stays explicit and automatic activation
+    keeps respecting it in the target. Newer rows are unchanged."""
+    if "seasonal_themes_changed_at" in row:
+        return row
+    return {**row, "seasonal_themes_changed_at": row.get("updated_at")}
 
 
 # These tables represent access granted to people outside the Home.  Their
@@ -1415,6 +1436,8 @@ async def import_home(
             for name in TABLE_ORDER[2:]:
                 table = _table(name)
                 for source in package["data"].get(name, []):
+                    if name == "user_theme_preferences":
+                        source = _with_switch_provenance(source)
                     old_id = source.get("id")
                     if old_id is not None:
                         if name in PERSONAL_PREFERENCE_TABLES:

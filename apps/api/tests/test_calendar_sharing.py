@@ -17,6 +17,7 @@ from mykhaya.entitlements import get_home_subscription
 from mykhaya.household_permissions import Capability, capabilities_for
 from mykhaya.main import app
 from mykhaya.models import (
+    CalendarEventActivity,
     FeatureFlag,
     FeatureKey,
     FeatureOverride,
@@ -1354,3 +1355,71 @@ async def test_home_admin_cannot_share_another_members_personal_calendar(
         },
     )
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_shared_event_no_op_save_does_not_advance_history(client: AsyncClient) -> None:
+    owner_email = unique_email("owner")
+    recipient_email = unique_email("noop")
+    await create_verified_user(client, owner_email, "Owner")
+    home_id, calendar_id = await _create_home_with_calendar(client, "No-op Share Home")
+    share = (
+        await unsafe(
+            client,
+            "POST",
+            f"/api/v1/homes/{home_id}/calendar-shares",
+            json={
+                "calendar_id": calendar_id,
+                "recipient_email": recipient_email,
+                "permission": "manage",
+            },
+        )
+    ).json()
+    recipient_client = await _accept_as(recipient_email, "Editor", share["id"])
+    try:
+        event_body = {
+            "title": "Practice",
+            "start_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+            "end_at": (datetime.now(UTC) + timedelta(days=1, hours=1)).isoformat(),
+            "timezone": "Europe/London",
+            "is_all_day": False,
+        }
+        created = await unsafe(
+            recipient_client,
+            "POST",
+            f"/api/v1/calendar-shares/{share['id']}/events",
+            json=event_body,
+        )
+        assert created.status_code == 201, created.text
+        event = created.json()
+        path = f"/api/v1/calendar-shares/{share['id']}/events/{event['event_id']}"
+        update_body = {
+            **event_body,
+            "start_at": event["start_at"],
+            "end_at": event["end_at"],
+            "expected_updated_at": event["updated_at"],
+        }
+
+        unchanged = await unsafe(recipient_client, "PATCH", path, json=update_body)
+        assert unchanged.status_code == 200, unchanged.text
+        assert unchanged.json()["updated_at"] == event["updated_at"]
+
+        async def _updates() -> int:
+            async with SessionFactory() as db:
+                rows = await db.scalars(
+                    select(CalendarEventActivity).where(
+                        CalendarEventActivity.event_id == uuid.UUID(event["event_id"]),
+                        CalendarEventActivity.action == "event.updated",
+                    )
+                )
+                return len(rows.all())
+
+        assert await _updates() == 0
+
+        edited = await unsafe(
+            recipient_client, "PATCH", path, json={**update_body, "title": "Practice moved"}
+        )
+        assert edited.status_code == 200, edited.text
+        assert await _updates() == 1
+    finally:
+        await recipient_client.__aexit__(None, None, None)

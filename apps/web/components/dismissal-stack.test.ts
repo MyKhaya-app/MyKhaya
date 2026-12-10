@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { __resetDismissalStackForTesting, dismissTopmost, registerDismissible } from "./dismissal-stack";
+import {
+  __resetDismissalStackForTesting,
+  dismissTopmost,
+  openDismissibleCount,
+  registerDismissible,
+  subscribeDismissibles,
+} from "./dismissal-stack";
 
 afterEach(() => {
   __resetDismissalStackForTesting();
@@ -73,5 +79,42 @@ describe("dismissal-stack", () => {
     expect(dismissTopmost()).toBe(true);
     expect(dismissTopmost()).toBe(false);
     expect([a, b, c].every((fn) => fn.mock.calls.length === 1)).toBe(true);
+  });
+});
+
+describe("dismissal-stack — open count and change notifications", () => {
+  it("counts open dismissibles and tells subscribers after every push and pop", () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeDismissibles(listener);
+    expect(openDismissibleCount()).toBe(0);
+
+    const closeOuter = registerDismissible(vi.fn());
+    const closeInner = registerDismissible(vi.fn());
+    expect(openDismissibleCount()).toBe(2);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    closeInner();
+    closeOuter();
+    expect(openDismissibleCount()).toBe(0);
+    expect(listener).toHaveBeenCalledTimes(4);
+
+    // Unregistering twice is a no-op and tells nobody.
+    closeOuter();
+    expect(listener).toHaveBeenCalledTimes(4);
+
+    unsubscribe();
+    registerDismissible(vi.fn());
+    expect(listener).toHaveBeenCalledTimes(4);
+  });
+
+  it("subscribing never changes the back-button order", () => {
+    subscribeDismissibles(vi.fn());
+    const outer = vi.fn();
+    const inner = vi.fn();
+    registerDismissible(outer);
+    registerDismissible(inner);
+    expect(dismissTopmost()).toBe(true);
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
   });
 });

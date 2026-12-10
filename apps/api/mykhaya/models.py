@@ -1487,10 +1487,30 @@ class PlatformSetting(UuidTimeMixin, Base):
 APP_THEME_KEYS_SQL = "('christmas')"
 
 
+APP_THEME_ACTIVATION_MODES_SQL = "('manual', 'invite', 'automatic')"
+
+
 class PlatformTheme(UuidTimeMixin, Base):
     __tablename__ = "platform_themes"
     __table_args__ = (
         CheckConstraint(f"theme_key IN {APP_THEME_KEYS_SQL}", name="ck_platform_themes_key"),
+        CheckConstraint(
+            f"activation_mode IN {APP_THEME_ACTIVATION_MODES_SQL}",
+            name="ck_platform_themes_activation_mode",
+        ),
+        # Invitation and automatic activation are authorised for one seasonal
+        # occurrence only; Manual has none (ADR 0015 amendment, 2026-12-07).
+        CheckConstraint(
+            "(activation_mode = 'manual') = (activation_season_starts_on IS NULL)",
+            name="ck_platform_themes_activation_season",
+        ),
+        # The welcome announcement revision belongs to one seasonal occurrence;
+        # revision 0 (the original welcome) has none.
+        CheckConstraint(
+            "welcome_revision >= 0 AND "
+            "(welcome_revision = 0) = (welcome_revision_season_starts_on IS NULL)",
+            name="ck_platform_themes_welcome_revision",
+        ),
     )
     theme_key: Mapped[str] = mapped_column(String(40), unique=True)
     # Per-theme kill switch, seeded off. Classic has no row and cannot be
@@ -1502,6 +1522,35 @@ class PlatformTheme(UuidTimeMixin, Base):
     selections_reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("platform_administrators.id", ondelete="SET NULL")
+    )
+    # How eligible people get the theme: 'manual' (the default: each person
+    # chooses it), 'invite' (a one-off welcome invites them) or 'automatic'
+    # (applied without a stored choice, until they return to Classic).
+    activation_mode: Mapped[str] = mapped_column(
+        String(20), default="manual", server_default="manual"
+    )
+    # The first day of the seasonal occurrence (the theme's permitted range)
+    # that 'invite'/'automatic' was authorised for. Any other occurrence is
+    # Manual, so an authorisation lapses by itself when its season ends,
+    # with no scheduled job, and never recurs without a new PCC decision.
+    activation_season_starts_on: Mapped[date | None] = mapped_column(Date)
+    # Whether automatic activation also shows the welcome sheet. Invitation
+    # always does: the welcome is the invitation.
+    welcome_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The welcome announcement revision for one seasonal occurrence (ADR 0015
+    # amendment, 2026-12-08). 0 is the original welcome; PCC's "Reissue"
+    # increments it, so everyone eligible is offered it again when they are
+    # next evaluated. A revision stored for another occurrence counts as 0,
+    # so each season starts with the original welcome.
+    welcome_revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    welcome_revision_season_starts_on: Mapped[date | None] = mapped_column(Date)
+    welcome_reissued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    welcome_reissued_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "platform_administrators.id",
+            ondelete="SET NULL",
+            name="fk_platform_themes_welcome_reissued_by",
+        )
     )
 
 
@@ -2992,6 +3041,104 @@ class UserThemePreference(UuidTimeMixin, Base):
     selection_home_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("groups.id", ondelete="SET NULL"), index=True
     )
+    # When the person last set seasonal_themes_enabled themselves. A row
+    # with the switch off and this set means "explicitly switched off", which
+    # automatic activation always respects; null means never set.
+    seasonal_themes_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserSeasonalThemeState(UuidTimeMixin, Base):
+    """One person's state for one seasonal occurrence of one theme.
+
+    Keyed by (person, theme, first day of the season), so each theme and each
+    year is independent: recording one can never overwrite or invalidate
+    another, and next year starts clean. Holds only the person's own seasonal
+    decisions, never their theme choice (user_theme_preferences):
+
+    * opted_out_at: they returned to Classic during automatic activation,
+      which then stays off for the rest of that season;
+    * welcomed_at: they acknowledged the seasonal welcome, which is then not
+      shown again on any device.
+
+    PCC disabling or re-enabling the theme never touches these rows."""
+
+    __tablename__ = "user_seasonal_theme_states"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "theme_key", "season_starts_on", name="uq_user_seasonal_theme_state"
+        ),
+        CheckConstraint(
+            f"theme_key IN {APP_THEME_KEYS_SQL}", name="ck_user_seasonal_theme_states_key"
+        ),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    theme_key: Mapped[str] = mapped_column(String(40))
+    season_starts_on: Mapped[date] = mapped_column(Date)
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    welcomed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserSeasonalWelcomeAcknowledgement(UuidTimeMixin, Base):
+    """One person's acknowledgement of one reissued seasonal welcome.
+
+    Identified by theme, seasonal occurrence and announcement revision, so an
+    acknowledgement can never stand for another season's announcement or a
+    later revision. Revision 0 (the original welcome) is acknowledged by
+    UserSeasonalThemeState.welcomed_at instead and never appears here.
+    Add-only: nothing updates or deletes a row except the person's own
+    account deletion or anonymisation. Environment-local for Home Migration."""
+
+    __tablename__ = "user_seasonal_welcome_acknowledgements"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "theme_key",
+            "season_starts_on",
+            "revision",
+            name="uq_user_seasonal_welcome_acknowledgement",
+        ),
+        CheckConstraint(
+            f"theme_key IN {APP_THEME_KEYS_SQL}", name="ck_user_seasonal_welcome_ack_key"
+        ),
+        CheckConstraint("revision >= 1", name="ck_user_seasonal_welcome_ack_revision"),
+        # PCC's aggregate count of the current revision's acknowledgements.
+        Index("ix_user_seasonal_welcome_ack_revision", "theme_key", "season_starts_on", "revision"),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    theme_key: Mapped[str] = mapped_column(String(40))
+    season_starts_on: Mapped[date] = mapped_column(Date)
+    revision: Mapped[int] = mapped_column(Integer)
+    acknowledged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class UserSeasonalEnablementGrant(UuidTimeMixin, Base):
+    """One person included in PCC's one-time "Enable for all eligible users"
+    action for seasonal themes (ADR 0015 amendment, Owner 2026-12-08).
+
+    Written only by that action, for people who had switched seasonal themes
+    off themselves and were entitled to them in at least one Home at that
+    moment. It overrides that historical switch-off only while `action_id`
+    is the action currently recorded in the seasonal themes enablement
+    policy (platform_settings), and never a decision made after the action.
+    It confers no entitlement: every evaluation still requires
+    `seasonal_themes.enabled` in the active Home. Seasonal themes only; it
+    has no meaning for any other kind of theme.
+
+    At most one per person: a new action or a return to User controlled
+    deletes the earlier action's rows in the same transaction (the audit log
+    keeps the history). Environment-local, never transferred by Home
+    Migration; deleted with the account and on anonymisation."""
+
+    __tablename__ = "user_seasonal_enablement_grants"
+    __table_args__ = (
+        # Also the index for the one lookup a consumer evaluation makes.
+        UniqueConstraint("user_id", name="uq_user_seasonal_enablement_grants_user_id"),
+        Index("ix_user_seasonal_enablement_grants_action_id", "action_id"),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    action_id: Mapped[uuid.UUID] = mapped_column()
 
 
 class NotificationPreferences(UuidTimeMixin, Base):

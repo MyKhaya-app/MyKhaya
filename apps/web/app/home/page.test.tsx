@@ -17,7 +17,10 @@ let themeKey: "classic" | "christmas" = "classic";
 vi.mock("@/components/themes/app-theme", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/themes/app-theme")>();
   const registry = await import("@/components/themes/registry");
-  return { ...actual, useThemePresentation: () => registry.presentationFor(themeKey) };
+  return {
+    ...actual,
+    useThemePresentation: () => registry.presentationFor(themeKey),
+  };
 });
 
 vi.mock("next/navigation", () => ({
@@ -554,6 +557,76 @@ describe("Home — seasonal hero decoration", () => {
     expect(document.querySelector(".home-hero-logo img.brand-mark")?.getAttribute("src")).toBe(
       CHRISTMAS_LOGO_SRC,
     );
+  });
+});
+
+describe("Home — Christmas First Snow", () => {
+  afterEach(() => {
+    themeKey = "classic";
+    vi.useRealTimers();
+  });
+
+  it("Classic: the leaf greeting, no snow and no countdown, exactly as before", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-07T15:00:00Z"));
+    render(<HomePage />);
+    await screen.findByText("Nudges");
+    const hero = document.querySelector(".home-hero");
+    expect(hero?.querySelector(".home-hero-eyebrow")?.textContent).toMatch(/^🌿 Good /);
+    expect(hero?.querySelector(".christmas-countdown")).toBeNull();
+    expect(hero?.querySelector(".christmas-mistletoe")).toBeNull();
+    expect(hero?.className).toBe("home-hero");
+  });
+
+  it("Christmas: the snow background class, mistletoe for the leaf, and the countdown under the date", async () => {
+    themeKey = "christmas";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-07T15:00:00Z"));
+    render(<HomePage />);
+    await screen.findByText("Nudges");
+    const hero = document.querySelector(".home-hero");
+    // The snow is the hero's own background (no element added); the first
+    // child is still the expanded-native logo link, as in Classic.
+    expect(hero?.classList.contains("theme-first-snow")).toBe(true);
+    expect(hero?.firstElementChild?.classList.contains("home-hero-logo")).toBe(true);
+    // The greeting's words are unchanged; only the leaf is swapped.
+    const eyebrow = hero?.querySelector(".home-hero-eyebrow");
+    expect(eyebrow?.querySelector("svg.christmas-mistletoe")).not.toBeNull();
+    expect(eyebrow?.textContent).toMatch(/^ Good /);
+    expect(eyebrow?.textContent).not.toContain("🌿");
+    // Directly under the date line.
+    const countdown = hero?.querySelector(".christmas-countdown");
+    expect(countdown?.textContent).toBe("18 sleeps till Christmas");
+    expect(countdown?.previousElementSibling?.classList.contains("home-hero-date")).toBe(true);
+    // The grid heroes' countdown row is keyed to this class.
+    expect(hero?.classList.contains("home-hero-countdown")).toBe(true);
+  });
+
+  it("Christmas: counts in the household's (primary calendar's) timezone", async () => {
+    themeKey = "christmas";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Still the 23rd in London, already the 24th in Auckland.
+    vi.setSystemTime(new Date("2026-12-23T23:30:00Z"));
+    (api.featureMatrix as ReturnType<typeof vi.fn>).mockResolvedValue({
+      features: [{ feature: "calendar", enabled: true }],
+    });
+    (api.listCalendars as ReturnType<typeof vi.fn>).mockResolvedValue({
+      items: [{ is_primary: true, timezone: "Pacific/Auckland" }],
+      personal_calendar: null,
+    });
+    render(<HomePage />);
+    expect(await screen.findByText("1 sleep till Christmas")).toBeInTheDocument();
+  });
+
+  it("Christmas: no countdown from Christmas Day", async () => {
+    themeKey = "christmas";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
+    render(<HomePage />);
+    await screen.findByText("Nudges");
+    expect(document.querySelector(".christmas-countdown")).toBeNull();
+    expect(document.querySelector(".home-hero")?.classList.contains("home-hero-countdown")).toBe(false);
+    expect(document.querySelector(".home-hero")?.classList.contains("theme-first-snow")).toBe(true);
   });
 });
 

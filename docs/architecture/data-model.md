@@ -28,6 +28,9 @@ A user may belong to multiple Homes. Every Home-owned entity must be queried thr
 
 - platform_themes, platform_theme_windows — environment-local platform configuration for registered seasonal themes
 - user_theme_preferences — one row per person, never Home-owned
+- user_seasonal_theme_states — a person's opt-out and welcome acknowledgement per (theme, season); environment-local, never Home-owned
+- user_seasonal_welcome_acknowledgements — a person's add-only acknowledgements of reissued seasonal welcomes, per (theme, season, revision ≥ 1); environment-local, never Home-owned
+- user_seasonal_enablement_grants — the people included in PCC's current one-time seasonal themes enablement action (at most one row per person); environment-local, never Home-owned
 
 See [Personal app themes](app-themes.md).
 

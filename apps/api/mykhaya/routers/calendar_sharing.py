@@ -1054,6 +1054,20 @@ async def update_shared_event(
         or event.is_all_day != body.is_all_day
         or event.location_text != body.location_text
     )
+    # A no-op save must not advance last-edited history (event details show
+    # the latest successful edit's actor and time).
+    if not material_change and (
+        event.title == " ".join(body.title.strip().split())
+        and event.description == body.description
+        and event.timezone == body.timezone
+        and event.reminder_minutes == body.reminder_minutes
+        and event.recurrence == body.recurrence
+        and event.recurrence_interval == body.recurrence_interval
+        and event.recurrence_until == body.recurrence_until
+        and event.recurrence_end_date == body.recurrence_end_date
+        and event.recurrence_count == body.recurrence_count
+    ):
+        return _occurrence(event, _own_occurrence(event), None, [], calendar.color)
     event.title = " ".join(body.title.strip().split())
     event.description = body.description
     event.start_at = body.start_at

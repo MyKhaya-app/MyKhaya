@@ -28,12 +28,24 @@ export function useNotificationPermission() {
 
   useEffect(() => {
     let cancelled = false;
-    adapter.getPermissionStatus().then((next) => {
-      if (!cancelled) {
-        setStatus(next);
-        setLoading(false);
-      }
-    });
+    adapter.getPermissionStatus().then(
+      (next) => {
+        if (!cancelled) {
+          setStatus(next);
+          setLoading(false);
+        }
+      },
+      () => {
+        // The platform check failed (a plugin rejection). Stop loading and
+        // keep the safe initial "unsupported": nothing is stored, no OS
+        // permission or push registration changes, and the next resume or
+        // refresh() asks the platform again. Without this the
+        // NotificationPermissionPrompt (and the one-shot overlays waiting
+        // on it) would wait forever.
+        console.info("[NOTIFICATION PERMISSION]", "status_check_failed");
+        if (!cancelled) setLoading(false);
+      },
+    );
     return () => {
       cancelled = true;
     };

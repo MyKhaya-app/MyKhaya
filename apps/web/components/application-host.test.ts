@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applicationHostKind, isPlatformControlCentreHost } from "./application-host";
+import {
+  applicationHostKind,
+  isPlatformControlCentreHost,
+  isPublicConsumerHost,
+} from "./application-host";
 
 describe("applicationHostKind", () => {
   it.each(["mykhaya.app", "dev.mykhaya.app", "localhost:3000", "127.0.0.1:8080"])(
@@ -38,5 +42,28 @@ describe("isPlatformControlCentreHost", () => {
     "admin.localhost/path",
   ])("rejects malformed or lookalike host %s", (hostname) => {
     expect(isPlatformControlCentreHost(hostname)).toBe(false);
+  });
+});
+
+describe("isPublicConsumerHost", () => {
+  it("accepts public consumer hosts", () => {
+    expect(isPublicConsumerHost("mykhaya.app")).toBe(true);
+    expect(isPublicConsumerHost("MyKhaya.app:443")).toBe(true);
+  });
+
+  it("excludes DEV, local, administrative, status and unknown hosts", () => {
+    for (const host of [
+      "dev.mykhaya.app",
+      "localhost",
+      "localhost:3000",
+      "127.0.0.1:3000",
+      "admin.mykhaya.app",
+      "admin.localhost",
+      "status.mykhaya.app",
+      "evil.example",
+      "",
+    ]) {
+      expect(isPublicConsumerHost(host)).toBe(false);
+    }
   });
 });

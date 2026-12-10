@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuth } from "../auth-provider";
 import { useHomeAccess } from "../home-access";
 import { useAppTheme } from "./app-theme";
-import { INCLUDED_WITH_PLANS, updateFailureMessage } from "./theme-status";
+import { APP_THEMES_COPY, INCLUDED_WITH_PLANS, updateFailureMessage } from "./theme-status";
 
 /**
  * Whether the signed-in person may manage this Home's plan: the existing
@@ -32,14 +32,27 @@ export function askHomeAdminCopy(isChild: boolean): string {
  *
  * Turning it on is only offered when the active Home includes seasonal
  * themes; turning it off is always possible. It never selects a theme.
+ *
+ * `variant="inline"` (App Themes' seasonal header row) renders only the
+ * switch: its visible label is hidden but keeps the accessible name, the
+ * description is the caller's `describedBy` text, and the caller renders
+ * `SeasonalThemesLocked` with `${idPrefix}-locked` below its list. The
+ * default rendering (Profile) is unchanged.
  */
-export function SeasonalThemesPreference({ idPrefix }: { idPrefix: string }) {
+export function SeasonalThemesPreference({
+  idPrefix,
+  variant = "default",
+  describedBy: describedByOverride,
+}: {
+  idPrefix: string;
+  variant?: "default" | "inline";
+  /** Inline only: id of the caller's visible description. */
+  describedBy?: string;
+}) {
+  const inline = variant === "inline";
   const theme = useAppTheme();
-  const { user } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const isChild = user?.principal_type === "managed_child";
-  const canManageBilling = useCanManageBilling();
 
   if (theme.status === "unavailable" || theme.status === "inactive") return null;
   if (theme.status !== "ready") {
@@ -56,11 +69,16 @@ export function SeasonalThemesPreference({ idPrefix }: { idPrefix: string }) {
       );
     }
     return (
-      <div className="check-row check-row-described app-themes-switch-row" aria-busy="true">
-        <span className="app-themes-skeleton-text" aria-hidden="true">
-          <span className="skeleton-line skeleton-line-title" />
-          <span className="skeleton-line skeleton-line-detail" />
-        </span>
+      <div
+        className={inline ? "app-themes-switch-inline" : "check-row check-row-described app-themes-switch-row"}
+        aria-busy="true"
+      >
+        {!inline && (
+          <span className="app-themes-skeleton-text" aria-hidden="true">
+            <span className="skeleton-line skeleton-line-title" />
+            <span className="skeleton-line skeleton-line-detail" />
+          </span>
+        )}
         <span className="visually-hidden" role="status">
           Loading your theme settings…
         </span>
@@ -72,7 +90,8 @@ export function SeasonalThemesPreference({ idPrefix }: { idPrefix: string }) {
   // Off and not included: nothing to switch on. On (saved earlier) and not
   // included here: it can still be switched off.
   const lockedOff = !theme.entitled && !enabled;
-  const describedBy = `${idPrefix}-description${lockedOff ? ` ${idPrefix}-locked` : ""}`;
+  const description = inline ? describedByOverride : `${idPrefix}-description`;
+  const describedBy = [description, lockedOff ? `${idPrefix}-locked` : null].filter(Boolean).join(" ") || undefined;
 
   async function change(next: boolean) {
     setError(null);
@@ -84,40 +103,8 @@ export function SeasonalThemesPreference({ idPrefix }: { idPrefix: string }) {
     setError(updateFailureMessage(result.reason));
   }
 
-  return (
-    <div className="app-themes-preference">
-      <label className="check-row check-row-described app-themes-switch-row" htmlFor={`${idPrefix}-switch`}>
-        <span>
-          <strong>Use seasonal themes</strong>
-          <small id={`${idPrefix}-description`}>
-            Your theme preferences are personal and do not change the appearance for other members of your Home.
-          </small>
-        </span>
-        <input
-          id={`${idPrefix}-switch`}
-          className="switch"
-          type="checkbox"
-          role="switch"
-          checked={enabled}
-          aria-checked={enabled}
-          aria-describedby={describedBy}
-          disabled={theme.updating || lockedOff}
-          onChange={(event) => void change(event.target.checked)}
-        />
-      </label>
-      {!theme.entitled && (
-        <div className="app-themes-locked" id={`${idPrefix}-locked`}>
-          <p className="muted">
-            <strong>{INCLUDED_WITH_PLANS}</strong>{" "}
-            {canManageBilling ? "Classic MyKhaya is always available." : askHomeAdminCopy(isChild)}
-          </p>
-          {canManageBilling && (
-            <Link className="button secondary" href="/settings/billing">
-              View plans
-            </Link>
-          )}
-        </div>
-      )}
+  const status = (
+    <>
       <span className="visually-hidden" role="status" aria-live="polite">
         {announcement}
       </span>
@@ -125,6 +112,71 @@ export function SeasonalThemesPreference({ idPrefix }: { idPrefix: string }) {
         <p className="notice error" role="alert">
           {error}
         </p>
+      )}
+    </>
+  );
+  const input = (
+    <input
+      id={`${idPrefix}-switch`}
+      className="switch"
+      type="checkbox"
+      role="switch"
+      checked={enabled}
+      aria-checked={enabled}
+      aria-describedby={describedBy}
+      disabled={theme.updating || lockedOff}
+      onChange={(event) => void change(event.target.checked)}
+    />
+  );
+
+  if (inline) {
+    return (
+      <div className="app-themes-switch-inline">
+        <label className="app-themes-switch-inline-label" htmlFor={`${idPrefix}-switch`}>
+          <span className="visually-hidden">{APP_THEMES_COPY.seasonalSwitchLabel}</span>
+          {input}
+        </label>
+        {status}
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-themes-preference">
+      <label className="check-row check-row-described app-themes-switch-row" htmlFor={`${idPrefix}-switch`}>
+        <span>
+          <strong>{APP_THEMES_COPY.seasonalSwitchLabel}</strong>
+          <small id={`${idPrefix}-description`}>
+            Your theme preferences are personal and do not change the appearance for other members of your Home.
+          </small>
+        </span>
+        {input}
+      </label>
+      {!theme.entitled && <SeasonalThemesLocked id={`${idPrefix}-locked`} />}
+      {status}
+    </div>
+  );
+}
+
+/**
+ * Why seasonal themes can't be turned on in this Home, with the plan link
+ * only for someone holding `billing.manage`. Shared by both variants of the
+ * preference so the wording exists once.
+ */
+export function SeasonalThemesLocked({ id }: { id: string }) {
+  const { user } = useAuth();
+  const isChild = user?.principal_type === "managed_child";
+  const canManageBilling = useCanManageBilling();
+  return (
+    <div className="app-themes-locked" id={id}>
+      <p className="muted">
+        <strong>{INCLUDED_WITH_PLANS}</strong>{" "}
+        {canManageBilling ? "Classic MyKhaya is always available." : askHomeAdminCopy(isChild)}
+      </p>
+      {canManageBilling && (
+        <Link className="button secondary" href="/settings/billing">
+          View plans
+        </Link>
       )}
     </div>
   );

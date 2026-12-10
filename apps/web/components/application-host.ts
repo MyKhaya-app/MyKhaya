@@ -41,3 +41,19 @@ export function applicationHostKind(hostname: string): ApplicationHostKind {
 export function isPlatformControlCentreHost(hostname: string): boolean {
   return applicationHostKind(hostname) === "admin";
 }
+
+const NON_PUBLIC_CONSUMER_HOSTS: ReadonlySet<string> = new Set([
+  "dev.mykhaya.app",
+  "localhost",
+  "127.0.0.1",
+]);
+
+/** Consumer hosts that may carry public App Store metadata: never PCC, the
+ * status page, unknown hosts, DEV or local development addresses. Callers also
+ * require the production (stable) build channel, so DEV is excluded twice. */
+export function isPublicConsumerHost(hostname: string): boolean {
+  return (
+    applicationHostKind(hostname) === "consumer" &&
+    !NON_PUBLIC_CONSUMER_HOSTS.has(normalizeHostname(hostname))
+  );
+}

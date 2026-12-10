@@ -76,6 +76,7 @@ function setTheme(overrides: Partial<AppThemeContextValue> = {}) {
     status: "ready",
     homeId: "home-1",
     seasonalThemesEnabled: false,
+    seasonalThemesSource: "user",
     selectedTheme: null,
     entitled: true,
     themes: [],
@@ -83,6 +84,8 @@ function setTheme(overrides: Partial<AppThemeContextValue> = {}) {
     clientSupported: true,
     effectiveTheme: "classic",
     timezone: "Europe/London",
+    activation: null,
+    welcome: null,
     nativeIcon: "not_managed",
     refresh: vi.fn(),
     update,
@@ -149,6 +152,21 @@ describe("Profile — Seasonal themes card", () => {
     render(<Profile />);
     const toggle = await screen.findByRole("switch", { name: /Use seasonal themes/ });
     expect(toggle).toHaveAttribute("aria-checked", "true");
+    await act(async () => toggle.click());
+    expect(update).toHaveBeenCalledWith({ seasonalThemesEnabled: false });
+  });
+
+  it.each([
+    ["the platform default", "platform_default"],
+    ["PCC's one-time enablement", "administrative_enablement"],
+  ] as const)("shows the switch on when it is on through %s, and can switch it off", async (_label, source) => {
+    // The server reports the effective switch; the card never says "off"
+    // while seasonal themes are on, whatever made them so.
+    setTheme({ seasonalThemesEnabled: true, seasonalThemesSource: source });
+    render(<Profile />);
+    const toggle = await screen.findByRole("switch", { name: /Use seasonal themes/ });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(toggle).not.toBeDisabled();
     await act(async () => toggle.click());
     expect(update).toHaveBeenCalledWith({ seasonalThemesEnabled: false });
   });

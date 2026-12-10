@@ -28,6 +28,7 @@ from mykhaya.db import SessionFactory
 from mykhaya.main import app
 from mykhaya.models import (
     CalendarEvent,
+    CalendarEventActivity,
     CalendarEventException,
     FeatureKey,
     FeatureOverride,
@@ -200,6 +201,100 @@ async def test_scenario_2_edit_single_occurrence_only(client: AsyncClient) -> No
 
 
 @pytest.mark.asyncio
+async def test_occurrence_history_is_scoped_and_does_not_edit_series_history(
+    client: AsyncClient,
+) -> None:
+    suffix = datetime.now(UTC).strftime("%H%M%S%f")
+    await create_verified_user(client, f"rec-history-{suffix}@example.com", "Recurrence Creator")
+    home_id = await _create_home(client, "Recurrence History Home")
+    event_id, first = await _create_weekly_event(client, home_id)
+    occs = await _occurrences(client, home_id, first)
+    target = occs[1]
+
+    edited = await unsafe(
+        client,
+        "PATCH",
+        f"/api/v1/homes/{home_id}/events/{event_id}",
+        json=_patch_body(
+            target,
+            title="One occurrence only",
+            scope="occurrence",
+            occurrence_start=target["occurrence_start"],
+        ),
+    )
+    assert edited.status_code == 200, edited.text
+
+    series_detail = await client.get(f"/api/v1/homes/{home_id}/events/{event_id}")
+    assert series_detail.status_code == 200, series_detail.text
+    assert series_detail.json()["history"]["status"] == "never_edited"
+
+    occurrence_detail = await client.get(
+        f"/api/v1/homes/{home_id}/events/{event_id}",
+        params={"occurrence_start": target["occurrence_start"]},
+    )
+    assert occurrence_detail.status_code == 200, occurrence_detail.text
+    history = occurrence_detail.json()["history"]
+    assert history["status"] == "available"
+    assert history["created_by_display_name"] == "Recurrence Creator"
+    assert history["last_edited_by_display_name"] == "Recurrence Creator"
+    assert history["last_edited_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_no_op_occurrence_save_leaves_history_but_a_move_to_the_anchor_is_kept(
+    client: AsyncClient,
+) -> None:
+    suffix = datetime.now(UTC).strftime("%H%M%S%f")
+    await create_verified_user(client, f"rec-noop-{suffix}@example.com", "Rec No-op")
+    home_id = await _create_home(client, "Recurrence No-op Home")
+    event_id, first = await _create_weekly_event(client, home_id)
+    occs = await _occurrences(client, home_id, first)
+    third = occs[2]
+
+    async def _state() -> tuple[int, int]:
+        async with SessionFactory() as db:
+            exceptions = await db.scalars(
+                select(CalendarEventException).where(
+                    CalendarEventException.event_id == uuid.UUID(event_id)
+                )
+            )
+            activity = await db.scalars(
+                select(CalendarEventActivity).where(
+                    CalendarEventActivity.event_id == uuid.UUID(event_id),
+                    CalendarEventActivity.action == "event.occurrence_updated",
+                )
+            )
+            return len(exceptions.all()), len(activity.all())
+
+    unchanged = await unsafe(
+        client,
+        "PATCH",
+        f"/api/v1/homes/{home_id}/events/{event_id}",
+        json=_patch_body(third, scope="occurrence", occurrence_start=third["occurrence_start"]),
+    )
+    assert unchanged.status_code == 200, unchanged.text
+    assert unchanged.json()["start_at"] == third["start_at"]
+    assert await _state() == (0, 0)
+
+    # Moving a later occurrence onto the series anchor's slot is a real
+    # edit, even though its times then equal the base event's own times.
+    moved = await unsafe(
+        client,
+        "PATCH",
+        f"/api/v1/homes/{home_id}/events/{event_id}",
+        json=_patch_body(
+            third,
+            start_at=occs[0]["start_at"],
+            end_at=occs[0]["end_at"],
+            scope="occurrence",
+            occurrence_start=third["occurrence_start"],
+        ),
+    )
+    assert moved.status_code == 200, moved.text
+    assert await _state() == (1, 1)
+
+
+@pytest.mark.asyncio
 async def test_scenario_3_move_occurrence_no_duplicate_and_stable_identity(
     client: AsyncClient,
 ) -> None:
@@ -342,6 +437,10 @@ async def test_scenario_6_existing_override_survives_future_split(client: AsyncC
     await create_verified_user(client, f"rec6-{suffix}@example.com", "Rec Six")
     home_id = await _create_home(client, "Rec Home 6")
     event_id, first = await _create_weekly_event(client, home_id)
+    async with SessionFactory() as db:
+        original = await db.get(CalendarEvent, uuid.UUID(event_id))
+        assert original is not None
+        original_created_at = original.created_at
 
     occs = await _occurrences(client, home_id, first)
     fourth = occs[3]  # "22 Sep" equivalent — override this one first
@@ -369,6 +468,18 @@ async def test_scenario_6_existing_override_survives_future_split(client: AsyncC
     new_event_id = split_response.json()["event_id"]
 
     async with SessionFactory() as db:
+        continued = await db.get(CalendarEvent, uuid.UUID(new_event_id))
+        assert continued is not None
+        assert continued.created_at == original_created_at
+        split_activity = (
+            await db.scalars(
+                select(CalendarEventActivity).where(
+                    CalendarEventActivity.event_id == continued.id,
+                    CalendarEventActivity.action == "event.series_split",
+                )
+            )
+        ).all()
+        assert len(split_activity) == 1
         exception = await db.scalar(
             select(CalendarEventException).where(
                 CalendarEventException.occurrence_start

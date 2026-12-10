@@ -17,6 +17,7 @@ import { genericUnlockPromptCopy } from "./native-biometric";
 import { LegalGate } from "./legal-gate";
 import { MaintenanceScreen } from "./maintenance";
 import { NotificationPermissionPrompt } from "./notification-permission-prompt";
+import { OneShotOverlaysSettledContext } from "./one-shot-overlays";
 import { AroundHouseDock } from "./around-house-dock";
 import { useNativeKeyboardOpen } from "./use-native-keyboard";
 import { NotificationProvider } from "./notification-state";
@@ -49,6 +50,10 @@ export function AppShell({
   // shown-and-resolved, or determined it had nothing to show. See
   // NativeBiometricOffer's onSettled doc comment.
   const [biometricSettled, setBiometricSettled] = useState(false);
+  // Both one-shot native overlays have settled (the prompt settles only after
+  // the biometric offer, which mounts it). Later one-shot overlays, such as
+  // the seasonal welcome on Home, wait for this (one-shot-overlays.ts).
+  const [oneShotOverlaysSettled, setOneShotOverlaysSettled] = useState(false);
   const [nativeWideViewport, setNativeWideViewport] = useState(false);
   const [nativeCompactRail, setNativeCompactRail] = useState(false);
   const [nativeRightColumn, setNativeRightColumn] = useState(false);
@@ -190,6 +195,7 @@ export function AppShell({
   return (
     <NotificationProvider>
       <ConsumerActionProvider>
+      <OneShotOverlaysSettledContext.Provider value={oneShotOverlaysSettled}>
       <div ref={setShellElement} className={`app-shell${isNativeShell() ? " native-shell-app" : ""}${nativeWideViewport ? " native-wide-viewport" : ""}${nativeCompactRail ? " native-compact-rail" : ""}${nativeRightColumn ? " native-right-column" : ""}${nativeStatusColumn ? " native-status-column" : ""}${keyboardOpen ? " native-keyboard-open" : ""}`}>
       <AppHeader
         user={user}
@@ -205,7 +211,7 @@ export function AppShell({
         {hero}
         <main className="app-main">
           <NativeBiometricOffer onSettled={() => setBiometricSettled(true)} />
-          {biometricSettled && <NotificationPermissionPrompt />}
+          {biometricSettled && <NotificationPermissionPrompt onSettled={() => setOneShotOverlaysSettled(true)} />}
           {children}
         </main>
       </div>
@@ -213,6 +219,7 @@ export function AppShell({
       <ConsumerActionDock />
       {!isNativeShell() && <AroundHouseDock />}
       </div>
+      </OneShotOverlaysSettledContext.Provider>
       </ConsumerActionProvider>
     </NotificationProvider>
   );

@@ -130,3 +130,78 @@ export function ChristmasHomeTree() {
     </svg>
   );
 }
+
+/* ------------------------------------------------------------------------
+ * "First Snow": the visual enhancements that are part of the Christmas theme
+ * (not a separate theme). Supplied to the shared screens through the theme
+ * registry's optional slots (registry.tsx), never by Christmas-specific
+ * checks in those screens:
+ *
+ * - snow and drift on the green fields: CSS background layers on the
+ *   existing header, Home hero and More hero (FIRST_SNOW_FIELD_CLASS, the
+ *   static SVGs in ./assets and "First Snow" in app/styles.css). No element
+ *   is added and nothing is repositioned, so every platform (including the
+ *   native header and its bough) keeps its existing layout;
+ * - the mistletoe in place of the greeting's leaf;
+ * - the "sleeps till Christmas" countdown under the Home date;
+ * - the Christmas Day tree, tint and label in Month view.
+ *
+ * Static inline SVG, no animation, aria-hidden and never tappable.
+ * --------------------------------------------------------------------- */
+
+/** The class the registry gives the green fields for the snow background. */
+export const FIRST_SNOW_FIELD_CLASS = "theme-first-snow";
+
+/** Replaces the Home greeting's leaf (🌿), in the same place. */
+export function MistletoeIcon() {
+  return (
+    <svg className="christmas-mistletoe" viewBox="0 0 24 24" aria-hidden="true" focusable="false" pointerEvents="none">
+      <path d="M12 4v9M12 9l-5 5M12 9l5 5" stroke="#9DBA7E" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+      <path d="M12 10c-3 0-7 2-8 6 4 0 7-2 8-6Z" fill="#B7CF92" />
+      <path d="M12 10c3 0 7 2 8 6-4 0-7-2-8-6Z" fill="#A3C27F" />
+      <path d="M12 12c-2 2-3 6-2 9 2-2 3-5 2-9Z" fill="#8DB07A" />
+      <path d="M12 12c2 2 3 6 2 9-2-2-3-5-2-9Z" fill="#9DBA7E" />
+      <circle cx="12" cy="13" r="2" fill="#FBFAF4" />
+      <circle cx="9.6" cy="14.6" r="1.6" fill="#F1EFE4" />
+      <circle cx="14.4" cy="14.6" r="1.6" fill="#FBFAF4" />
+      <path d="M12 4c-2-2.6-4.6-2-4.6-.4S10 5 12 4Zm0 0c2-2.6 4.6-2 4.6-.4S14 5 12 4Z" fill="#D9534A" />
+      <circle cx="12" cy="4" r="1.1" fill="#B23A31" />
+    </svg>
+  );
+}
+
+function GiftIcon() {
+  return (
+    <svg className="christmas-countdown-gift" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <rect x="2" y="7" width="12" height="8" rx="1.2" fill="#E58B76" />
+      <rect x="1" y="4.5" width="14" height="3.2" rx="1" fill="#F0A08C" />
+      <rect x="7" y="4.5" width="2" height="10.5" fill="#F7E6DC" />
+      <path d="M8 4.5C6.6 2.2 4.4 2 4.4 3.3S6.4 4.6 8 4.5Zm0 0c1.4-2.3 3.6-2.5 3.6-1.2S9.6 4.6 8 4.5Z" fill="#F7E6DC" />
+    </svg>
+  );
+}
+
+/** "{n} sleeps till Christmas" under the Home greeting's date. */
+export function ChristmasCountdownPill({ count }: { count: number }) {
+  return (
+    <div className="christmas-countdown">
+      <GiftIcon />
+      <span>
+        {count} {count === 1 ? "sleep" : "sleeps"} till Christmas
+      </span>
+    </div>
+  );
+}
+
+/** The Christmas Day cell's tree (replaces the 🎅 above the date). */
+export function ChristmasTreeMini() {
+  return (
+    <svg className="christmas-tree-mini" viewBox="0 0 14 14" aria-hidden="true" focusable="false" pointerEvents="none">
+      <path d="M7 2.2 11.4 8.4H2.6Z" fill="#5C8F58" />
+      <path d="M7 5 12.6 12.4H1.4Z" fill="#4E7A4F" />
+      <circle cx="7" cy="1.6" r="1.3" fill="#E9C46A" />
+      <circle cx="5" cy="10.2" r="0.95" fill="#D9534A" />
+      <circle cx="9.2" cy="8.9" r="0.85" fill="#F7F4EC" />
+    </svg>
+  );
+}

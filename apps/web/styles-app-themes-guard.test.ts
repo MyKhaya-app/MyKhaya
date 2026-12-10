@@ -159,3 +159,83 @@ describe("Home hero decoration CSS safeguard", () => {
     expect(base?.body).toMatch(/position:\s*absolute/);
   });
 });
+
+/**
+ * Christmas "First Snow": visual enhancements that are part of the Christmas
+ * theme, supplied through the registry's optional slots. Their elements and
+ * classes exist only while a theme supplies them, and:
+ * - the snow is a background layer on the existing green fields
+ *   (.theme-first-snow): background properties only, never position,
+ *   stacking or layout, so nothing moves on any platform;
+ * - every other rule styles a First Snow element (or something inside it),
+ *   or is the Home hero's countdown row (.home-hero-countdown), which may
+ *   only add grid rows;
+ * - none uses :has(), and none positions anything.
+ * So Classic, which renders none of these, gets no new computed value.
+ */
+describe("First Snow CSS safeguard", () => {
+  const css = readFileSync(join(__dirname, "app", "styles.css"), "utf8");
+  const SNOW = /\.theme-first-snow\b/;
+  const OWN = /\.(christmas-(countdown[\w-]*|mistletoe|tree-mini)|theme-holiday-[\w-]+)\b/;
+  const ROW = /\.home-hero-countdown\b/;
+  const snowRules = rules(css).filter(({ selector }) => SNOW.test(selector) || OWN.test(selector) || ROW.test(selector));
+  const declarations = (body: string) => body.split(";").map((d) => d.replace(/\s+/g, " ").trim()).filter(Boolean);
+
+  it("exists, and every rule is keyed to a First Snow class or element", () => {
+    expect(snowRules.length).toBeGreaterThan(15);
+    for (const { selector, body } of snowRules) {
+      expect(selector, selector).not.toMatch(/:has\(/);
+      for (const declaration of declarations(body)) {
+        expect(declaration, `${selector} { ${declaration} }`).not.toMatch(/^(position|z-index|isolation|inset|top|left|right|bottom)\s*:/);
+        expect(declaration).not.toMatch(/!important/);
+        expect(declaration).not.toMatch(/^--[a-z-]+\s*:/);
+      }
+      for (const part of topLevelSelectors(selector)) {
+        const target = part.trim();
+        if (SNOW.test(target)) {
+          for (const declaration of declarations(body)) {
+            expect(declaration, `${target} { ${declaration} }`).toMatch(/^background-(image|position|repeat|size)\s*:/);
+          }
+        } else if (ROW.test(target)) {
+          for (const declaration of declarations(body)) {
+            expect(declaration, `${target} { ${declaration} }`).toMatch(/^grid-template-areas\s*:/);
+          }
+        } else {
+          const ownAt = target.search(OWN);
+          expect(ownAt >= 0 && !/[+~]/.test(target.slice(ownAt)), target).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("draws the snow from the bundled static artwork only", () => {
+    const urls = [...css.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]!.replace(/["']/g, ""));
+    const snowUrls = urls.filter((u) => /first-snow/.test(u));
+    expect(new Set(snowUrls)).toEqual(
+      new Set([
+        "../components/themes/assets/first-snow-header.svg",
+        "../components/themes/assets/first-snow-drift.svg",
+        "../components/themes/assets/first-snow-home.svg",
+        "../components/themes/assets/first-snow-home-wide.svg",
+      ]),
+    );
+  });
+});
+
+/** Splits a selector list on its top-level commas (not those inside :is()). */
+function topLevelSelectors(selector: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < selector.length; index += 1) {
+    const char = selector[index];
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+    else if (char === "," && depth === 0) {
+      parts.push(selector.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(selector.slice(start));
+  return parts;
+}

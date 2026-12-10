@@ -168,3 +168,21 @@ describe("NotificationTestCentrePage", () => {
     await waitFor(() => expect(screen.getByText(actor.display_name)).toBeInTheDocument());
   });
 });
+
+describe("NotificationTestCentrePage — wording shown in the app", () => {
+  it("does not offer the seasonal theme welcome for a test send (it is never sent)", async () => {
+    get.mockImplementation((path: string) => {
+      if (path === "/auth/me") return Promise.resolve(actor);
+      if (path === "/notification-templates")
+        return Promise.resolve([
+          ...templates,
+          { template_type: "theme.christmas.welcome", module: "app_themes", channel: "in_app", deliverable: false },
+        ]);
+      if (path.startsWith("/users?")) return Promise.resolve(usersPage);
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+    render(<NotificationTestCentrePage />);
+    await waitFor(() => expect(screen.getByRole("option", { name: /email_verification/ })).toBeInTheDocument());
+    expect(screen.queryByRole("option", { name: /theme\.christmas\.welcome/ })).toBeNull();
+  });
+});

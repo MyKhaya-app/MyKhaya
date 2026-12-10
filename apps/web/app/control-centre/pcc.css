@@ -437,6 +437,85 @@
   height: 88px;
   width: 132px;
 }
+/* Christmas "First Snow" in the preview: the same static artwork the
+   consumer app draws on its green fields (app/styles.css, .theme-first-snow). */
+.cc-theme-preview-snow {
+  background-image: url("../../components/themes/assets/first-snow-header.svg"),
+    url("../../components/themes/assets/first-snow-drift.svg");
+  background-position: 0 0, 0 100%;
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 14px;
+}
+
+/* Themes page: compact presentation-only controls. Kept page-specific so
+   the PCC component foundation and other administrative pages are unchanged. */
+.pcc-root .cc-theme-capability-bar {
+  align-items: center;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  border-radius: var(--cc-radius-md);
+  box-shadow: var(--cc-shadow-sm);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-bottom: 1.4rem;
+  padding: .8rem 1rem;
+}
+.pcc-root .cc-theme-capability-bar > div { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; min-width: 0; }
+.pcc-root .cc-theme-capability-help { align-items: center; color: var(--cc-text-muted); display: inline-flex; font-size: .78rem; gap: .3rem; }
+/* Seasonal themes enablement: a global seasonal policy, kept visually apart
+   from the App Themes capability bar above and the theme cards below. */
+.pcc-root .cc-theme-enablement { background: var(--cc-surface); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); box-shadow: var(--cc-shadow-sm); display: grid; gap: .45rem; margin-bottom: 1.4rem; padding: .8rem 1rem; }
+.pcc-root .cc-theme-enablement-row { align-items: center; display: flex; flex-wrap: wrap; gap: .75rem 1rem; justify-content: space-between; }
+.pcc-root .cc-theme-enablement-state { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; min-width: 0; }
+.pcc-root .cc-theme-enablement-state > svg { color: var(--cc-primary); flex: none; }
+.pcc-root .cc-theme-enablement-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pcc-root .cc-theme-enablement-action { color: var(--cc-text-muted); font-size: .78rem; margin: 0; }
+.pcc-root .cc-theme-help { font-size: .8rem; }
+.pcc-root .cc-theme-welcome-preview { background: var(--cc-surface-muted); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); display: grid; gap: .2rem; margin: .75rem 0 0; padding: .65rem .8rem; }
+.pcc-root .cc-theme-welcome-preview p { margin: 0; white-space: pre-wrap; }
+.pcc-root .cc-theme-welcome-preview figcaption { font-size: .78rem; margin-top: .25rem; }
+.pcc-root .cc-theme-welcome-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem .75rem; margin-top: .75rem; }
+.pcc-root .cc-theme-help > summary { align-items: center; color: var(--cc-primary); cursor: pointer; display: inline-flex; gap: .3rem; font-weight: 600; }
+.pcc-root .cc-theme-help > summary:focus-visible { outline: 3px solid var(--cc-focus-ring); outline-offset: 2px; }
+.pcc-root .cc-theme-help > ul { color: var(--cc-text-muted); display: grid; gap: .3rem; margin: .5rem 0 0; padding-left: 1.1rem; }
+.pcc-root .cc-theme-impact { display: grid; gap: .5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: .25rem 0 .75rem; }
+.pcc-root .cc-theme-impact > div { background: var(--cc-surface-elevated); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-sm); padding: .5rem .6rem; }
+.pcc-root .cc-theme-impact dt { color: var(--cc-text-muted); font-size: .72rem; }
+.pcc-root .cc-theme-impact dd { font-size: 1rem; margin: .15rem 0 0; }
+.pcc-root .cc-dialog-scroll label.cc-theme-ack { align-items: flex-start; display: flex; font-weight: 600; gap: .55rem; }
+.pcc-root .cc-dialog-scroll label.cc-theme-ack input { flex: none; height: 1.05rem; margin: .1rem 0 0; min-height: 0; padding: 0; width: 1.05rem; }
+.pcc-root .cc-theme-card-grid { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.pcc-root .cc-theme-card-wrap { min-width: 0; }
+.pcc-root .cc-theme-card { align-items: stretch; background: var(--cc-surface-elevated); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); color: var(--cc-text); cursor: pointer; display: flex; flex-direction: column; gap: .7rem; min-width: 0; padding: .9rem; text-align: left; transition: border-color var(--cc-transition-fast), box-shadow var(--cc-transition-fast); width: 100%; }
+.pcc-root .cc-theme-card:hover, .pcc-root .cc-theme-card.is-selected { border-color: var(--cc-primary); box-shadow: 0 0 0 2px rgb(47 111 107 / 14%); }
+.pcc-root .cc-theme-card:focus-visible, .pcc-root .cc-theme-tabs button:focus-visible { outline: 3px solid var(--cc-focus-ring); outline-offset: 2px; }
+.pcc-root .cc-theme-card-heading { align-items: flex-start; display: flex; gap: .5rem; justify-content: space-between; }
+.pcc-root .cc-theme-card-heading h3, .pcc-root .cc-theme-card-heading small { display: block; }
+.pcc-root .cc-theme-card-heading h3 { font-size: 1rem; margin: 0; }
+.pcc-root .cc-theme-card-heading small { color: var(--cc-text-muted); font-size: .75rem; margin-top: .15rem; }
+.pcc-root .cc-theme-card-status { display: flex; flex-wrap: wrap; gap: .35rem; }
+.pcc-root .cc-theme-card-meta { color: var(--cc-text-muted); font-size: .78rem; margin-top: auto; }
+.pcc-root .cc-theme-configuration { margin-top: 1.4rem; }
+.pcc-root .cc-theme-tabs { border-bottom: 1px solid var(--cc-border); display: flex; gap: .2rem; margin: 0 0 1rem; overflow-x: auto; }
+.pcc-root .cc-theme-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--cc-text-muted); min-height: 42px; padding: .55rem .8rem; white-space: nowrap; }
+.pcc-root .cc-theme-tabs button.is-active { border-bottom-color: var(--cc-primary); color: var(--cc-primary); font-weight: 700; }
+.pcc-root .cc-theme-tabpanel { min-height: 7rem; }
+.pcc-root .cc-theme-art-gallery { align-items: start; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.3fr) minmax(150px, .8fr) minmax(180px, .8fr); }
+.pcc-root .cc-theme-art-gallery > div { display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
+.pcc-root .cc-theme-art-home .cc-theme-preview-scene { align-items: center; display: flex; height: 88px; justify-content: center; overflow: hidden; width: 132px; }
+.pcc-root .cc-theme-art-home .cc-theme-preview-scene svg { max-height: 100%; max-width: 100%; }
+.pcc-root .cc-theme-icon-note { border-top: 1px solid var(--cc-border); display: grid; gap: .2rem; margin-top: 1rem; padding-top: .8rem; }
+.pcc-root .cc-theme-icon-note span { color: var(--cc-text-muted); font-size: .8rem; }
+@media (max-width: 700px) {
+  .pcc-root .cc-theme-capability-bar { align-items: stretch; flex-direction: column; }
+  .pcc-root .cc-theme-capability-bar .button { width: 100%; }
+  .pcc-root .cc-theme-enablement-actions, .pcc-root .cc-theme-enablement-actions button { width: 100%; }
+  .pcc-root .cc-theme-impact { grid-template-columns: 1fr; }
+  /* Four tabs never fit one phone-width row: wrap rather than clip. */
+  .pcc-root .cc-theme-tabs { flex-wrap: wrap; overflow-x: visible; }
+  .pcc-root .cc-theme-art-gallery { grid-template-columns: 1fr; }
+}
 
 .cc-badge {
   border-radius: 999px;

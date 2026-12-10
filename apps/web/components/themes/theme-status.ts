@@ -28,6 +28,51 @@ export const THEME_CATALOGUE: Readonly<Record<ThemeKey, ThemeCatalogueEntry>> = 
 
 export const INCLUDED_WITH_PLANS = "Included with Family and Ultimate.";
 
+/** Page copy for the grouped App Themes page (standard and seasonal). */
+export const APP_THEMES_COPY = {
+  standardHeading: "Standard themes",
+  standardSubtext: "Your everyday look. Always available, on every plan.",
+  seasonalHeading: "Seasonal themes",
+  seasonalSubtext: "Limited-time looks. When a season ends, MyKhaya goes back to your standard theme.",
+  seasonalSwitchLabel: "Use seasonal themes",
+  seasonalOff: "Turn on to choose seasonal themes",
+  seasonalFooter: `Personal to you: it doesn't change MyKhaya for others in your Home. ${INCLUDED_WITH_PLANS}`,
+  showStandard: "Show my standard theme instead",
+  standardSubtitle: "Your standard theme.",
+  inUse: "In use",
+  /** A seasonal row while the Home's plan doesn't include seasonal themes. */
+  lockedPreview: "Preview",
+  /** Read after "Preview" by assistive technology. */
+  lockedPreviewHidden: ` only. ${INCLUDED_WITH_PLANS}`,
+} as const;
+
+/**
+ * "Showing now" subtitle for the theme actually drawn. A seasonal theme's
+ * end comes only from the server's `available_until` (never the device's
+ * date). Until a separate standard-theme choice exists, the fallback after
+ * a season is always Classic.
+ */
+export function showingNowSubtitle(option: AppearanceThemeOption | undefined, timezone: string | null): string {
+  if (!option?.seasonal) return APP_THEMES_COPY.standardSubtitle;
+  const until = option.available_until ? lastDay(option.available_until, timezone) : null;
+  return until
+    ? `Seasonal, until ${until}. Then back to Classic MyKhaya.`
+    : "Seasonal. Then back to Classic MyKhaya.";
+}
+
+/**
+ * Shown only when MyKhaya switched a seasonal theme on for everyone
+ * (automatic activation, nothing stored). Only then does returning to the
+ * standard theme reliably keep it off for the rest of the season; a
+ * person's own choice is simply cleared, so it is not claimed there.
+ */
+export function automaticActivationNote(themeName: string): string {
+  return (
+    `MyKhaya has switched ${themeName} on for this season. Choose “${APP_THEMES_COPY.showStandard}” ` +
+    `if you'd prefer your standard look; ${themeName} then stays off for the rest of the season.`
+  );
+}
+
 export type ThemeSituation =
   /** Classic, or a seasonal theme in use right now. */
   | "in_use"
@@ -126,6 +171,11 @@ export function themeStatus(option: AppearanceThemeOption, context: ThemeContext
       : status("not_offered", "Not available at the moment.");
   }
   const supported = isClientSupported(option.key);
+  // Shown without a stored choice: switched on for everyone this season by
+  // MyKhaya (automatic activation). "Use Classic" switches it off.
+  if (supported && context.selectedTheme === null && context.effectiveTheme === option.key) {
+    return status("in_use", "On for this season");
+  }
   if (context.selectedTheme === option.key) {
     return supported && context.effectiveTheme === option.key
       ? status("in_use", "In use")

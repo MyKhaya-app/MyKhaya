@@ -12,7 +12,10 @@ a theme, or supply CSS, HTML, scripts, URLs or artwork.
 Every decision fails closed to Classic:
 
 * the global `app_themes` FeatureFlag is off (checked by the caller);
-* the person has not switched seasonal themes on;
+* seasonal themes are not on for the person: their own switch, or where
+  they never set it, the global seasonal themes enablement policy, or PCC's
+  one-time enablement action over an earlier switch-off
+  (effective_preference). Seasonal-only: none of this governs Classic;
 * no seasonal theme is selected, or the selection is for an unknown key;
 * the theme is disabled (kill switch) or has no row;
 * no availability window contains today (in the person's effective
@@ -38,11 +41,20 @@ from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mykhaya.models import PlatformTheme, PlatformThemeWindow, UserThemePreference
+from mykhaya.ids import uuid7
+from mykhaya.models import (
+    PlatformSetting,
+    PlatformTheme,
+    PlatformThemeWindow,
+    UserSeasonalEnablementGrant,
+    UserSeasonalThemeState,
+    UserSeasonalWelcomeAcknowledgement,
+    UserThemePreference,
+)
 
 # Upper bound on how long a client may rely on one evaluation. This is the
 # documented maximum propagation time for a platform kill switch to reach an
@@ -68,6 +80,28 @@ class WindowKind(StrEnum):
     single_day = "single_day"
     one_off = "one_off"
     permanent = "permanent"
+
+
+class ActivationMode(StrEnum):
+    """How eligible people get a seasonal theme (ADR 0015 amendment).
+
+    manual: each person chooses it (the default, and the only mode before
+    2026-12-07). invite: a one-off welcome invites them to choose it.
+    automatic: it applies without a stored choice until they return to
+    Classic. Invite and automatic hold only for the seasonal occurrence PCC
+    authorised them for; every other occurrence is manual."""
+
+    manual = "manual"
+    invite = "invite"
+    automatic = "automatic"
+
+
+class ActivationSource(StrEnum):
+    """Why a seasonal theme is in effect: the person's own stored choice, or
+    automatic activation (which stores nothing)."""
+
+    selection = "selection"
+    automatic = "automatic"
 
 
 class ThemeWindowError(ValueError):
@@ -184,6 +218,11 @@ class ThemeDefinition:
     # theme's approved implementation changes). Display metadata only.
     description: str = ""
     version: int = 1
+    # The PCC-editable wording (mykhaya.notifications.default_templates) for
+    # this theme's seasonal welcome sheet, or None for no welcome. Rendered
+    # only, never delivered: the welcome is part of the theme, not a
+    # notification.
+    welcome_template: str | None = None
 
     def __post_init__(self) -> None:
         if self.seasonal and self.permitted is None:
@@ -218,6 +257,7 @@ THEMES: dict[ThemeKey, ThemeDefinition] = {
         # Owner decision: 1 December inclusive until 1 January exclusive.
         permitted=AnnualRange(MonthDay(12, 1), MonthDay(1, 1)),
         description="A festive touch for the Christmas season.",
+        welcome_template="theme.christmas.welcome",
     ),
 }
 DEFAULT_THEME = ThemeKey.classic
@@ -302,6 +342,25 @@ class ThemeState:
     enabled: bool
     windows: tuple[AvailabilityWindow, ...] = ()
     selections_reset_at: datetime | None = None
+    activation_mode: ActivationMode = ActivationMode.manual
+    # The first day of the season invite/automatic was authorised for.
+    activation_season_starts_on: date | None = None
+    welcome_enabled: bool = False
+    # The welcome announcement revision and the occurrence it belongs to
+    # (current_welcome_revision); 0 is the original welcome.
+    welcome_revision: int = 0
+    welcome_revision_season_starts_on: date | None = None
+
+
+def current_welcome_revision(state: ThemeState | None, season: date) -> int:
+    """The welcome announcement revision in force for `season`.
+
+    A revision belongs to one seasonal occurrence: one stored for another
+    occurrence (last year's reissue) counts as 0, the original welcome, so
+    each season starts afresh without anything running at its end."""
+    if state is None or state.welcome_revision_season_starts_on != season:
+        return 0
+    return max(state.welcome_revision, 0)
 
 
 @dataclass(frozen=True)
@@ -314,6 +373,173 @@ class PreferenceState:
     # The Home whose entitlement authorised the selection: used only to tell a
     # genuine loss of entitlement there from merely viewing another Home.
     selection_home_id: uuid.UUID | None = None
+    # When the person last set seasonal_themes_enabled themselves (None:
+    # never). Not changed by apply_change; the caller stamps it.
+    seasonal_themes_changed_at: datetime | None = None
+
+    @property
+    def explicitly_off(self) -> bool:
+        """The person switched seasonal themes off themselves. Automatic
+        activation and seasonal welcomes always respect this, unless PCC's
+        one-time enablement action has overridden a switch-off made before
+        it (see effective_preference, which then reports the switch on)."""
+        return not self.seasonal_themes_enabled and self.seasonal_themes_changed_at is not None
+
+
+# --- Seasonal themes enablement (ADR 0015 amendment, Owner 2026-12-08) ---------------
+#
+# These apply to seasonal themes only. The personal switch they resolve
+# (`seasonal_themes_enabled`) has never governed Classic, and must not be
+# reused for any future non-seasonal ("standard") theme.
+
+# The platform_settings key holding the global policy. Written only by the
+# dedicated PCC routes (mykhaya.theme_admin); it is deliberately absent from
+# the generic settings schema, so PUT /platform/settings/{key} refuses it.
+SEASONAL_ENABLEMENT_SETTING_KEY = "seasonal_themes_enablement"
+
+
+class SeasonalEnablementMode(StrEnum):
+    """The global seasonal themes enablement policy.
+
+    user_controlled: each person's own switch decides; never set means off
+    (the behaviour before 2026-12-08, and the policy when nothing is stored).
+    enabled_by_default: never set means on, wherever the person is entitled
+    in the active Home."""
+
+    user_controlled = "user_controlled"
+    enabled_by_default = "enabled_by_default"
+
+
+class SeasonalSwitchSource(StrEnum):
+    """Why the effective seasonal themes switch has its value."""
+
+    # The person set it themselves (stored, with seasonal_themes_changed_at),
+    # or chose a seasonal theme, which stores it on.
+    user = "user"
+    # The person never set it: the platform policy decides (off under User
+    # controlled, unless automatic activation is showing a theme to them).
+    platform_default = "platform_default"
+    # PCC's one-time enablement action overrides their earlier switch-off.
+    administrative_enablement = "administrative_enablement"
+
+
+@dataclass(frozen=True)
+class SeasonalEnablementPolicy:
+    mode: SeasonalEnablementMode = SeasonalEnablementMode.user_controlled
+    # The current "Enable for all eligible users" action, if any. It exists
+    # only under enabled_by_default: returning to User controlled clears it,
+    # and choosing Enabled by default again never brings it back.
+    action_id: uuid.UUID | None = None
+    action_at: datetime | None = None
+    action_grants: int | None = None
+
+    @property
+    def has_action(self) -> bool:
+        return (
+            self.mode == SeasonalEnablementMode.enabled_by_default
+            and self.action_id is not None
+            and self.action_at is not None
+        )
+
+
+USER_CONTROLLED = SeasonalEnablementPolicy()
+
+
+def parse_enablement_policy(value: object) -> SeasonalEnablementPolicy:
+    """Read a stored policy, failing closed: anything missing, unknown or
+    malformed is User controlled with no action (the pre-2026-12-08
+    behaviour), and a malformed action is no action."""
+    if not isinstance(value, dict):
+        return USER_CONTROLLED
+    try:
+        mode = SeasonalEnablementMode(str(value.get("mode")))
+    except ValueError:
+        return USER_CONTROLLED
+    if mode != SeasonalEnablementMode.enabled_by_default:
+        return USER_CONTROLLED
+    action_id: uuid.UUID | None = None
+    action_at: datetime | None = None
+    action_grants: int | None = None
+    try:
+        if value.get("action_id") is not None and value.get("action_at") is not None:
+            action_id = uuid.UUID(str(value["action_id"]))
+            action_at = datetime.fromisoformat(str(value["action_at"]))
+            if action_at.tzinfo is None:
+                raise ValueError("naive action timestamp")
+            grants = value.get("action_grants")
+            action_grants = grants if isinstance(grants, int) else None
+    except (TypeError, ValueError):
+        action_id, action_at, action_grants = None, None, None
+    return SeasonalEnablementPolicy(mode, action_id, action_at, action_grants)
+
+
+def grant_may_apply(preference: PreferenceState, policy: SeasonalEnablementPolicy) -> bool:
+    """Whether the current action could override this person's stored state:
+    a switch-off they made themselves at or before the action. A decision
+    made after it (or never made) is never overridden, so the grant lookup
+    is skipped for everyone else."""
+    return (
+        policy.has_action
+        and policy.action_at is not None
+        and preference.explicitly_off
+        and preference.seasonal_themes_changed_at is not None
+        and preference.seasonal_themes_changed_at <= policy.action_at
+    )
+
+
+def effective_preference(
+    stored: PreferenceState,
+    policy: SeasonalEnablementPolicy,
+    granted_action: uuid.UUID | None,
+    entitled: bool,
+) -> tuple[PreferenceState, SeasonalSwitchSource]:
+    """The person's effective seasonal themes switch, without storing it.
+
+    First match wins:
+
+    1. Stored on: on (the person's own decision, or a stored selection).
+    2. Switched off by the person: off, unless the current one-time
+       enablement action included them (`granted_action` is that action),
+       the switch-off was at or before the action, and they are entitled in
+       the active Home; then on.
+    3. Never set: on under Enabled by default where they are entitled in the
+       active Home; otherwise off.
+
+    Policy-derived values apply only where the person is entitled, so an
+    ineligible Home looks exactly as it always has, and nothing here can
+    confer the entitlement itself. The stored row is never changed."""
+    if stored.seasonal_themes_enabled:
+        return stored, SeasonalSwitchSource.user
+    if stored.seasonal_themes_changed_at is not None:
+        if (
+            entitled
+            and granted_action is not None
+            and granted_action == policy.action_id
+            and grant_may_apply(stored, policy)
+        ):
+            return (
+                replace(stored, seasonal_themes_enabled=True),
+                SeasonalSwitchSource.administrative_enablement,
+            )
+        return stored, SeasonalSwitchSource.user
+    if entitled and policy.mode == SeasonalEnablementMode.enabled_by_default:
+        return replace(stored, seasonal_themes_enabled=True), SeasonalSwitchSource.platform_default
+    return stored, SeasonalSwitchSource.platform_default
+
+
+@dataclass(frozen=True)
+class SeasonalState:
+    """One person's own decisions for one theme in one season."""
+
+    opted_out_at: datetime | None = None
+    # Acknowledged the original welcome (revision 0).
+    welcomed_at: datetime | None = None
+    # Reissued welcome revisions (1 and later) acknowledged this season.
+    acknowledged_revisions: frozenset[int] = frozenset()
+
+
+# Keyed by (theme, first day of its season).
+SeasonalStates = dict[tuple["ThemeKey", date], SeasonalState]
 
 
 # The commercial entitlement every seasonal theme requires (owner decision:
@@ -488,6 +714,57 @@ def selection_is_valid(
     return theme
 
 
+def season_of(theme: ThemeKey, today: date) -> date | None:
+    """The first day of `theme`'s seasonal occurrence (its permitted range)
+    containing `today`, or None out of season. This identifies "a season":
+    activation authorisations, opt-outs and welcomes are all scoped to it, so
+    a new year is always a new season, whatever the windows inside it."""
+    definition = THEMES.get(theme)
+    if definition is None or definition.permitted is None:
+        return None
+    occurrence = definition.permitted.occurrence_containing(today)
+    return occurrence.start if occurrence is not None else None
+
+
+def next_season_of(theme: ThemeKey, today: date) -> date | None:
+    """The season containing `today`, else the next one to start."""
+    current = season_of(theme, today)
+    if current is not None:
+        return current
+    definition = THEMES.get(theme)
+    if definition is None or definition.permitted is None:
+        return None
+    start = definition.permitted.start.in_year(today.year)
+    return start if start > today else definition.permitted.start.in_year(today.year + 1)
+
+
+def effective_activation_mode(
+    theme: ThemeKey, state: ThemeState | None, today: date
+) -> ActivationMode:
+    """The activation mode in force for `theme` today. Invite and automatic
+    hold only within the season PCC authorised them for; anything else
+    (another season, or no authorisation) is Manual. Worked out on every
+    evaluation, so an authorisation lapses at its season's end even if
+    nothing ran at that moment, and never carries into a later year."""
+    if state is None or state.activation_mode == ActivationMode.manual:
+        return ActivationMode.manual
+    season = season_of(theme, today)
+    if season is None or state.activation_season_starts_on != season:
+        return ActivationMode.manual
+    return state.activation_mode
+
+
+@dataclass(frozen=True)
+class WelcomeOffer:
+    """A seasonal welcome the person has not yet acknowledged this season."""
+
+    theme: ThemeKey
+    season_starts_on: date
+    mode: ActivationMode
+    # The announcement revision offered (0: the original welcome).
+    revision: int = 0
+
+
 def local_midnight(value: date, zone: ZoneInfo) -> datetime:
     """The first instant of local date `value`, in UTC.
 
@@ -522,6 +799,12 @@ class Appearance:
     valid_until: datetime
     timezone: str
     options: dict[ThemeKey, Occurrence | None] = field(default_factory=dict, repr=False)
+    # Why the effective seasonal theme applies (None for Classic).
+    activation: ActivationSource | None = None
+    # The seasonal welcome to show now, if any.
+    welcome: WelcomeOffer | None = None
+    # Why seasonal_themes_enabled (the effective switch) has its value.
+    seasonal_themes_source: SeasonalSwitchSource = SeasonalSwitchSource.user
 
 
 def evaluate(
@@ -530,8 +813,44 @@ def evaluate(
     now: datetime,
     zone: ZoneInfo,
     entitlement: EntitlementContext = NOT_ENTITLED,
+    seasonal: SeasonalStates | None = None,
+    source: SeasonalSwitchSource | None = None,
+    welcome_revisions: bool = False,
 ) -> Appearance:
-    """Pure evaluation of one person's appearance at `now` (aware UTC)."""
+    """Pure evaluation of one person's appearance at `now` (aware UTC).
+
+    `preference` is the effective preference (effective_preference) and
+    `source` why its switch has its value; without one, the switch is the
+    person's own when they set it or chose a theme, else the platform
+    default. The switch reported is the effective one: it also reads on for
+    a person who never set it while automatic activation is showing them a
+    seasonal theme, so the app never says "off" over a theme that is on.
+
+    Precedence, after the gates every seasonal theme already had (global
+    switch, entitlement in the active Home, platform switch, availability
+    window, all applied by selection_is_valid/availability):
+
+    1. A valid explicit selection applies (unchanged).
+    2. Otherwise nothing seasonal applies if the person switched seasonal
+       themes off themselves, or returned to Classic in this season.
+    3. Otherwise a theme under automatic activation for this season applies,
+       without storing a selection (first in registry order).
+    4. Otherwise Classic.
+
+    The welcome (one per evaluation): under Automatic with the welcome on,
+    to anyone the theme is showing for, whether by automatic activation or
+    their own valid selection, who has not opted out of or acknowledged it
+    this season; under Invite, to anyone who has not chosen the theme and
+    has not acknowledged it.
+
+    Reissued welcomes (`welcome_revisions`: the client declared it can
+    acknowledge a revision): when PCC has reissued the welcome this season,
+    the offer is the current revision, to anyone the rules above select who
+    has not acknowledged that revision, whatever they did with earlier ones.
+    Without the declaration (an older client), only the original welcome is
+    ever offered, exactly as before reissues existed: it could not
+    acknowledge a later revision, so it would offer it again and again."""
+    seasonal = seasonal or {}
     today = now.astimezone(zone).date()
     selected = selection_is_valid(preference, states, today, entitlement)
     options: dict[ThemeKey, Occurrence | None] = {}
@@ -558,6 +877,56 @@ def evaluate(
                 available_from=available_from,
             )
         )
+    eligible = (
+        entitlement.entitled and entitlement.home_id is not None and not preference.explicitly_off
+    )
+    automatic: ThemeKey | None = None
+    welcome: WelcomeOffer | None = None
+    for key in THEMES:
+        if key not in SEASONAL_THEMES or not eligible or options.get(key) is None:
+            continue
+        season = season_of(key, today)
+        if season is None:
+            continue
+        mode = effective_activation_mode(key, states.get(key), today)
+        decided = seasonal.get((key, season), SeasonalState())
+        if (
+            selected is None
+            and automatic is None
+            and mode == ActivationMode.automatic
+            and decided.opted_out_at is None
+        ):
+            automatic = key
+        if welcome is not None or THEMES[key].welcome_template is None:
+            continue
+        state = states.get(key)
+        revision = current_welcome_revision(state, season) if welcome_revisions else 0
+        if revision > 0:
+            if revision in decided.acknowledged_revisions:
+                continue
+        elif decided.welcomed_at is not None:
+            continue
+        # Automatic: offered to everyone it is showing for, however it
+        # shows (automatic activation, or their own valid selection; Owner
+        # clarification 2026-12-08), unless they opted out this season.
+        if (
+            mode == ActivationMode.automatic
+            and (automatic == key or selected == key)
+            and decided.opted_out_at is None
+            and state
+            and state.welcome_enabled
+        ):
+            welcome = WelcomeOffer(key, season, mode, revision)
+        elif mode == ActivationMode.invite and selected != key:
+            welcome = WelcomeOffer(key, season, mode, revision)
+    effective = selected or automatic or DEFAULT_THEME
+    activation = (
+        ActivationSource.selection
+        if selected is not None
+        else ActivationSource.automatic
+        if automatic is not None
+        else None
+    )
     # Availability and selections only change at a local midnight, when a
     # known entitlement end passes, or when platform configuration or the
     # subscription changes (bounded by MAX_EVALUATION_TTL).
@@ -565,16 +934,28 @@ def evaluate(
     if entitlement.entitled and entitlement.entitled_until is not None:
         bounds.append(max(entitlement.entitled_until, now))
     valid_until = min(bounds)
+    if source is None:
+        source = (
+            SeasonalSwitchSource.user
+            if preference.seasonal_themes_enabled or preference.seasonal_themes_changed_at
+            else SeasonalSwitchSource.platform_default
+        )
+    switch_on = preference.seasonal_themes_enabled or (
+        source == SeasonalSwitchSource.platform_default and automatic is not None
+    )
     return Appearance(
-        seasonal_themes_enabled=preference.seasonal_themes_enabled,
+        seasonal_themes_enabled=switch_on,
+        seasonal_themes_source=source,
         seasonal_themes_entitled=entitlement.entitled,
         selected_theme=selected,
-        effective_theme=selected or DEFAULT_THEME,
+        effective_theme=effective,
         themes=tuple(rows),
         evaluated_at=now,
         valid_until=valid_until,
         timezone=zone.key,
         options=options,
+        activation=activation,
+        welcome=welcome,
     )
 
 
@@ -684,12 +1065,127 @@ async def load_theme_states(db: AsyncSession) -> dict[ThemeKey, ThemeState]:
             continue
         if key not in SEASONAL_THEMES:
             continue
+        try:
+            mode = ActivationMode(theme.activation_mode or ActivationMode.manual)
+        except ValueError:
+            mode = ActivationMode.manual
         states[key] = ThemeState(
             enabled=bool(theme.enabled),
             windows=tuple(by_theme.get(theme.theme_key, ())),
             selections_reset_at=theme.selections_reset_at,
+            activation_mode=mode,
+            activation_season_starts_on=theme.activation_season_starts_on,
+            welcome_enabled=bool(theme.welcome_enabled),
+            welcome_revision=int(theme.welcome_revision or 0),
+            welcome_revision_season_starts_on=theme.welcome_revision_season_starts_on,
         )
     return states
+
+
+async def load_seasonal_states(db: AsyncSession, user_id: uuid.UUID) -> SeasonalStates:
+    """The person's own per-season decisions (a handful of rows at most)."""
+    rows = (
+        await db.scalars(
+            select(UserSeasonalThemeState).where(UserSeasonalThemeState.user_id == user_id)
+        )
+    ).all()
+    found: SeasonalStates = {}
+    for row in rows:
+        try:
+            key = ThemeKey(row.theme_key)
+        except ValueError:
+            continue
+        found[(key, row.season_starts_on)] = SeasonalState(row.opted_out_at, row.welcomed_at)
+    acknowledgements = (
+        await db.execute(
+            select(
+                UserSeasonalWelcomeAcknowledgement.theme_key,
+                UserSeasonalWelcomeAcknowledgement.season_starts_on,
+                UserSeasonalWelcomeAcknowledgement.revision,
+            ).where(UserSeasonalWelcomeAcknowledgement.user_id == user_id)
+        )
+    ).all()
+    revisions: dict[tuple[ThemeKey, date], set[int]] = {}
+    for theme_key, season_starts_on, revision in acknowledgements:
+        try:
+            key = ThemeKey(theme_key)
+        except ValueError:
+            continue
+        revisions.setdefault((key, season_starts_on), set()).add(revision)
+    for identity, acknowledged in revisions.items():
+        found[identity] = replace(
+            found.get(identity, SeasonalState()), acknowledged_revisions=frozenset(acknowledged)
+        )
+    return found
+
+
+async def record_welcome_acknowledgement(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    theme: ThemeKey,
+    season: date,
+    revision: int,
+    at: datetime,
+) -> None:
+    """Record that the person acknowledged exactly this announcement:
+    theme, seasonal occurrence and revision. Revision 0 is the original
+    welcome (welcomed_at, first instant kept); later revisions are add-only
+    rows, one atomic insert that ignores a repeat (two devices together, a
+    retried request). An acknowledgement never stands for any other season
+    or revision. The caller commits."""
+    if revision == 0:
+        await record_seasonal_decision(db, user_id, theme, season, welcomed_at=at)
+        return
+    await db.execute(
+        insert(UserSeasonalWelcomeAcknowledgement)
+        .values(
+            id=uuid7(),
+            user_id=user_id,
+            theme_key=theme.value,
+            season_starts_on=season,
+            revision=revision,
+            acknowledged_at=at,
+        )
+        .on_conflict_do_nothing(constraint="uq_user_seasonal_welcome_acknowledgement")
+    )
+
+
+async def record_seasonal_decision(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    theme: ThemeKey,
+    season: date,
+    *,
+    opted_out_at: datetime | None = None,
+    welcomed_at: datetime | None = None,
+) -> None:
+    """Record an opt-out and/or welcome acknowledgement, idempotently.
+
+    One atomic upsert on (person, theme, season): concurrent requests (two
+    devices acknowledging together) cannot conflict, and the first recorded
+    instant of each decision is kept. Never touches another theme or
+    season. The caller commits."""
+    statement = insert(UserSeasonalThemeState).values(
+        id=uuid7(),
+        user_id=user_id,
+        theme_key=theme.value,
+        season_starts_on=season,
+        opted_out_at=opted_out_at,
+        welcomed_at=welcomed_at,
+    )
+    table = UserSeasonalThemeState.__table__
+    await db.execute(
+        statement.on_conflict_do_update(
+            constraint="uq_user_seasonal_theme_state",
+            set_={
+                "opted_out_at": func.coalesce(
+                    table.c.opted_out_at, statement.excluded.opted_out_at
+                ),
+                "welcomed_at": func.coalesce(table.c.welcomed_at, statement.excluded.welcomed_at),
+                "updated_at": func.now(),
+            },
+        )
+    )
 
 
 def _preference_state(row: UserThemePreference | None) -> PreferenceState:
@@ -702,6 +1198,7 @@ def _preference_state(row: UserThemePreference | None) -> PreferenceState:
         selection_starts_on=row.selection_starts_on,
         selection_ends_on=row.selection_ends_on,
         selection_home_id=row.selection_home_id,
+        seasonal_themes_changed_at=row.seasonal_themes_changed_at,
     )
 
 
@@ -736,6 +1233,45 @@ async def entitlement_context(
     )
 
 
+async def load_enablement_policy(db: AsyncSession) -> SeasonalEnablementPolicy:
+    """The global seasonal themes enablement policy (one indexed read by
+    unique key). No row, or an unreadable one, is User controlled."""
+    value = await db.scalar(
+        select(PlatformSetting.value).where(PlatformSetting.key == SEASONAL_ENABLEMENT_SETTING_KEY)
+    )
+    return parse_enablement_policy(value)
+
+
+async def granted_action(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    preference: PreferenceState,
+    policy: SeasonalEnablementPolicy,
+) -> uuid.UUID | None:
+    """The enablement action this person's grant belongs to, if it could
+    matter (grant_may_apply). One lookup by the unique user index, and only
+    for a person whose own switch-off predates the current action; never a
+    scan of the grant population."""
+    if not grant_may_apply(preference, policy):
+        return None
+    return await db.scalar(
+        select(UserSeasonalEnablementGrant.action_id).where(
+            UserSeasonalEnablementGrant.user_id == user_id
+        )
+    )
+
+
+async def _effective(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    stored: PreferenceState,
+    policy: SeasonalEnablementPolicy,
+    entitlement: EntitlementContext,
+) -> tuple[PreferenceState, SeasonalSwitchSource]:
+    grant = await granted_action(db, user_id, stored, policy)
+    return effective_preference(stored, policy, grant, entitlement.entitled)
+
+
 def _clear_selection(row: UserThemePreference) -> None:
     row.selected_theme = None
     row.selected_at = None
@@ -750,6 +1286,7 @@ async def appearance_for_user(
     zone: ZoneInfo,
     home_id: uuid.UUID | None = None,
     now: datetime | None = None,
+    welcome_revisions: bool = False,
 ) -> Appearance:
     """Evaluate one person's appearance in the context of `home_id`.
 
@@ -771,8 +1308,19 @@ async def appearance_for_user(
     ):
         _clear_selection(row)
         await db.flush()
+    # The effective switch is worked out here and never written back.
+    effective, source = await _effective(
+        db, user_id, _preference_state(row), await load_enablement_policy(db), entitlement
+    )
     return evaluate(
-        _preference_state(row), await load_theme_states(db), now or utc_now(), zone, entitlement
+        effective,
+        await load_theme_states(db),
+        now or utc_now(),
+        zone,
+        entitlement,
+        await load_seasonal_states(db, user_id),
+        source,
+        welcome_revisions,
     )
 
 
@@ -786,9 +1334,26 @@ async def update_user_preferences(
     selected_theme_given: bool,
     home_id: uuid.UUID | None = None,
     now: datetime | None = None,
+    welcome_acknowledged: ThemeKey | None = None,
+    welcome_season_starts_on: date | None = None,
+    welcome_revision: int | None = None,
+    welcome_revisions: bool = False,
 ) -> Appearance:
     """Apply one change for `user_id` only, in the context of `home_id`.
-    The caller commits."""
+    The caller commits.
+
+    Besides the existing preference state machine (apply_change):
+
+    * setting seasonal_themes_enabled stamps seasonal_themes_changed_at, so
+      an explicit "off" is told apart from never having set it;
+    * returning to Classic while a theme is under automatic activation for
+      this season records an opt-out for that theme and season only;
+    * welcome_acknowledged records that the person has seen that theme's
+      welcome this season (idempotent). With welcome_season_starts_on and
+      welcome_revision it names the exact announcement presented: another
+      season's is refused, as is a revision not yet issued; an earlier
+      revision is recorded as itself and never as the current one. Without
+      a revision (older clients) it is the original welcome, revision 0."""
     moment = now or utc_now()
     entitlement = await entitlement_context(db, user_id, home_id)
     # Create the row if needed without racing a concurrent first write, then
@@ -816,8 +1381,37 @@ async def update_user_preferences(
         and not entitlement.entitled
     ):
         _clear_selection(row)
-    current = _preference_state(row)
-    before = evaluate(current, states, moment, zone, entitlement)
+    # Read the enablement policy only now, with this person's row locked.
+    # PCC's enablement action share-locks the rows it considers, so either
+    # this update committed before the action read this row (and is part of
+    # the history the action may override), or it reads the action here and
+    # stamps its decision after it (below), so the action never overrides it.
+    policy = await load_enablement_policy(db)
+    stored = _preference_state(row)
+    effective, source = await _effective(db, user_id, stored, policy, entitlement)
+    seasonal = await load_seasonal_states(db, user_id)
+    before = evaluate(
+        effective, states, moment, zone, entitlement, seasonal, source, welcome_revisions
+    )
+    # The state machine works from the switch as the person sees it.
+    current = replace(effective, seasonal_themes_enabled=before.seasonal_themes_enabled)
+    today = moment.astimezone(zone).date()
+    acknowledged_season: date | None = None
+    if welcome_acknowledged is not None:
+        acknowledged_season = season_of(welcome_acknowledged, today)
+        if welcome_acknowledged not in SEASONAL_THEMES or acknowledged_season is None:
+            raise ThemeSelectionError("theme_unavailable", "That theme is not in season.")
+        if welcome_season_starts_on is not None and welcome_season_starts_on != acknowledged_season:
+            raise ThemeSelectionError(
+                "welcome_stale", "That welcome belongs to another season. Reload and try again."
+            )
+        # Read under the share lock on the theme rows above, so a concurrent
+        # reissue is either already visible here or waits for this request.
+        issued = current_welcome_revision(states.get(welcome_acknowledged), acknowledged_season)
+        if welcome_revision is not None and welcome_revision > issued:
+            raise ThemeSelectionError(
+                "welcome_stale", "That welcome is not current. Reload and try again."
+            )
     updated = apply_change(
         current,
         before,
@@ -834,16 +1428,90 @@ async def update_user_preferences(
             # as after the last reset even if this process's clock is behind
             # the one that recorded it.
             updated = replace(updated, selected_at=reset_at + timedelta(microseconds=1))
-    row.seasonal_themes_enabled = updated.seasonal_themes_enabled
+    # Store only what the person did. An effective value (platform default,
+    # enablement action, automatic activation) is never written back:
+    # * the switch, stamped, when they set it;
+    # * on, stamped, when choosing a seasonal theme turns a stored "off" into
+    #   "on" (a stored selection requires it:
+    #   ck_user_theme_selection_requires_seasonal). That is the person's own
+    #   decision, so it is recorded as one and survives any later policy
+    #   change; a choice made with the switch already stored on changes
+    #   nothing about the switch;
+    # * otherwise unchanged (reading, acknowledging a welcome, Classic).
+    # The stamp is the server's clock, ordered strictly after the current
+    # enablement action (read under this row's lock) even if this process's
+    # clock is behind the one that recorded it.
+    stamped = moment
+    if policy.action_at is not None and stamped <= policy.action_at:
+        stamped = policy.action_at + timedelta(microseconds=1)
+    changed_at: datetime | None
+    if seasonal_themes_enabled is not None:
+        stored_enabled = updated.seasonal_themes_enabled
+        changed_at = stamped
+    elif updated.selected_theme is not None:
+        stored_enabled = True
+        changed_at = row.seasonal_themes_changed_at if row.seasonal_themes_enabled else stamped
+    else:
+        stored_enabled = bool(row.seasonal_themes_enabled)
+        changed_at = row.seasonal_themes_changed_at
+    updated = replace(
+        updated, seasonal_themes_enabled=stored_enabled, seasonal_themes_changed_at=changed_at
+    )
+    row.seasonal_themes_enabled = stored_enabled
     row.selected_theme = updated.selected_theme
     row.selected_at = updated.selected_at
     row.selection_starts_on = updated.selection_starts_on
     row.selection_ends_on = updated.selection_ends_on
     row.selection_home_id = updated.selection_home_id
+    row.seasonal_themes_changed_at = changed_at
+    if selected_theme_given and selected_theme in (None, ThemeKey.classic) and entitlement.entitled:
+        # Returning to Classic during automatic activation is an opt-out for
+        # the rest of that season (otherwise it would apply again at once).
+        for key in SEASONAL_THEMES:
+            season = season_of(key, today)
+            if (
+                season is not None
+                and before.options.get(key) is not None
+                and effective_activation_mode(key, states.get(key), today)
+                == ActivationMode.automatic
+            ):
+                await record_seasonal_decision(db, user_id, key, season, opted_out_at=moment)
+    if welcome_acknowledged is not None and acknowledged_season is not None:
+        await record_welcome_acknowledgement(
+            db,
+            user_id,
+            welcome_acknowledged,
+            acknowledged_season,
+            welcome_revision or 0,
+            moment,
+        )
     await db.flush()
-    return evaluate(updated, states, moment, zone, entitlement)
+    effective, source = await _effective(db, user_id, updated, policy, entitlement)
+    return evaluate(
+        effective,
+        states,
+        moment,
+        zone,
+        entitlement,
+        await load_seasonal_states(db, user_id),
+        source,
+        welcome_revisions,
+    )
 
 
 async def clear_user_theme_preferences(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """Remove a person's theme preferences (anonymisation). The caller commits."""
+    """Remove a person's theme preferences, seasonal decisions and any
+    seasonal enablement grant (anonymisation keeps the user row, so account
+    deletion's cascade does not cover it). The caller commits."""
     await db.execute(delete(UserThemePreference).where(UserThemePreference.user_id == user_id))
+    await db.execute(
+        delete(UserSeasonalThemeState).where(UserSeasonalThemeState.user_id == user_id)
+    )
+    await db.execute(
+        delete(UserSeasonalWelcomeAcknowledgement).where(
+            UserSeasonalWelcomeAcknowledgement.user_id == user_id
+        )
+    )
+    await db.execute(
+        delete(UserSeasonalEnablementGrant).where(UserSeasonalEnablementGrant.user_id == user_id)
+    )

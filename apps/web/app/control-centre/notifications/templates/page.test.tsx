@@ -499,3 +499,28 @@ describe("NotificationTemplatesPage — required placeholders", () => {
     expect(screen.getByText("Template saved.")).toBeInTheDocument();
   });
 });
+
+describe("NotificationTemplatesPage — wording shown in the app", () => {
+  it("labels the seasonal theme welcome as shown in the app and never sent", async () => {
+    mockRoutes({
+      templates: [
+        ...templates,
+        {
+          ...templates[0],
+          template_type: "theme.christmas.welcome",
+          module: "app_themes",
+          description: "Shown once per person each season on Home. Never sent as a notification.",
+          allowed_variables: ["theme_name"],
+          default_subject: "It's Christmas!",
+          default_body: "Enjoy the {{theme_name}} Theme!",
+          subject: "It's Christmas!",
+          body: "Enjoy the {{theme_name}} Theme!",
+          disableable: false,
+          deliverable: false,
+        },
+      ],
+    });
+    render(<NotificationTemplatesPage />);
+    expect(await screen.findByText("Shown in the app — never sent")).toBeInTheDocument();
+  });
+});

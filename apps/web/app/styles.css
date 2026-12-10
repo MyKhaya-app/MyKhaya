@@ -5915,6 +5915,14 @@ body.sheet-open {
   line-height: 1.55;
   white-space: pre-wrap;
 }
+.event-history p {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+}
+.event-history p span {
+  color: var(--colour-muted);
+}
 .event-view-actions {
   border-top: 1px solid #f1ece1;
   display: grid;
@@ -13562,6 +13570,216 @@ a.family-feed-row {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* --- Christmas "First Snow" ---
+   Visual enhancements that are part of the Christmas theme (not a separate
+   theme), supplied through the theme registry's optional slots
+   (components/themes/registry.tsx). Classic supplies none of them, and every
+   rule below is keyed to a slot's class or element, so Classic gets no new
+   computed value (styles-app-themes-guard.test.ts enforces this).
+   - Snow and drift are CSS background layers on the existing green fields
+     (.theme-first-snow on .app-header, .home-hero and .more-hero): painted
+     beneath every child, clipped to the field's own rounded corners, never
+     tappable, with no added element and nothing repositioned on any
+     platform. The static SVGs live in components/themes/assets/.
+   - Only the countdown is in flow: while it shows (1-24 December), the Home
+     hero is taller by its height (Owner-approved). */
+.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-header.svg"),
+    url("../components/themes/assets/first-snow-drift.svg");
+  background-position: 0 0, 0 100%;
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 26px;
+}
+/* A flush header continues into a hero, which carries the drift. */
+.app-header-flush.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-header.svg");
+  background-size: 100% 100%;
+}
+.home-hero.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-home.svg"),
+    url("../components/themes/assets/first-snow-drift.svg");
+  background-size: 100% 100%, 100% 40px;
+}
+/* Wider layouts: more snow on the Home hero; native bars and heroes with
+   little bottom padding keep the drift clear of their text, countdown and
+   avatars. */
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .home-hero.theme-first-snow {
+  background-image: url("../components/themes/assets/first-snow-home-wide.svg"),
+    url("../components/themes/assets/first-snow-drift.svg");
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .app-header.theme-first-snow:not(.app-header-flush) {
+  background-size: 100% 100%, 100% 22px;
+}
+.app-shell.native-shell-app.native-compact-rail .home-hero.theme-first-snow {
+  background-size: 100% 100%, 100% 24px;
+}
+.app-shell.native-shell-app.native-wide-viewport .home-hero.theme-first-snow {
+  background-size: 100% 100%, 100% 18px;
+}
+
+/* The mistletoe replaces the greeting's leaf. Negative block margins keep
+   the eyebrow's line box (13px x 1.5) exactly as tall as before, in Blink
+   and WebKit alike. */
+.christmas-mistletoe {
+  display: inline-block;
+  height: 26px;
+  margin-block: -5px;
+  vertical-align: middle;
+  width: 26px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .christmas-mistletoe {
+  height: 30px;
+  margin-block: -7px;
+  width: 30px;
+}
+
+.christmas-countdown {
+  align-items: center;
+  background: rgb(247 244 236 / 14%);
+  border-radius: 20px;
+  color: #f7f4ec;
+  display: flex;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 6px;
+  line-height: 1.25;
+  margin-top: 12px;
+  max-width: 100%;
+  padding: 6px 12px;
+  width: fit-content;
+}
+.christmas-countdown span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.christmas-countdown-gift {
+  flex: none;
+  height: 16px;
+  width: 16px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .christmas-countdown {
+  font-size: 16px;
+  grid-area: countdown;
+  justify-self: start;
+}
+/* The grid heroes gain a countdown row under the date, in the text column,
+   clear of the tree and avatars on the right. The hero carries
+   .home-hero-countdown only while the countdown shows (a class, as the
+   Duo rules avoid has-selectors). */
+.app-shell.native-shell-app.native-compact-rail .home-hero.home-hero-countdown {
+  grid-template-areas:
+    "eyebrow eyebrow"
+    "name name"
+    "date strip"
+    "countdown strip";
+}
+.app-shell.native-shell-app.native-wide-viewport .home-hero.home-hero-countdown {
+  grid-template-areas:
+    "logo eyebrow eyebrow strip"
+    "logo name date strip"
+    "logo countdown countdown strip";
+}
+.app-shell.native-shell-app.native-status-column.native-wide-viewport .home-hero.home-hero-countdown {
+  grid-template-areas:
+    "eyebrow eyebrow strip"
+    "name date strip"
+    "countdown countdown strip";
+}
+
+/* A theme's holiday in Month view (Christmas Day: the household's own
+   holiday on 25 December). */
+.calendar-week .calendar-day.has-calendar-highlight.theme-holiday-day {
+  background: #e2ebdf;
+}
+.christmas-tree-mini {
+  display: block;
+  height: 14px;
+  width: 14px;
+}
+.calendar-highlight-labels .theme-holiday-label {
+  color: #4e7a4f;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+.theme-holiday-label-full {
+  display: none;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .christmas-tree-mini {
+  height: 18px;
+  width: 18px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .calendar-highlight-labels .theme-holiday-label {
+  font-size: 12px;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .theme-holiday-label-short {
+  display: none;
+}
+.app-shell.native-shell-app:is(.native-wide-viewport, .native-compact-rail) .theme-holiday-label-full {
+  display: inline;
+}
+/* Browser/PWA tablet and desktop: the wider presentation too. */
+@media (min-width: 760px) {
+  .app-shell:not(.native-shell-app) .home-hero.theme-first-snow {
+    background-image: url("../components/themes/assets/first-snow-home-wide.svg"),
+      url("../components/themes/assets/first-snow-drift.svg");
+  }
+  .app-shell:not(.native-shell-app) .christmas-countdown {
+    font-size: 16px;
+  }
+  .app-shell:not(.native-shell-app) .christmas-tree-mini {
+    height: 18px;
+    width: 18px;
+  }
+  .app-shell:not(.native-shell-app) .calendar-highlight-labels .theme-holiday-label {
+    font-size: 12px;
+  }
+  .app-shell:not(.native-shell-app) .theme-holiday-label-short {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app) .theme-holiday-label-full {
+    display: inline;
+  }
+}
+/* Seasonal welcome sheet (components/themes/seasonal-welcome.tsx): a
+   BottomSheet with the theme's own artwork, its message and two actions,
+   laid out like the notification permission sheet. */
+.seasonal-welcome {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+}
+.seasonal-welcome-art {
+  flex: none;
+  height: 72px;
+  width: 72px;
+}
+/* The Home hero tree, drawn statically inside the sheet (it is absolutely
+   placed in the hero, and resized in the native layouts). */
+.app-shell .bottom-sheet .seasonal-welcome-art .home-hero-decoration {
+  height: 72px;
+  position: static;
+  transform: none;
+  width: 72px;
+}
+.seasonal-welcome-message {
+  font-size: var(--font-body);
+  margin: 0;
+}
+.seasonal-welcome-actions {
+  align-items: stretch;
+  display: flex;
+  gap: 0.6rem;
+}
+.seasonal-welcome-actions > button {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .calendar-highlight-subscription {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -14290,13 +14508,25 @@ a.family-feed-row {
   gap: 0.4rem;
   justify-items: start;
 }
-.app-themes-page .card + .card,
-.app-themes-page .card + .app-themes-list {
+/* Grouped page (design "A · Grouped"): Showing now, Standard themes,
+   Seasonal themes. Ordinary settings-page CSS; nothing here is scoped to a
+   theme. Each group carries its own top gap. */
+.app-themes-page .app-themes-group,
+.app-themes-page .app-themes-seasonal {
   margin-top: var(--space-card-stack);
 }
 .app-themes-current h2,
 .app-themes-page .card h2 {
   margin-top: 0;
+}
+.app-themes-current-summary {
+  align-items: center;
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+.app-themes-current-text {
+  min-width: 0;
 }
 .app-themes-current-name {
   font-size: 1.15rem;
@@ -14306,12 +14536,158 @@ a.family-feed-row {
 .app-themes-current .muted {
   margin: 0.4rem 0 0;
 }
-.app-themes-list {
-  display: grid;
-  gap: var(--space-card-stack);
+.app-themes-current .app-themes-current-subtitle {
+  margin-top: 0.15rem;
 }
-.app-themes-list-heading {
+.app-themes-group-heading {
   margin: 0.5rem 0 0;
+}
+.app-themes-group-subtext {
+  margin: 0.25rem 0 0.75rem;
+}
+.app-themes-standard-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* A selectable card: the heading's button is stretched over the card so the
+   whole card is the (well over 44px) target. Selected: 2px brand green. */
+.app-themes-standard-card {
+  align-content: start;
+  background: var(--colour-white);
+  border: 2px solid var(--colour-line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  min-height: 44px;
+  padding: 0.85rem;
+  position: relative;
+}
+.app-themes-standard-card.is-selected {
+  border-color: var(--colour-forest);
+}
+.app-themes-standard-name {
+  font-size: 1rem;
+  margin: 0;
+  min-width: 0;
+}
+.app-themes-standard-button {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  min-height: 0;
+  padding: 0;
+  text-align: start;
+}
+.app-themes-standard-button::after {
+  border-radius: var(--radius-card);
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+.app-themes-standard-button:hover,
+.app-themes-standard-button:focus-visible {
+  background: none;
+  box-shadow: none;
+  outline: none;
+  transform: none;
+}
+.app-themes-standard-button:focus-visible::after {
+  outline: 3px solid var(--colour-mustard);
+  outline-offset: 3px;
+}
+.app-themes-standard-button[aria-pressed="true"] {
+  cursor: default;
+}
+.app-themes-standard-state {
+  align-items: center;
+  color: var(--colour-forest);
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 600;
+  gap: 0.3rem;
+}
+.app-themes-seasonal-header {
+  align-items: start;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.app-themes-seasonal-heading-text {
+  min-width: 0;
+}
+.app-themes-seasonal-heading-text p {
+  margin: 0.25rem 0 0;
+}
+.app-themes-switch-inline {
+  display: grid;
+  justify-items: end;
+}
+.app-themes-switch-inline-label {
+  align-items: center;
+  cursor: pointer;
+  display: inline-flex;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+.app-themes-switch-inline .notice {
+  grid-column: 1 / -1;
+  margin: 0.4rem 0 0;
+}
+.app-themes-seasonal-list {
+  display: grid;
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+.app-themes-seasonal-list .app-themes-seasonal-row {
+  border-top: 1px solid var(--colour-line);
+  padding: 0.85rem 0;
+}
+.app-themes-seasonal-list .app-themes-seasonal-row:last-child {
+  padding-bottom: 0.25rem;
+}
+.app-themes-seasonal-off {
+  margin: 0.75rem 0 0;
+}
+.app-themes-seasonal .app-themes-locked {
+  margin-top: 0.75rem;
+}
+.app-themes-badge {
+  align-items: center;
+  color: var(--colour-forest);
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 600;
+  gap: 0.35rem;
+  min-height: 44px;
+}
+/* Not interactive: a status, so it needs no target height. */
+.app-themes-badge-preview {
+  color: var(--colour-muted);
+  min-height: 0;
+}
+.app-themes-show-standard {
+  margin-top: 0.5rem;
+  min-height: 44px;
+  padding-inline: 0;
+}
+.app-themes-show-standard:hover {
+  background: none;
+  text-decoration: underline;
+}
+.app-themes-seasonal-footer {
+  border-top: 1px solid var(--colour-line);
+  color: var(--colour-muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  margin: 0.75rem 0 0;
+  padding-top: 0.75rem;
 }
 .app-themes-option {
   align-items: start;
@@ -14400,6 +14776,9 @@ a.family-feed-row {
   margin: 0;
 }
 @media (min-width: 760px) {
+  .app-themes-current-summary {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
   .app-themes-option {
     align-items: center;
     grid-template-columns: 72px minmax(0, 1fr) auto;

@@ -22,6 +22,9 @@ Rules enforced here (server-side, whatever the client sends):
 * A schedule change that removes any currently-available or future day also
   resets selections, for the same reason. Adding availability never does.
 
+The seasonal themes enablement policy and its one-time action are managed
+at the end of this module (see the section comment there).
+
 Every mutation locks the theme's row first; the consumer selection path
 share-locks the same rows (mykhaya.themes.update_user_preferences), so a
 selection and a change are always applied one after the other.
@@ -33,22 +36,52 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mykhaya.models import PlatformTheme, PlatformThemeWindow, UserThemePreference
+from mykhaya import themes as theme_rules
+from mykhaya.entitlements import (
+    PLAN_DEFINITIONS,
+    effective_plan_sql_filter,
+    explain_user_entitlement,
+)
+from mykhaya.ids import uuid7
+from mykhaya.models import (
+    Group,
+    HomeSubscription,
+    Membership,
+    PlatformAdministrator,
+    PlatformSetting,
+    PlatformTheme,
+    PlatformThemeWindow,
+    UserSeasonalEnablementGrant,
+    UserSeasonalThemeState,
+    UserSeasonalWelcomeAcknowledgement,
+    UserThemePreference,
+)
 from mykhaya.themes import (
+    SEASONAL_ENABLEMENT_SETTING_KEY,
+    SEASONAL_THEMES_ENTITLEMENT,
     THEMES,
+    USER_CONTROLLED,
+    ActivationMode,
     AnnualRange,
     AvailabilityWindow,
     MonthDay,
     Occurrence,
+    SeasonalEnablementMode,
+    SeasonalEnablementPolicy,
     ThemeKey,
     ThemeState,
     ThemeWindowError,
     WindowKind,
     availability,
+    current_welcome_revision,
+    effective_activation_mode,
+    next_season_of,
+    parse_enablement_policy,
+    season_of,
     validate_window,
 )
 
@@ -268,6 +301,240 @@ class EnabledChange:
         return self.reset_at != self.previous_reset_at
 
 
+@dataclass(frozen=True)
+class ActivationChange:
+    previous_mode: ActivationMode
+    previous_season: date | None
+    previous_welcome_enabled: bool
+    mode: ActivationMode
+    season: date | None
+    welcome_enabled: bool
+
+
+@dataclass(frozen=True)
+class WelcomeReissue:
+    season: date
+    previous_revision: int
+    revision: int
+    reissued_at: datetime
+
+
+def _welcome_state(
+    row: PlatformTheme | None, windows: tuple[AvailabilityWindow, ...]
+) -> ThemeState:
+    stored = ActivationMode(row.activation_mode) if row is not None else ActivationMode.manual
+    return ThemeState(
+        enabled=bool(row.enabled) if row is not None else False,
+        windows=windows,
+        activation_mode=stored,
+        activation_season_starts_on=row.activation_season_starts_on if row is not None else None,
+        welcome_enabled=bool(row.welcome_enabled) if row is not None else False,
+        welcome_revision=int(row.welcome_revision or 0) if row is not None else 0,
+        welcome_revision_season_starts_on=(
+            row.welcome_revision_season_starts_on if row is not None else None
+        ),
+    )
+
+
+def reissue_refusal(theme: ThemeKey, state: ThemeState, today: date) -> str | None:
+    """Why the welcome cannot be reissued today, or None when it can.
+
+    Only a welcome that can currently be offered: the theme is enabled and
+    available, in a season under Invite or Automatic (never Manual), and
+    under Automatic the welcome is switched on."""
+    definition = THEMES[theme]
+    if definition.welcome_template is None:
+        return f"{definition.name} has no welcome wording."
+    if not state.enabled:
+        return f"{definition.name} is switched off."
+    season = season_of(theme, today)
+    if season is None or availability(theme, state, today) is None:
+        return f"{definition.name} is not available today."
+    mode = effective_activation_mode(theme, state, today)
+    if mode == ActivationMode.manual:
+        return "Reissuing needs Invite or Automatic activation for this season."
+    if mode == ActivationMode.automatic and not state.welcome_enabled:
+        return "The welcome is switched off for Automatic activation."
+    return None
+
+
+async def welcome_status(
+    db: AsyncSession, theme: ThemeKey, row: PlatformTheme | None, today: date
+) -> dict[str, object]:
+    """The welcome announcement as PCC shows it: the revision in force for
+    the current season, the aggregate number of acknowledgements of that
+    revision (acknowledgements only, not deliveries or the eligible
+    population), the last reissue and whether a reissue is possible now."""
+    windows = tuple(window for _, window in await theme_windows(db, theme))
+    state = _welcome_state(row, windows)
+    season = season_of(theme, today)
+    revision = current_welcome_revision(state, season) if season is not None else 0
+    acknowledgements = 0
+    if season is not None:
+        if revision == 0:
+            acknowledgements = int(
+                await db.scalar(
+                    select(func.count())
+                    .select_from(UserSeasonalThemeState)
+                    .where(
+                        UserSeasonalThemeState.theme_key == theme.value,
+                        UserSeasonalThemeState.season_starts_on == season,
+                        UserSeasonalThemeState.welcomed_at.is_not(None),
+                    )
+                )
+                or 0
+            )
+        else:
+            acknowledgements = int(
+                await db.scalar(
+                    select(func.count())
+                    .select_from(UserSeasonalWelcomeAcknowledgement)
+                    .where(
+                        UserSeasonalWelcomeAcknowledgement.theme_key == theme.value,
+                        UserSeasonalWelcomeAcknowledgement.season_starts_on == season,
+                        UserSeasonalWelcomeAcknowledgement.revision == revision,
+                    )
+                )
+                or 0
+            )
+    current_reissue = revision > 0 and row is not None
+    reissued_by = None
+    if current_reissue and row is not None and row.welcome_reissued_by is not None:
+        reissued_by = await db.scalar(
+            select(PlatformAdministrator.display_name).where(
+                PlatformAdministrator.id == row.welcome_reissued_by
+            )
+        )
+    return {
+        "season_starts_on": season.isoformat() if season is not None else None,
+        "revision": revision,
+        "acknowledgements": acknowledgements,
+        "reissued_at": (
+            row.welcome_reissued_at.isoformat()
+            if current_reissue and row is not None and row.welcome_reissued_at is not None
+            else None
+        ),
+        "reissued_by": reissued_by if current_reissue else None,
+        "reissue_refusal": reissue_refusal(theme, state, today),
+    }
+
+
+async def reissue_welcome(
+    db: AsyncSession,
+    theme: ThemeKey,
+    administrator_id: uuid.UUID,
+    now: datetime,
+    today: date,
+    expected_season: date,
+    expected_revision: int,
+) -> WelcomeReissue:
+    """Reissue the seasonal welcome to everyone eligible: one new revision
+    for the current seasonal occurrence. The caller audits and commits.
+
+    Writes nothing per person: eligibility is evaluated when the welcome is
+    offered. Never changes the theme switch, windows, activation, welcome
+    switch, wording, anyone's preference, grant, opt-out or earlier
+    acknowledgement. The theme row is locked (lock_theme_row) and the
+    reviewed season and revision must still be current, so concurrent or
+    repeated confirmations add exactly one revision, and a review from
+    another season can never reissue this one."""
+    row = await lock_theme_row(db, theme)
+    windows = tuple(window for _, window in await theme_windows(db, theme))
+    state = _welcome_state(row, windows)
+    refusal = reissue_refusal(theme, state, today)
+    if refusal is not None:
+        raise ThemeAdminError(409, refusal)
+    season = season_of(theme, today)
+    assert season is not None
+    previous = current_welcome_revision(state, season)
+    if expected_season != season or expected_revision != previous:
+        raise ThemeAdminError(
+            409, "The welcome announcement has changed since you reviewed it. Review it again."
+        )
+    row.welcome_revision = previous + 1
+    row.welcome_revision_season_starts_on = season
+    row.welcome_reissued_at = now
+    row.welcome_reissued_by = administrator_id
+    row.updated_by = administrator_id
+    await db.flush()
+    return WelcomeReissue(season, previous, previous + 1, now)
+
+
+def activation_status(theme: ThemeKey, row: PlatformTheme | None, today: date) -> dict[str, object]:
+    """What PCC shows for a theme's activation on the reference date: the
+    stored decision, the mode actually in force, and whether an earlier
+    authorisation has lapsed (its season is over, so Manual applies)."""
+    stored = ActivationMode(row.activation_mode) if row is not None else ActivationMode.manual
+    season = row.activation_season_starts_on if row is not None else None
+    state = ThemeState(
+        enabled=bool(row.enabled) if row is not None else False,
+        activation_mode=stored,
+        activation_season_starts_on=season,
+    )
+    upcoming = next_season_of(theme, today)
+    effective = effective_activation_mode(theme, state, today)
+    return {
+        "mode": stored.value,
+        "season_starts_on": season.isoformat() if season is not None else None,
+        "effective_mode": effective.value,
+        # Authorised for a season that has ended: Manual applies until PCC
+        # authorises another season. Authorised for one not yet started:
+        # pending.
+        "lapsed": stored != ActivationMode.manual
+        and season is not None
+        and upcoming is not None
+        and season < upcoming,
+        "pending": stored != ActivationMode.manual
+        and season is not None
+        and upcoming is not None
+        and season == upcoming
+        and effective == ActivationMode.manual,
+        "next_season_starts_on": upcoming.isoformat() if upcoming is not None else None,
+        "welcome_enabled": bool(row.welcome_enabled) if row is not None else False,
+        "welcome_template": THEMES[theme].welcome_template,
+    }
+
+
+async def set_activation(
+    db: AsyncSession,
+    theme: ThemeKey,
+    mode: ActivationMode,
+    welcome_enabled: bool,
+    administrator_id: uuid.UUID,
+    reference_today: date,
+) -> ActivationChange:
+    """Set how eligible people get a seasonal theme. The caller audits and
+    commits.
+
+    Invitation and automatic activation are authorised for exactly one
+    seasonal occurrence: the season containing the reference date, or else
+    the next one. When that season ends the mode in force is Manual again
+    (worked out at evaluation time, so nothing needs to run at the end of
+    the season) and it never recurs without a new decision. Manual stores no
+    season. A request that changes nothing is refused."""
+    row = await lock_theme_row(db, theme)
+    if THEMES[theme].welcome_template is None and (
+        mode == ActivationMode.invite or welcome_enabled
+    ):
+        raise ThemeAdminError(409, f"{THEMES[theme].name} has no welcome wording.")
+    season = None if mode == ActivationMode.manual else next_season_of(theme, reference_today)
+    if mode != ActivationMode.manual and season is None:
+        raise ThemeAdminError(409, f"{THEMES[theme].name} has no season to authorise.")
+    previous_mode = ActivationMode(row.activation_mode)
+    previous_season = row.activation_season_starts_on
+    previous_welcome = bool(row.welcome_enabled)
+    if (previous_mode, previous_season, previous_welcome) == (mode, season, welcome_enabled):
+        raise ThemeAdminError(409, "Nothing would change.")
+    row.activation_mode = mode.value
+    row.activation_season_starts_on = season
+    row.welcome_enabled = welcome_enabled
+    row.updated_by = administrator_id
+    await db.flush()
+    return ActivationChange(
+        previous_mode, previous_season, previous_welcome, mode, season, welcome_enabled
+    )
+
+
 async def set_theme_enabled(
     db: AsyncSession,
     theme: ThemeKey,
@@ -390,4 +657,300 @@ async def change_window(
         window=window,
         previous_reset_at=previous_reset,
         reset_at=row.selections_reset_at,
+    )
+
+
+# --- Seasonal themes enablement (ADR 0015 amendment, Owner 2026-12-08) ---------------
+#
+# The global policy is one platform_settings row (SEASONAL_ENABLEMENT_SETTING_KEY),
+# written only here. The one-time "Enable for all eligible users" action records
+# the people it includes in user_seasonal_enablement_grants. Neither ever changes
+# a preference row, an opt-out, a welcome acknowledgement or an icon.
+#
+# Lock order, everywhere: the policy row (FOR UPDATE) first, then preference rows
+# (FOR SHARE, ordered by id). The consumer path locks only its own preference
+# row, then the theme rows, and reads the policy without locking it, so there is
+# no cycle.
+
+# The most historical switch-offs the action resolves in one transaction. Each
+# candidate (person, Home) pair is decided by the authoritative resolver, so
+# above this the review reports the exact switch-off count but does not resolve
+# eligibility, and the action is refused rather than applied to part of the
+# population.
+MAX_ENABLEMENT_POPULATION = 5000
+_RESOLUTION_BATCH = 500
+
+
+@dataclass(frozen=True)
+class EnablementImpact:
+    """What "Enable for all eligible users" would do now. Counts only, never
+    identities."""
+
+    # Exact: people whose stored switch is off and was set by themselves.
+    explicit_off: int
+    # Whether eligibility was resolved (False above MAX_ENABLEMENT_POPULATION).
+    resolved: bool
+    # Exact when resolved, else None: of explicit_off, entitled to seasonal
+    # themes in at least one Home now (they would be included).
+    eligible: int | None
+    # explicit_off - eligible when resolved: not entitled anywhere now.
+    excluded: int | None
+    # People included in the current action (it would be replaced).
+    currently_granted: int
+    limit: int = MAX_ENABLEMENT_POPULATION
+
+
+@dataclass(frozen=True)
+class EnablementPolicyChange:
+    previous: SeasonalEnablementPolicy
+    policy: SeasonalEnablementPolicy
+    grants_removed: int
+
+
+@dataclass(frozen=True)
+class EnablementAction:
+    previous: SeasonalEnablementPolicy
+    policy: SeasonalEnablementPolicy
+    explicit_off: int
+    granted: int
+    excluded: int
+    superseded_grants_removed: int
+
+
+def policy_value(policy: SeasonalEnablementPolicy) -> dict[str, object]:
+    """The stored (and audited) form of a policy."""
+    return {
+        "mode": policy.mode.value,
+        "action_id": str(policy.action_id) if policy.action_id is not None else None,
+        "action_at": policy.action_at.isoformat() if policy.action_at is not None else None,
+        "action_grants": policy.action_grants,
+    }
+
+
+async def lock_enablement_row(db: AsyncSession, administrator_id: uuid.UUID) -> PlatformSetting:
+    """Lock the policy row, creating it as User controlled first if it does
+    not exist yet. Concurrent first writers cannot both create it (unique
+    key, ON CONFLICT DO NOTHING); every writer then waits on the same row
+    lock, so policy changes and actions apply one after the other. A refused
+    change rolls back, so the creation never outlives it."""
+    await db.execute(
+        insert(PlatformSetting)
+        .values(
+            id=uuid7(),
+            key=SEASONAL_ENABLEMENT_SETTING_KEY,
+            value=policy_value(USER_CONTROLLED),
+            updated_by=administrator_id,
+        )
+        .on_conflict_do_nothing(index_elements=[PlatformSetting.key])
+    )
+    row = await db.scalar(
+        select(PlatformSetting)
+        .where(PlatformSetting.key == SEASONAL_ENABLEMENT_SETTING_KEY)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    assert row is not None
+    return row
+
+
+async def _count_grants(db: AsyncSession) -> int:
+    return int(await db.scalar(select(func.count()).select_from(UserSeasonalEnablementGrant)) or 0)
+
+
+async def _delete_grants(db: AsyncSession) -> int:
+    """Remove every grant (only the current action's can exist). Touches no
+    other table."""
+    result = await db.execute(delete(UserSeasonalEnablementGrant))
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+def _explicit_off(at: datetime | None = None) -> ColumnElement[bool]:
+    """A switch-off the person made themselves, at or before `at` when
+    given. The review and the action use the same rule, so a decision
+    stamped after an earlier action (mykhaya.themes.update_user_preferences)
+    is counted by neither until the clock has passed it."""
+    condition = and_(
+        UserThemePreference.seasonal_themes_enabled.is_(False),
+        UserThemePreference.seasonal_themes_changed_at.is_not(None),
+    )
+    if at is not None:
+        condition = and_(condition, UserThemePreference.seasonal_themes_changed_at <= at)
+    return condition
+
+
+async def _count_explicit_off(db: AsyncSession, at: datetime) -> int:
+    return int(
+        await db.scalar(
+            select(func.count()).select_from(UserThemePreference).where(_explicit_off(at))
+        )
+        or 0
+    )
+
+
+async def _entitled_somewhere(db: AsyncSession, user_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Of `user_ids`, those entitled to seasonal themes in at least one Home
+    now. Every decision is mykhaya.entitlements.explain_user_entitlement's.
+    Homes whose effective plan cannot include the entitlement are skipped
+    first with the existing SQL mirror of the effective-plan rule
+    (effective_plan_sql_filter), as a narrowing only: a skipped Home could
+    never pass the resolver, so nobody is excluded who would be entitled."""
+    plans = [
+        plan
+        for plan, definition in PLAN_DEFINITIONS.items()
+        if definition.booleans.get(SEASONAL_THEMES_ENTITLEMENT)
+    ]
+    entitled: set[uuid.UUID] = set()
+    if not plans:
+        return entitled
+    for start in range(0, len(user_ids), _RESOLUTION_BATCH):
+        batch = user_ids[start : start + _RESOLUTION_BATCH]
+        pairs = (
+            await db.execute(
+                select(Membership.user_id, Membership.group_id)
+                .join(Group, Group.id == Membership.group_id)
+                .outerjoin(HomeSubscription, HomeSubscription.group_id == Group.id)
+                .where(
+                    Membership.user_id.in_(batch),
+                    Membership.removed_at.is_(None),
+                    or_(*(effective_plan_sql_filter(plan) for plan in plans)),
+                )
+                .order_by(Membership.user_id, Membership.group_id)
+            )
+        ).all()
+        for user_id, home_id in pairs:
+            if user_id in entitled:
+                continue
+            decision = await explain_user_entitlement(
+                db, user_id, home_id, SEASONAL_THEMES_ENTITLEMENT
+            )
+            if decision is not None:
+                entitled.add(user_id)
+    return entitled
+
+
+async def enablement_impact(db: AsyncSession) -> EnablementImpact:
+    """The review before "Enable for all eligible users". Exact counts, or
+    an explicitly unresolved eligibility above the limit; never an
+    estimate."""
+    now = theme_rules.utc_now()
+    explicit_off = await _count_explicit_off(db, now)
+    granted = await _count_grants(db)
+    if explicit_off > MAX_ENABLEMENT_POPULATION:
+        return EnablementImpact(explicit_off, False, None, None, granted)
+    ids = list(
+        (
+            await db.scalars(
+                select(UserThemePreference.user_id)
+                .where(_explicit_off(now))
+                .order_by(UserThemePreference.user_id)
+            )
+        ).all()
+    )
+    eligible = len(await _entitled_somewhere(db, ids))
+    return EnablementImpact(len(ids), True, eligible, len(ids) - eligible, granted)
+
+
+async def set_enablement_mode(
+    db: AsyncSession, mode: SeasonalEnablementMode, administrator_id: uuid.UUID
+) -> EnablementPolicyChange:
+    """Change the global policy. The caller audits and commits.
+
+    Returning to User controlled ends the current enablement action: its
+    grants are deleted in the same transaction, so everyone it included is
+    back to their own stored switch, and choosing Enabled by default again
+    starts with no action. A request that changes nothing is refused."""
+    row = await lock_enablement_row(db, administrator_id)
+    previous = parse_enablement_policy(row.value)
+    if previous.mode == mode:
+        raise ThemeAdminError(409, "Nothing would change.")
+    # Either direction starts without an action: an action exists only while
+    # Enabled by default, and is never carried across a policy change.
+    removed = await _delete_grants(db)
+    policy = SeasonalEnablementPolicy(mode=mode)
+    row.value = policy_value(policy)
+    row.updated_by = administrator_id
+    await db.flush()
+    return EnablementPolicyChange(previous, policy, removed)
+
+
+async def apply_enable_all(
+    db: AsyncSession,
+    administrator_id: uuid.UUID,
+    expected_eligible: int,
+) -> EnablementAction:
+    """Perform "Enable for all eligible users", atomically. The caller
+    audits and commits; any refusal or failure rolls everything back, so a
+    partial population is never active.
+
+    1. Lock the policy row; refuse unless the policy is Enabled by default.
+    2. Share-lock every historical switch-off (ordered by id). A consumer
+       update in flight on one of them finishes first; a later one waits for
+       this transaction and then reads the new action, so it is stamped
+       after it (mykhaya.themes.update_user_preferences).
+    3. Take the action instant now, after the locks, and keep the
+       switch-offs at or before it.
+    4. Keep those entitled to seasonal themes in at least one Home now (the
+       existing resolver). Nobody is included on the strength of a later
+       upgrade, sponsorship or membership.
+    5. Refuse if that population differs from the one reviewed.
+    6. Replace any earlier action's grants and record the new action."""
+    row = await lock_enablement_row(db, administrator_id)
+    previous = parse_enablement_policy(row.value)
+    if previous.mode != SeasonalEnablementMode.enabled_by_default:
+        raise ThemeAdminError(
+            409,
+            "Enable for all eligible users is available only while seasonal themes are "
+            "Enabled by default.",
+        )
+    candidates = (
+        await db.execute(
+            select(UserThemePreference.user_id, UserThemePreference.seasonal_themes_changed_at)
+            .where(_explicit_off())
+            .order_by(UserThemePreference.id)
+            .with_for_update(read=True)
+        )
+    ).all()
+    # The theme evaluation clock (mykhaya.themes.utc_now), after the locks.
+    action_at = theme_rules.utc_now()
+    historical = [
+        user_id
+        for user_id, changed_at in candidates
+        if changed_at is not None and changed_at <= action_at
+    ]
+    if len(historical) > MAX_ENABLEMENT_POPULATION:
+        raise ThemeAdminError(
+            409,
+            f"More than {MAX_ENABLEMENT_POPULATION} people have switched seasonal themes off, "
+            "so their eligibility cannot be resolved in one action.",
+        )
+    eligible = sorted(await _entitled_somewhere(db, historical))
+    if len(eligible) != expected_eligible:
+        raise ThemeAdminError(
+            409,
+            f"The people affected have changed since the review ({len(eligible)} now, "
+            f"{expected_eligible} reviewed). Review the impact again.",
+        )
+    removed = await _delete_grants(db)
+    action_id = uuid7()
+    for start in range(0, len(eligible), _RESOLUTION_BATCH):
+        await db.execute(
+            insert(UserSeasonalEnablementGrant),
+            [
+                {"id": uuid7(), "user_id": user_id, "action_id": action_id}
+                for user_id in eligible[start : start + _RESOLUTION_BATCH]
+            ],
+        )
+    policy = SeasonalEnablementPolicy(
+        SeasonalEnablementMode.enabled_by_default, action_id, action_at, len(eligible)
+    )
+    row.value = policy_value(policy)
+    row.updated_by = administrator_id
+    await db.flush()
+    return EnablementAction(
+        previous,
+        policy,
+        explicit_off=len(historical),
+        granted=len(eligible),
+        excluded=len(historical) - len(eligible),
+        superseded_grants_removed=removed,
     )

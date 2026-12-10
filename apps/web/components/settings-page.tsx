@@ -228,7 +228,9 @@ export function SettingsPage({
   children?: React.ReactNode;
 }) {
   // The More hero's decorative slot (Classic: the original HeroFlower).
-  const { HeroDecoration } = useThemePresentation();
+  // A theme may also give the hero a decorative background class (First
+  // Snow); Classic gives none.
+  const { HeroDecoration, greenFieldClass } = useThemePresentation();
   // Every input below is resolved state, never a guess: the signed-in user
   // comes from AuthProvider (already settled before the shell renders), the
   // Home list from ActiveHomeProvider, and plan/feature state from the shared,
@@ -275,7 +277,7 @@ export function SettingsPage({
   return (
     <AppShellContent>
       {!children && (
-        <div className="more-hero">
+        <div className={`more-hero${greenFieldClass ? ` ${greenFieldClass}` : ""}`}>
           <div className="more-hero-text">
             <h1>More</h1>
             <p>Everything else for your home</p>

@@ -17,9 +17,13 @@ import {
 } from "./registry";
 import {
   CHRISTMAS_LOGO_SRC,
+  ChristmasCountdownPill,
   ChristmasHeaderEvergreen,
   ChristmasHeroTree,
   ChristmasHomeTree,
+  ChristmasTreeMini,
+  FIRST_SNOW_FIELD_CLASS,
+  MistletoeIcon,
 } from "./christmas";
 import { HeaderBotanical } from "../header-botanical";
 import { HeroFlower } from "../hero-flower";
@@ -48,7 +52,70 @@ const SAMPLE = {
 
 describe("parseAppearance", () => {
   it("accepts the backend contract", () => {
-    expect(parseAppearance(SAMPLE)).toEqual(SAMPLE);
+    // An older server sends no activation, welcome or source: null, null,
+    // and the person's own switch.
+    expect(parseAppearance(SAMPLE)).toEqual({
+      ...SAMPLE,
+      activation: null,
+      welcome: null,
+      seasonal_themes_source: "user",
+    });
+  });
+
+  it("carries why the seasonal themes switch has its value", () => {
+    for (const source of ["user", "platform_default", "administrative_enablement"] as const) {
+      expect(parseAppearance({ ...SAMPLE, seasonal_themes_source: source })?.seasonal_themes_source).toBe(source);
+    }
+    // An unknown value never claims something was decided for the person.
+    expect(parseAppearance({ ...SAMPLE, seasonal_themes_source: "everyone" })?.seasonal_themes_source).toBe("user");
+    // A source alone never makes an answer valid or invalid.
+    expect(parseAppearance({ ...SAMPLE, seasonal_themes_source: 3 })).not.toBeNull();
+  });
+
+  it("carries the activation and a well-formed welcome", () => {
+    const welcome = {
+      theme: "christmas",
+      season_starts_on: "2026-12-01",
+      mode: "automatic",
+      title: "It's Christmas!",
+      message: "Enjoy the Christmas Theme!",
+    };
+    const parsed = parseAppearance({ ...SAMPLE, activation: "automatic", welcome });
+    expect(parsed?.activation).toBe("automatic");
+    // An older server sends no revision: the original welcome (0).
+    expect(parsed?.welcome).toEqual({ ...welcome, revision: 0 });
+    expect(parseAppearance({ ...SAMPLE, activation: "everyone" })?.activation).toBeNull();
+  });
+
+  it.each([
+    [3, 3],
+    [0, 0],
+    [-1, 0],
+    [1.5, 0],
+    ["2", 0],
+  ])("reads the welcome revision %s as %s", (revision, expected) => {
+    const welcome = {
+      theme: "christmas",
+      season_starts_on: "2026-12-01",
+      mode: "automatic",
+      title: "It's Christmas!",
+      message: "",
+      revision,
+    };
+    expect(parseAppearance({ ...SAMPLE, welcome })?.welcome?.revision).toBe(expected);
+  });
+
+  it.each([
+    ["no title", { title: "" }],
+    ["an unknown mode", { mode: "broadcast" }],
+    ["Classic as the theme", { theme: "classic" }],
+    ["an unknown theme", { theme: "halloween" }],
+    ["a non-text message", { message: 3 }],
+  ])("drops a welcome with %s, without failing the theme answer", (_label, change) => {
+    const welcome = { theme: "christmas", season_starts_on: "2026-12-01", mode: "invite", title: "Hi", message: "", ...change };
+    const parsed = parseAppearance({ ...SAMPLE, welcome });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.welcome).toBeNull();
   });
 
   it.each([
@@ -139,21 +206,40 @@ describe("client theme registry", () => {
     expect(CLASSIC_PRESENTATION.HeroDecoration).toBe(HeroFlower);
   });
 
-  it("has no Home hero decoration for Classic, so Classic's Home is unchanged", () => {
+  it("has none of the optional slots for Classic, so Classic's screens are unchanged", () => {
     expect(CLASSIC_PRESENTATION.HomeHeroDecoration).toBeUndefined();
+    expect(CLASSIC_PRESENTATION.greenFieldClass).toBeUndefined();
+    expect(CLASSIC_PRESENTATION.GreetingMark).toBeUndefined();
+    expect(CLASSIC_PRESENTATION.homeCountdown).toBeUndefined();
+    expect(CLASSIC_PRESENTATION.holidayCell).toBeUndefined();
   });
 
   it("draws Christmas with the approved assets, through the same slots", () => {
     expect(isClientSupported("christmas")).toBe(true);
     expect(supportedTheme("christmas")).toBe("christmas");
     expect(presentationFor("christmas")).toBe(CHRISTMAS_PRESENTATION);
-    expect(CHRISTMAS_PRESENTATION).toEqual({
+    const { holidayCell, ...slots } = CHRISTMAS_PRESENTATION;
+    expect(slots).toEqual({
       key: "christmas",
       logoSrc: CHRISTMAS_LOGO_SRC,
       HeaderDecoration: ChristmasHeaderEvergreen,
       HeroDecoration: ChristmasHeroTree,
       HomeHeroDecoration: ChristmasHomeTree,
+      // First Snow: part of Christmas, through optional slots.
+      greenFieldClass: FIRST_SNOW_FIELD_CLASS,
+      GreetingMark: MistletoeIcon,
+      homeCountdown: { target: { month: 12, day: 25 }, Pill: ChristmasCountdownPill },
     });
+    expect({ ...holidayCell, matches: typeof holidayCell?.matches }).toEqual({
+      monthDay: "12-25",
+      matches: "function",
+      Decoration: ChristmasTreeMini,
+      shortLabel: "Christmas",
+      fullLabel: "Christmas Day",
+    });
+    const matches = holidayCell!.matches;
+    expect(["Christmas Day", "christmas day (substitute)"].every(matches)).toBe(true);
+    expect(matches("Boxing Day")).toBe(false);
     // The derived, bundled same-origin asset; never the supplied source
     // artwork (public/images/theme/) or anything remote.
     expect(CHRISTMAS_LOGO_SRC).toMatch(/^\/[^/].*christmas-logo.*\.png$/);

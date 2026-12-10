@@ -5,10 +5,15 @@ import { HeroFlower } from "../hero-flower";
 import { CLASSIC_LOGO_SRC } from "../logo";
 import {
   CHRISTMAS_LOGO_SRC,
+  ChristmasCountdownPill,
   ChristmasHeaderEvergreen,
   ChristmasHeroTree,
   ChristmasHomeTree,
+  ChristmasTreeMini,
+  FIRST_SNOW_FIELD_CLASS,
+  MistletoeIcon,
 } from "./christmas";
+import type { CountdownTarget } from "./seasonal-countdown";
 
 /**
  * The client's own theme registry: the themes this build has assets for.
@@ -37,6 +42,32 @@ export interface ThemePresentation {
    * renders exactly as before.
    */
   HomeHeroDecoration?: ComponentType;
+  /**
+   * Optional class for the green fields (.app-header, .home-hero,
+   * .more-hero): a decorative CSS background layer only (app/styles.css,
+   * keyed to the class). No element is added and nothing moves.
+   */
+  greenFieldClass?: string;
+  /** Optional mark in place of the Home greeting's leaf (🌿). */
+  GreetingMark?: ComponentType;
+  /**
+   * Optional countdown under the Home date, counted in the household's
+   * timezone. Shown only while there are days left.
+   */
+  homeCountdown?: { target: CountdownTarget; Pill: ComponentType<{ count: number }> };
+  /**
+   * Optional Month view treatment of one holiday: on `monthDay` (MM-DD),
+   * when the household's own holiday on that date `matches`, the cell gets
+   * this decoration (in place of the default emoji), its tint and a short
+   * or full label depending on the layout.
+   */
+  holidayCell?: {
+    monthDay: string;
+    matches: (label: string) => boolean;
+    Decoration: ComponentType;
+    shortLabel: string;
+    fullLabel: string;
+  };
 }
 
 export const CLASSIC_PRESENTATION: ThemePresentation = {
@@ -52,6 +83,17 @@ export const CHRISTMAS_PRESENTATION: ThemePresentation = {
   HeaderDecoration: ChristmasHeaderEvergreen,
   HeroDecoration: ChristmasHeroTree,
   HomeHeroDecoration: ChristmasHomeTree,
+  // First Snow: part of Christmas, not a separate theme.
+  greenFieldClass: FIRST_SNOW_FIELD_CLASS,
+  GreetingMark: MistletoeIcon,
+  homeCountdown: { target: { month: 12, day: 25 }, Pill: ChristmasCountdownPill },
+  holidayCell: {
+    monthDay: "12-25",
+    matches: (label) => label.toLowerCase().includes("christmas"),
+    Decoration: ChristmasTreeMini,
+    shortLabel: "Christmas",
+    fullLabel: "Christmas Day",
+  },
 };
 
 const CLIENT_THEMES: Readonly<Partial<Record<ThemeKey, ThemePresentation>>> = {

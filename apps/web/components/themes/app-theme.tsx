@@ -2,7 +2,15 @@
 
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { App } from "@capacitor/app";
-import type { Appearance, AppearanceThemeOption, AppearanceUpdate, ThemeKey } from "@mykhaya/shared-types";
+import type {
+  Appearance,
+  AppearanceActivation,
+  AppearanceThemeOption,
+  AppearanceUpdate,
+  AppearanceWelcome,
+  SeasonalThemesSource,
+  ThemeKey,
+} from "@mykhaya/shared-types";
 import { ApiError, api } from "@mykhaya/api-client";
 import { useAuth } from "../auth-provider";
 import { featureEnabled, useHomeAccess } from "../home-access";
@@ -51,8 +59,12 @@ export interface AppThemeState {
   status: AppThemeStatus;
   /** The active Home the eligibility below belongs to. */
   homeId: string | null;
-  /** Master personal preference: seasonal themes switched on. */
+  /** The effective seasonal themes switch, as the server resolved it (the
+   * person's own setting, the platform default, or PCC's one-time
+   * enablement). Never stored by reading it. */
   seasonalThemesEnabled: boolean;
+  /** Why seasonalThemesEnabled has its value. */
+  seasonalThemesSource: SeasonalThemesSource;
   /** Personal choice that is still valid this season, if any. */
   selectedTheme: ThemeKey | null;
   /** Family/Ultimate entitlement in the active Home (server-resolved). */
@@ -67,11 +79,22 @@ export interface AppThemeState {
   effectiveTheme: ThemeKey;
   /** The IANA timezone the server judged availability in. */
   timezone: string | null;
+  /** Why the effective seasonal theme applies: the person's own choice, or
+   * PCC automatic activation (nothing stored). Null for Classic. */
+  activation: AppearanceActivation | null;
+  /** A seasonal welcome to show on Home, if the server offers one. */
+  welcome: AppearanceWelcome | null;
   /** Native iOS icon state is installation-level and out of scope until Phase 6. */
   nativeIcon: "not_managed";
 }
 
-export type AppThemeChange = { seasonalThemesEnabled?: boolean; selectedTheme?: ThemeKey | null };
+export type AppThemeChange = {
+  seasonalThemesEnabled?: boolean;
+  selectedTheme?: ThemeKey | null;
+  /** Acknowledge exactly the seasonal welcome presented: its theme, season
+   * and announcement revision (idempotent). */
+  acknowledgeWelcome?: Pick<AppearanceWelcome, "theme" | "season_starts_on" | "revision">;
+};
 
 /**
  * Why an update was not applied. Nothing about the previous preference
@@ -99,6 +122,7 @@ const CLASSIC_STATE: AppThemeState = {
   status: "inactive",
   homeId: null,
   seasonalThemesEnabled: false,
+  seasonalThemesSource: "user",
   selectedTheme: null,
   entitled: false,
   themes: [],
@@ -106,6 +130,8 @@ const CLASSIC_STATE: AppThemeState = {
   clientSupported: true,
   effectiveTheme: "classic",
   timezone: null,
+  activation: null,
+  welcome: null,
   nativeIcon: "not_managed",
 };
 
@@ -367,6 +393,11 @@ function useAppThemeState(): AppThemeContextValue {
       const body: AppearanceUpdate = { home_id: homeFromKey(requestKey) };
       if (change.seasonalThemesEnabled !== undefined) body.seasonal_themes_enabled = change.seasonalThemesEnabled;
       if ("selectedTheme" in change) body.selected_theme = change.selectedTheme ?? null;
+      if (change.acknowledgeWelcome) {
+        body.welcome_acknowledged = change.acknowledgeWelcome.theme;
+        body.welcome_season_starts_on = change.acknowledgeWelcome.season_starts_on;
+        body.welcome_revision = change.acknowledgeWelcome.revision ?? 0;
+      }
       setUpdating(true);
       const promise: Promise<AppThemeUpdateResult> = Promise.resolve()
         .then(() => api.updateAppearance(body))
@@ -423,6 +454,7 @@ function useAppThemeState(): AppThemeContextValue {
       status: "ready",
       homeId: homeFromKey(current.key ?? ""),
       seasonalThemesEnabled: appearance.seasonal_themes_enabled,
+      seasonalThemesSource: appearance.seasonal_themes_source ?? "user",
       selectedTheme: appearance.selected_theme,
       entitled: appearance.seasonal_themes_entitled,
       themes: appearance.themes,
@@ -430,6 +462,9 @@ function useAppThemeState(): AppThemeContextValue {
       clientSupported: isClientSupported(serverEffective),
       effectiveTheme: supportedTheme(serverEffective),
       timezone: appearance.timezone,
+      activation: appearance.activation ?? null,
+      // Only a welcome this build can draw the theme for.
+      welcome: appearance.welcome && isClientSupported(appearance.welcome.theme) ? appearance.welcome : null,
       nativeIcon: "not_managed",
       ...actions,
     };

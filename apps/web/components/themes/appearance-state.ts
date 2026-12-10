@@ -1,5 +1,11 @@
 import { ApiError } from "@mykhaya/api-client";
-import type { Appearance, AppearanceThemeOption, ThemeKey } from "@mykhaya/shared-types";
+import type {
+  Appearance,
+  AppearanceThemeOption,
+  AppearanceWelcome,
+  SeasonalThemesSource,
+  ThemeKey,
+} from "@mykhaya/shared-types";
 
 /** Upper bound on how long one answer may be relied on (server MAX_EVALUATION_TTL). */
 export const MAX_VALIDITY_MS = 15 * 60 * 1000;
@@ -52,6 +58,38 @@ function isOption(value: unknown): value is AppearanceThemeOption {
  * Unknown theme keys inside `themes` are tolerated (a newer server may list
  * themes this build cannot draw); an unknown *effective* key is not.
  */
+/** A well-formed seasonal welcome, or null (never fails the whole answer). */
+function parseWelcome(value: unknown): AppearanceWelcome | null {
+  if (!value || typeof value !== "object") return null;
+  const welcome = value as Record<string, unknown>;
+  if (
+    !isThemeKey(welcome.theme) ||
+    welcome.theme === "classic" ||
+    typeof welcome.season_starts_on !== "string" ||
+    !(welcome.mode === "invite" || welcome.mode === "automatic") ||
+    typeof welcome.title !== "string" ||
+    typeof welcome.message !== "string" ||
+    !welcome.title.trim()
+  ) {
+    return null;
+  }
+  // Missing (an older server) or malformed: the original welcome.
+  const revision =
+    typeof welcome.revision === "number" && Number.isInteger(welcome.revision) && welcome.revision >= 0
+      ? welcome.revision
+      : 0;
+  return {
+    theme: welcome.theme,
+    season_starts_on: welcome.season_starts_on,
+    mode: welcome.mode,
+    revision,
+    // Plain text, rendered as text only; bounded so a long override cannot
+    // break the sheet.
+    title: welcome.title.slice(0, 200),
+    message: welcome.message.slice(0, 1000),
+  };
+}
+
 export function parseAppearance(value: unknown): Appearance | null {
   if (!value || typeof value !== "object") return null;
   const body = value as Record<string, unknown>;
@@ -80,7 +118,16 @@ export function parseAppearance(value: unknown): Appearance | null {
     evaluated_at: body.evaluated_at,
     valid_until: body.valid_until,
     timezone: body.timezone,
+    activation: body.activation === "selection" || body.activation === "automatic" ? body.activation : null,
+    welcome: parseWelcome(body.welcome),
+    seasonal_themes_source: parseSource(body.seasonal_themes_source),
   };
+}
+
+/** An older server sends no source; an unknown one is treated as the
+ * person's own (the conservative reading: nothing was decided for them). */
+function parseSource(value: unknown): SeasonalThemesSource {
+  return value === "platform_default" || value === "administrative_enablement" ? value : "user";
 }
 
 /**

@@ -148,7 +148,13 @@ async def render_notification_email(
     keep using render_notification's plain text alone. HTML is built from the
     same resolved (override-aware) subject/body, so a customised template's
     wording is reflected in both, and user-controlled variables are
-    HTML-escaped by email_branding before reaching markup."""
+    HTML-escaped by email_branding before reaching markup.
+
+    Wording that is shown in the app and never sent (deliverable=False: the
+    seasonal theme welcome) is refused here, so it can never become an
+    email whatever the caller."""
+    if not TEMPLATES[template_type].deliverable:
+        raise ValueError(f"{template_type} is shown in the app and is never sent.")
     subject, body = await render_notification(db, template_type, variables)
     html = render_email_html(
         settings, template_type, subject, body, variables.get("link"), footer_note=footer_note

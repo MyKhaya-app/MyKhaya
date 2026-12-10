@@ -31,17 +31,20 @@ from mykhaya.features import platform_feature_enabled
 from mykhaya.household_permissions import Capability, capabilities_for
 from mykhaya.models import FeatureKey, Membership, User
 from mykhaya.notifications.quiet_hours import effective_timezone
+from mykhaya.notifications.templates import render_notification
 from mykhaya.rate_limit import enforce_rate_limit
 from mykhaya.routers.auth import user_response
 from mykhaya.schemas import (
     AppearanceResponse,
     AppearanceThemeOption,
     AppearanceUpdate,
+    AppearanceWelcome,
     UserBirthdayUpdate,
     UserResponse,
 )
 from mykhaya.themes import (
     SEASONAL_THEMES_ENTITLEMENT,
+    THEMES,
     Appearance,
     ThemeSelectionError,
     appearance_for_user,
@@ -120,7 +123,24 @@ async def _require_app_themes(db: AsyncSession) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
 
 
-def _appearance_response(value: Appearance) -> AppearanceResponse:
+async def _appearance_response(db: AsyncSession, value: Appearance) -> AppearanceResponse:
+    welcome = None
+    if value.welcome is not None:
+        definition = THEMES[value.welcome.theme]
+        assert definition.welcome_template is not None
+        # Rendered only (override-aware, plain-text substitution); never
+        # delivered through notify(). See docs/architecture/app-themes.md.
+        title, message = await render_notification(
+            db, definition.welcome_template, {"theme_name": definition.name}
+        )
+        welcome = AppearanceWelcome(
+            theme=value.welcome.theme,
+            season_starts_on=value.welcome.season_starts_on,
+            mode=value.welcome.mode,
+            revision=value.welcome.revision,
+            title=title,
+            message=message,
+        )
     return AppearanceResponse(
         seasonal_themes_enabled=value.seasonal_themes_enabled,
         seasonal_themes_entitled=value.seasonal_themes_entitled,
@@ -142,6 +162,9 @@ def _appearance_response(value: Appearance) -> AppearanceResponse:
         evaluated_at=value.evaluated_at,
         valid_until=value.valid_until,
         timezone=value.timezone,
+        activation=value.activation,
+        welcome=welcome,
+        seasonal_themes_source=value.seasonal_themes_source,
     )
 
 
@@ -149,6 +172,7 @@ def _appearance_response(value: Appearance) -> AppearanceResponse:
 async def my_appearance(
     response: Response,
     home_id: uuid.UUID | None = Query(default=None),
+    welcome_revisions: bool = Query(default=False),
     auth: AuthContext = Depends(auth_context),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -157,15 +181,21 @@ async def my_appearance(
     (`home_id`), whose seasonal-themes entitlement decides eligibility.
     Adults and managed children alike: a theme is cosmetic and grants nothing.
     Without `home_id`, or for a Home the person is not entitled in, every
-    seasonal theme is locked and the effective theme is Classic."""
+    seasonal theme is locked and the effective theme is Classic.
+
+    `welcome_revisions=true` declares that the client acknowledges a welcome
+    by its season and revision, so it may be offered a reissued welcome.
+    Without it (older clients) only the original welcome is offered."""
     await _require_app_themes(db)
     # Personal, time-bounded state: never stored by a shared cache.
     response.headers["Cache-Control"] = "no-store"
     zone = effective_timezone(auth.user.timezone, settings.default_timezone)
-    value = await appearance_for_user(db, auth.user.id, zone, home_id)
+    value = await appearance_for_user(
+        db, auth.user.id, zone, home_id, welcome_revisions=welcome_revisions
+    )
     # Persists a selection cleared because the entitlement was lost.
     await db.commit()
-    return _appearance_response(value)
+    return await _appearance_response(db, value)
 
 
 @router.put("/me/appearance", response_model=AppearanceResponse)
@@ -173,6 +203,7 @@ async def update_my_appearance(
     body: AppearanceUpdate,
     request: Request,
     response: Response,
+    welcome_revisions: bool = Query(default=False),
     auth: AuthContext = Depends(auth_context),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -190,6 +221,10 @@ async def update_my_appearance(
             selected_theme=body.selected_theme,
             selected_theme_given="selected_theme" in body.model_fields_set,
             home_id=body.home_id,
+            welcome_acknowledged=body.welcome_acknowledged,
+            welcome_season_starts_on=body.welcome_season_starts_on,
+            welcome_revision=body.welcome_revision,
+            welcome_revisions=welcome_revisions,
         )
     except ThemeSelectionError as exc:
         await db.rollback()
@@ -205,9 +240,12 @@ async def update_my_appearance(
     log.info(
         "appearance_preferences_updated",
         seasonal_themes_enabled=value.seasonal_themes_enabled,
+        seasonal_themes_source=value.seasonal_themes_source.value,
         effective_theme=value.effective_theme.value,
+        welcome_acknowledged=body.welcome_acknowledged is not None,
+        welcome_revision=body.welcome_revision,
     )
-    return _appearance_response(value)
+    return await _appearance_response(db, value)
 
 
 @router.post("/me/avatar", response_model=UserResponse)

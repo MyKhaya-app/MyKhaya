@@ -279,9 +279,18 @@ export interface EventActivity {
   created_at: string;
 }
 
+export interface EventHistory {
+  status: "available" | "never_edited" | "unavailable";
+  created_by_display_name: string | null;
+  created_at: string | null;
+  last_edited_by_display_name: string | null;
+  last_edited_at: string | null;
+}
+
 export interface EventDetailResponse {
   event: EventOccurrence;
   activity: EventActivity[];
+  history: EventHistory;
 }
 
 export interface EventListResponse {
@@ -1725,6 +1734,11 @@ export type AvailabilityReason =
   | "scheduled"
   | "outside_window";
 export interface Appearance {
+  // The effective seasonal themes switch (seasonal themes only): the
+  // person's own decision, or where they never set it the platform's
+  // seasonal themes enablement policy, or PCC's one-time enablement action
+  // over an earlier switch-off. Also true while automatic activation shows
+  // a seasonal theme to someone who never set it.
   seasonal_themes_enabled: boolean;
   // Family/Ultimate entitlement in the requested (active) Home.
   seasonal_themes_entitled: boolean;
@@ -1738,10 +1752,43 @@ export interface Appearance {
   // valid_until − evaluated_at, never against the device clock).
   valid_until: string;
   timezone: string;
+  // Why the effective seasonal theme applies: the person's own choice, or
+  // PCC automatic activation (nothing stored). Null for Classic; optional
+  // for older servers.
+  activation?: AppearanceActivation | null;
+  // A seasonal welcome to show on Home, or null (optional for older servers).
+  welcome?: AppearanceWelcome | null;
+  // Why seasonal_themes_enabled has its value (optional for older servers).
+  seasonal_themes_source?: SeasonalThemesSource;
+}
+export type AppearanceActivation = "selection" | "automatic";
+// "user": the person's own switch or choice. "platform_default": never set,
+// so the platform's seasonal themes enablement policy decides.
+// "administrative_enablement": PCC's one-time "Enable for all eligible users".
+export type SeasonalThemesSource = "user" | "platform_default" | "administrative_enablement";
+// A seasonal welcome (ADR 0015 amendment): part of the theme, not a
+// notification. Shown on Home until acknowledged (welcome_acknowledged).
+export interface AppearanceWelcome {
+  theme: ThemeKey;
+  season_starts_on: string;
+  // invite: offers the theme; automatic: the theme is already on.
+  mode: "invite" | "automatic";
+  // The announcement revision (0: the original welcome; a PCC reissue
+  // increments it). Optional for older servers, read as 0.
+  revision?: number;
+  // PCC-editable wording; plain text, rendered as text only.
+  title: string;
+  message: string;
 }
 export interface AppearanceUpdate {
   seasonal_themes_enabled?: boolean;
   selected_theme?: ThemeKey | null;
   // The active Home whose entitlement decides eligibility (context only).
   home_id?: string | null;
+  // Acknowledge this theme's seasonal welcome (idempotent, this season).
+  welcome_acknowledged?: ThemeKey;
+  // The exact announcement presented, echoed from the welcome: its season
+  // and revision. Another season's, or a revision not yet issued, is refused.
+  welcome_season_starts_on?: string;
+  welcome_revision?: number;
 }

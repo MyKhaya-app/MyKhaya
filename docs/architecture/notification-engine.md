@@ -400,6 +400,21 @@ themselves before it can save. The PCC Templates editor's variable list marks ea
 required placeholder distinctly ("`{{link}}` — Required") so this isn't a surprise at
 save time.
 
+### Wording shown in the app, never sent (`deliverable = False`)
+
+One registry entry is not a notification: `theme.christmas.welcome`, the
+seasonal theme welcome's title and message (ADR 0015 amendment; see
+[Personal app themes](app-themes.md)). It is registered here only so PCC can
+edit it with the same plain-text substitution, revisions and audit as any
+template. `TemplateDefault.deliverable = False` marks it:
+
+- the appearance API renders it with `render_notification` for the welcome
+  sheet, and nothing passes it to `notify()`;
+- PCC test-send refuses it with a 409, and the Test Centre does not list it;
+- the Templates page labels it "Shown in the app — never sent".
+
+Every notification template keeps the default, `deliverable = True`.
+
 ### Overrides (`NotificationTemplate` / `NotificationTemplateRevision`, `platform.py`)
 
 A `NotificationTemplate` row is created **only when an admin actually customises** a

@@ -29,7 +29,13 @@ from mykhaya.models import (
     SupportTicketStatus,
     SupportTicketType,
 )
-from mykhaya.themes import AvailabilityReason, ThemeKey
+from mykhaya.themes import (
+    ActivationMode,
+    ActivationSource,
+    AvailabilityReason,
+    SeasonalSwitchSource,
+    ThemeKey,
+)
 
 
 class StrictModel(BaseModel):
@@ -334,9 +340,35 @@ class AppearanceThemeOption(BaseModel):
     available_from: date | None = None
 
 
+class AppearanceWelcome(BaseModel):
+    """A seasonal welcome to show once (ADR 0015 amendment). Part of the
+    theme, not a notification: nothing is delivered or stored for it until
+    the person acknowledges it."""
+
+    theme: ThemeKey
+    # The season it belongs to; acknowledging records it for this season.
+    season_starts_on: date
+    # invite: offer the theme; automatic: the theme is already on.
+    mode: ActivationMode
+    # The announcement revision (0: the original welcome; PCC's reissue
+    # increments it). Only offered above 0 to a client that asked with
+    # welcome_revisions=true; acknowledge with the same theme, season and
+    # revision. Additive: older clients ignore it.
+    revision: int = 0
+    # PCC-editable wording (notification template registry, rendered only).
+    title: str
+    message: str
+
+
 class AppearanceResponse(BaseModel):
     """The signed-in person's own app-theme state. Never another person's."""
 
+    # The effective seasonal themes switch (seasonal themes only; it never
+    # governs Classic): the person's own decision, or where they never set
+    # it, the platform's seasonal themes enablement policy, or PCC's one-time
+    # enablement action over an earlier switch-off. It also reads true while
+    # automatic activation is showing a seasonal theme to someone who never
+    # set it. Reading it never stores it.
     seasonal_themes_enabled: bool
     # Whether the person holds the seasonal-themes entitlement (Family or
     # Ultimate) in the requested Home, resolved by mykhaya.entitlements.
@@ -354,6 +386,17 @@ class AppearanceResponse(BaseModel):
     valid_until: datetime
     # The IANA timezone the evaluation used (the person's effective timezone).
     timezone: str
+    # Why the effective seasonal theme applies: "selection" (the person's own
+    # choice) or "automatic" (PCC automatic activation, nothing stored);
+    # null for Classic. Additive: older clients ignore it.
+    activation: ActivationSource | None = None
+    # A seasonal welcome to show on Home, or null.
+    welcome: AppearanceWelcome | None = None
+    # Why seasonal_themes_enabled has its value: "user" (the person's own
+    # switch or choice), "platform_default" (never set; the platform policy
+    # decides) or "administrative_enablement" (PCC's one-time action).
+    # Additive: older clients ignore it.
+    seasonal_themes_source: SeasonalSwitchSource = SeasonalSwitchSource.user
 
 
 class AppearanceUpdate(StrictModel):
@@ -365,11 +408,33 @@ class AppearanceUpdate(StrictModel):
     # The active Home, whose entitlement decides eligibility. Not a change
     # target: it is never written anywhere except as the selection's context.
     home_id: uuid.UUID | None = None
+    # Acknowledge this theme's seasonal welcome (Enjoy / Maybe later /
+    # dismiss). Idempotent; recorded for the current season only.
+    welcome_acknowledged: ThemeKey | None = None
+    # The exact announcement presented: its season and revision, echoed from
+    # the welcome offered. Another season's, or a revision not yet issued, is
+    # refused (409). Omitted (older clients): the original welcome, revision 0.
+    welcome_season_starts_on: date | None = None
+    welcome_revision: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def check_not_empty(self) -> "AppearanceUpdate":
         if not self.model_fields_set - {"home_id"}:
-            raise ValueError("Provide seasonal_themes_enabled or selected_theme.")
+            raise ValueError(
+                "Provide seasonal_themes_enabled, selected_theme or welcome_acknowledged."
+            )
+        if "welcome_acknowledged" in self.model_fields_set and (
+            self.welcome_acknowledged in (None, ThemeKey.classic)
+        ):
+            raise ValueError("welcome_acknowledged must be a seasonal theme.")
+        if (
+            self.welcome_season_starts_on is not None or self.welcome_revision is not None
+        ) and self.welcome_acknowledged is None:
+            raise ValueError(
+                "welcome_season_starts_on and welcome_revision need welcome_acknowledged."
+            )
+        if self.welcome_revision is not None and self.welcome_season_starts_on is None:
+            raise ValueError("welcome_revision needs welcome_season_starts_on.")
         if "seasonal_themes_enabled" in self.model_fields_set and (
             self.seasonal_themes_enabled is None
         ):
@@ -1339,9 +1404,24 @@ class EventActivityResponse(BaseModel):
     created_at: datetime
 
 
+class EventHistoryResponse(BaseModel):
+    """Minimal creator/edit history for a MyKhaya-owned event detail view.
+
+    A missing identity or timestamp is represented as unavailable rather than
+    inferred from an unrelated row's updated_at value.
+    """
+
+    status: Literal["available", "never_edited", "unavailable"]
+    created_by_display_name: str | None
+    created_at: datetime | None
+    last_edited_by_display_name: str | None
+    last_edited_at: datetime | None
+
+
 class EventDetailResponse(BaseModel):
     event: EventOccurrence
     activity: list[EventActivityResponse]
+    history: EventHistoryResponse
 
 
 class EventListResponse(BaseModel):

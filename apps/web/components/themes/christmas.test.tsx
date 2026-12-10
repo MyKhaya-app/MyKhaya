@@ -4,9 +4,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   CHRISTMAS_LOGO_SRC,
+  ChristmasCountdownPill,
   ChristmasHeaderEvergreen,
   ChristmasHeroTree,
   ChristmasHomeTree,
+  ChristmasTreeMini,
+  FIRST_SNOW_FIELD_CLASS,
+  MistletoeIcon,
 } from "./christmas";
 
 /**
@@ -76,5 +80,87 @@ describe("Christmas logo asset", () => {
       /images\/theme\/|Christmas-(Light|Dark)/.test(readFileSync(file, "utf8").replace(/\/\/.*|\/\*[\s\S]*?\*\//g, "")),
     );
     expect(offenders).toEqual([]);
+  });
+});
+
+/* First Snow: visual enhancements that are part of Christmas. */
+
+const BANNED_MARKUP = ["<script", "href", "url(", "<image", "<use", "<style", "style=", "<foreignobject", "<filter", "<animate", "<set", "javascript:", "http"];
+const ASSETS = join(__dirname, "assets");
+const asset = (name: string) => readFileSync(join(ASSETS, name), "utf8");
+
+describe("First Snow artwork", () => {
+  it.each([
+    ["mistletoe", MistletoeIcon],
+    ["Christmas Day tree", ChristmasTreeMini],
+  ] as const)("%s is static, decorative and untouchable", (_name, Art) => {
+    const markup = renderToStaticMarkup(<Art />);
+    for (const banned of BANNED_MARKUP) expect(markup.toLowerCase()).not.toContain(banned);
+    expect(markup).not.toMatch(/\son[a-z]+\s*=/);
+    const root = markup.slice(0, markup.indexOf(">") + 1);
+    expect(root).toContain('aria-hidden="true"');
+    expect(root).toContain('focusable="false"');
+    expect(root).toContain('pointer-events="none"');
+  });
+
+  it("the snow is static SVG artwork with nothing executable, external or animated", () => {
+    for (const name of ["first-snow-header.svg", "first-snow-home.svg", "first-snow-home-wide.svg", "first-snow-drift.svg"]) {
+      const svg = asset(name).toLowerCase();
+      for (const banned of ["<script", "href", "<image", "<use", "<style", "<foreignobject", "<filter", "<animate", "<set", "javascript:", "@import"]) {
+        expect(svg, `${name} ${banned}`).not.toContain(banned);
+      }
+      expect(svg).not.toMatch(/\son[a-z]+\s*=/);
+    }
+  });
+
+  it("uses only the approved dot sizes, opacities and colour, and keeps the dots round", () => {
+    const counts: Record<string, number> = {};
+    for (const name of ["first-snow-header.svg", "first-snow-home.svg", "first-snow-home-wide.svg"]) {
+      const svg = asset(name);
+      // No viewBox: centres are percentages and radii are px, so dots stay round.
+      expect(svg).not.toContain("viewBox");
+      expect(svg).toContain('<g fill="#FFFFFF">');
+      const dots = [...svg.matchAll(/<circle cx="([\d.]+)%" cy="([\d.]+)%" r="([\d.]+)" opacity="([\d.]+)"\/>/g)];
+      counts[name] = dots.length;
+      for (const [, x, y, r, opacity] of dots) {
+        expect(Number(x)).toBeLessThanOrEqual(100);
+        expect(Number(y)).toBeLessThanOrEqual(100);
+        expect([1.2, 1.6, 2, 2.6, 3.2]).toContain(Number(r));
+        expect(Number(opacity)).toBeGreaterThanOrEqual(0.35);
+        expect(Number(opacity)).toBeLessThanOrEqual(0.9);
+      }
+      expect(svg.match(/<circle/g)?.length).toBe(dots.length);
+    }
+    // About 35 on a header or the More hero, 70 on the phone Home hero and
+    // 95 on wider layouts (the first 70 are the phone's, so nothing moves).
+    expect(counts).toEqual({ "first-snow-header.svg": 35, "first-snow-home.svg": 70, "first-snow-home-wide.svg": 95 });
+    const wide = asset("first-snow-home-wide.svg");
+    const phone = asset("first-snow-home.svg");
+    expect(wide.startsWith(phone.slice(0, phone.indexOf("</g>")))).toBe(true);
+  });
+
+  it("draws the approved drift edge", () => {
+    const drift = asset("first-snow-drift.svg");
+    expect(drift).toContain('viewBox="0 0 390 40"');
+    expect(drift).toContain('preserveAspectRatio="none"');
+    expect(drift).toContain('d="M0 22c30-14 52-6 74 0s46 12 76-2 52-12 80 0 54 12 84-2 50-10 76 2V40H0Z"');
+    expect(drift).toContain('fill="#F4F6F3"');
+    expect(drift).toContain('opacity="0.95"');
+  });
+
+  it("names the green-field class the stylesheet keys the snow to", () => {
+    expect(FIRST_SNOW_FIELD_CLASS).toBe("theme-first-snow");
+  });
+});
+
+describe("Christmas countdown pill", () => {
+  it("says 'sleeps', or '1 sleep'", () => {
+    expect(renderToStaticMarkup(<ChristmasCountdownPill count={18} />)).toContain("18 sleeps till Christmas");
+    expect(renderToStaticMarkup(<ChristmasCountdownPill count={1} />)).toContain("1 sleep till Christmas");
+  });
+
+  it("hides its gift icon from assistive technology", () => {
+    const markup = renderToStaticMarkup(<ChristmasCountdownPill count={2} />);
+    expect(markup).toMatch(/<svg class="christmas-countdown-gift"[^>]*aria-hidden="true"/);
   });
 });

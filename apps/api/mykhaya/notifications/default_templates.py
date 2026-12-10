@@ -57,6 +57,11 @@ class TemplateDefault:
     # existing email templates; extended to the new non-email ones below.
     disableable: bool = True
     security_critical: bool = False
+    # False for wording that is shown inside the app and never sent (the
+    # seasonal theme welcome): PCC may edit and preview it, but test-send is
+    # refused, and it is never passed to notify(). Every notification
+    # template keeps the default.
+    deliverable: bool = True
 
 
 TEMPLATES: dict[str, TemplateDefault] = {
@@ -791,6 +796,22 @@ TEMPLATES: dict[str, TemplateDefault] = {
         module="households",
         channel=NotificationChannel.in_app,
     ),
+    # --- App Themes (shown in the app, never sent) ----------------------------
+    # The seasonal welcome sheet's wording (ADR 0015 amendment). It is part of
+    # the theme, not a notification: rendered for the appearance answer only,
+    # never delivered (deliverable=False). Edit it here in PCC; whether it is
+    # shown is PCC -> Platform -> Themes.
+    "theme.christmas.welcome": TemplateDefault(
+        subject="It's Christmas! 🎄",
+        body="Enjoy the {{theme_name}} Theme! 😊",
+        allowed_variables=frozenset({"theme_name"}),
+        description="Shown once per person each season on Home when PCC invites people to "
+        "use the Christmas theme or turns it on automatically. Never sent as a notification.",
+        module="app_themes",
+        channel=NotificationChannel.in_app,
+        disableable=False,
+        deliverable=False,
+    ),
 }
 
 for _template_type, _default in TEMPLATES.items():
@@ -1015,4 +1036,5 @@ SAMPLE_VARIABLES: dict[str, dict[str, str]] = {
         "subject": "Account help",
         "reply_text": "Still seeing this after the last update — any news?",
     },
+    "theme.christmas.welcome": {"theme_name": "Christmas"},
 }
