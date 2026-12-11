@@ -97,6 +97,29 @@ async function inspect(page, profile, extra = {}) {
 // assertions about the interactive state itself.
 const SCENARIOS = [
   {
+    // Location Services Release A: map links in the event view. Geometry is
+    // measured by the inspector; these checks cover the links themselves.
+    fixture: "event-map-links",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const checks = [];
+      const links = sheet.locator("a.event-view-map-link");
+      if (await links.count() !== 2) checks.push("Expected Apple Maps and Google Maps links");
+      for (const [index, host] of [[0, "maps.apple.com"], [1, "www.google.com"]]) {
+        const link = links.nth(index);
+        const href = await link.getAttribute("href");
+        if (!href || new URL(href).host !== host || !href.startsWith("https://")) checks.push(`Link ${index + 1} is not a fixed HTTPS ${host} URL`);
+        if (await link.getAttribute("target") !== "_blank") checks.push(`Link ${index + 1} does not open outside the page`);
+        const box = await link.boundingBox();
+        if (!box || box.height < 44 || box.width < 44) checks.push(`Link ${index + 1} is smaller than 44x44`);
+        await link.focus();
+        if (!(await link.evaluate((element) => element === document.activeElement))) checks.push(`Link ${index + 1} is not keyboard reachable`);
+      }
+      if (!(await sheet.getByText("isn't a verified address", { exact: false }).isVisible())) checks.push("Unverified-location hint is not visible");
+      await measure("long-location", checks, { scrollToEnd: true });
+    },
+  },
+  {
     fixture: "copy-event",
     async run(page, measure) {
       const sheet = page.locator(".bottom-sheet");

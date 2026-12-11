@@ -20,8 +20,9 @@ import { SETTLE_DURATION_MS } from "./use-month-swipe";
 // unrelated re-render — including the focusDate updates this file's tests
 // are asserting on — silently swapping in a brand-new heading DOM node.
 const mockRouter = { replace: vi.fn(), push: vi.fn() };
-const { syncWidgetSnapshotMock } = vi.hoisted(() => ({
+const { syncWidgetSnapshotMock, openExternalUrlMock } = vi.hoisted(() => ({
   syncWidgetSnapshotMock: vi.fn(),
+  openExternalUrlMock: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => mockRouter,
@@ -31,6 +32,12 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/components/widget-bridge", () => ({
   syncWidgetSnapshot: syncWidgetSnapshotMock,
+}));
+
+// Location Services Release A map links: the page must hand external map
+// URLs to the shared helper (never navigate itself), and only on a tap.
+vi.mock("@/components/open-external-url", () => ({
+  openExternalUrl: openExternalUrlMock,
 }));
 
 vi.mock("@/components/use-active-home", () => ({
@@ -970,8 +977,10 @@ describe("Calendar — Add/Edit Event: Calendar vs Calendar Tag", () => {
     return screen.findByRole("dialog", { name: "Edit event" });
   }
 
-  async function openViewEventSheet() {
-    (api.listEvents as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [existingEvent()] });
+  async function openViewEventSheet(overrides: Record<string, unknown> = {}) {
+    (api.listEvents as ReturnType<typeof vi.fn>).mockResolvedValue({
+      items: [existingEvent(overrides)],
+    });
     renderWithConsumerActions(<CalendarPage />);
     await screen.findByRole("heading", { level: 1 });
     // MonthSwipeView intentionally renders the previous/current/next month
@@ -1188,6 +1197,75 @@ describe("Calendar — Add/Edit Event: Calendar vs Calendar Tag", () => {
     expect(screen.getByRole("button", { name: /Save changes/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(api.updateEvent).not.toHaveBeenCalled();
+  });
+
+  describe("Location Services Release A: map links", () => {
+    beforeEach(() => {
+      openExternalUrlMock.mockReset();
+    });
+
+    it("shows no map actions when the event has no location", async () => {
+      const dialog = await openViewEventSheet();
+      expect(within(dialog).queryByText("Location")).toBeNull();
+      expect(within(dialog).queryByRole("link", { name: /Maps/ })).toBeNull();
+    });
+
+    it("keeps the location text and adds Apple Maps and Google Maps search links", async () => {
+      const dialog = await openViewEventSheet({ location_text: "Grandma's house & garden" });
+      expect(within(dialog).getByText("Location")).toBeInTheDocument();
+      expect(within(dialog).getByText("Grandma's house & garden")).toBeInTheDocument();
+
+      const apple = within(dialog).getByRole("link", { name: /Search Apple Maps for Grandma's house/ });
+      const google = within(dialog).getByRole("link", { name: /Search Google Maps for Grandma's house/ });
+      expect(apple).toHaveTextContent("Apple Maps");
+      expect(google).toHaveTextContent("Google Maps");
+      expect(new URL(apple.getAttribute("href")!).host).toBe("maps.apple.com");
+      expect(new URL(apple.getAttribute("href")!).searchParams.get("q")).toBe("Grandma's house & garden");
+      expect(new URL(google.getAttribute("href")!).host).toBe("www.google.com");
+      expect(new URL(google.getAttribute("href")!).searchParams.get("query")).toBe(
+        "Grandma's house & garden",
+      );
+      for (const link of [apple, google]) {
+        expect(link).toHaveAttribute("target", "_blank");
+        expect(link).toHaveAttribute("rel", "noopener noreferrer");
+        // No event metadata beyond the location text ever reaches the URL.
+        expect(link.getAttribute("href")).not.toMatch(/Football|event-1|occ-1|home-1/);
+        expect(link).toHaveAccessibleDescription(/isn't a verified address/);
+      }
+      expect(within(dialog).getByText(/isn't a verified address/)).toBeInTheDocument();
+    });
+
+    it("opens nothing until the person taps a link, then hands that one URL to openExternalUrl", async () => {
+      const dialog = await openViewEventSheet({ location_text: "Leisure centre" });
+      expect(openExternalUrlMock).not.toHaveBeenCalled();
+
+      const google = within(dialog).getByRole("link", { name: /Search Google Maps/ });
+      const clicked = fireEvent.click(google);
+      // preventDefault: the page itself never navigates (or opens a second
+      // tab); the shared helper decides how to open it in browser and shell.
+      expect(clicked).toBe(false);
+      expect(openExternalUrlMock).toHaveBeenCalledTimes(1);
+      expect(openExternalUrlMock).toHaveBeenCalledWith(
+        "https://www.google.com/maps/search/?api=1&query=Leisure%20centre",
+      );
+      // The sheet stays open on the same event.
+      expect(screen.getByRole("dialog", { name: "Football" })).toBe(dialog);
+    });
+
+    it("does not change the existing view-mode actions", async () => {
+      const dialog = await openViewEventSheet({ location_text: "Leisure centre" });
+      expect(within(dialog).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+      expect(within(dialog).queryByRole("button", { name: /Save changes/i })).toBeNull();
+    });
+
+    it("leaves the location field in the event editor unchanged", async () => {
+      const viewDialog = await openViewEventSheet({ location_text: "Leisure centre" });
+      fireEvent.click(within(viewDialog).getByRole("button", { name: "Edit" }));
+      const editDialog = await screen.findByRole("dialog", { name: "Edit event" });
+      expect(within(editDialog).getByDisplayValue("Leisure centre")).toBeInTheDocument();
+      expect(within(editDialog).queryByRole("link", { name: /Maps/ })).toBeNull();
+    });
   });
 
   it("shows the scoped event history without changing the existing actions", async () => {

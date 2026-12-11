@@ -6,6 +6,7 @@
 import { createRoot } from "react-dom/client";
 import type { EventOccurrence } from "@mykhaya/shared-types";
 import { CopyEventSheet } from "../app/calendar/copy-event-sheet";
+import { EventMapLinks } from "../app/calendar/event-map-links";
 import { BottomSheet, syncSheetToVisualViewport } from "../components/bottom-sheet";
 import { FormField, FormLayout, FormRow, FormSection, FormSheet } from "../components/form-layout";
 
@@ -56,6 +57,30 @@ function PrimitivesFixture() {
   );
 }
 
+// Location Services Release A: the read-only event view's Location section,
+// with the map links under a long but realistic location label (the field's
+// 200-character maximum, with spaces, as people actually type them).
+const LONG_LOCATION =
+  "St Mary's Church Hall, Upper Ground Floor (side entrance by the car park), 125 Long Meadow Lane, Little Hadham, Hertfordshire SG11 2AB — ask at reception";
+
+function EventMapLinksFixture() {
+  return (
+    <BottomSheet title="Football" onDismiss={noop}>
+      <div className="event-view">
+        <div className="event-view-when">
+          <strong>Tuesday 4 November</strong>
+          <span>15:00 – 16:30</span>
+        </div>
+        <div className="event-view-section">
+          <span className="eyebrow">Location</span>
+          <div className="event-view-value">{LONG_LOCATION.slice(0, 200)}</div>
+          <EventMapLinks locationText={LONG_LOCATION.slice(0, 200)} />
+        </div>
+      </div>
+    </BottomSheet>
+  );
+}
+
 function LegacySheetFixture() {
   return (
     <BottomSheet title="A sheet without a footer" onDismiss={noop}>
@@ -72,6 +97,7 @@ const fixtures: Record<string, () => React.ReactNode> = {
   "copy-event-error": () => <CopyEventSheet event={timedEvent} timeZone="Europe/London" busy={false} error="We couldn't copy this event to one of the dates. Check your connection and try again." onCopy={noop} onCancel={noop} />,
   primitives: () => <PrimitivesFixture />,
   "legacy-sheet": () => <LegacySheetFixture />,
+  "event-map-links": () => <EventMapLinksFixture />,
 };
 
 declare global {

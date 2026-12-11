@@ -5902,6 +5902,43 @@ body.sheet-open {
   display: flex;
   gap: 0.5rem;
 }
+/* Location Services Release A: "search in maps" links under an event's
+   location (docs/architecture/location-services.md). Base rules only: the
+   pills wrap within the sheet at every width, so no breakpoint is needed and
+   the mobile/native geometry is unchanged elsewhere. Tokens only, so Classic
+   and seasonal themes apply as they do to every other control. */
+.event-view-map {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.event-view-map-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.event-view-map-link {
+  align-items: center;
+  background: var(--colour-sage-soft);
+  border-radius: 999px;
+  color: var(--colour-sage-dark);
+  display: inline-flex;
+  font-size: var(--font-small);
+  font-weight: 700;
+  gap: 0.4rem;
+  max-width: 100%;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 1rem;
+  text-decoration: none;
+}
+.event-view-map-hint {
+  color: var(--colour-muted);
+  font-size: var(--font-small);
+  line-height: 1.45;
+  margin: 0;
+}
 .event-view-people {
   display: grid;
   gap: 0.6rem;

@@ -49,6 +49,7 @@ import { syncWidgetSnapshot } from "@/components/widget-bridge";
 import { EXPANDED_MONTH_VISIBLE_ROW_CAP, MonthSwipeView } from "./month-view";
 import { CopyEventSheet, type CopyDestination } from "./copy-event-sheet";
 import { eventWhenSummary } from "./event-when-summary";
+import { EventMapLinks } from "./event-map-links";
 import {
   addMonths,
   agendaRange,
@@ -1195,6 +1196,7 @@ function EventDetails({
             <MapPin size={16} aria-hidden="true" />
             {event.location_text}
           </div>
+          <EventMapLinks locationText={event.location_text} />
         </div>
       )}
 
