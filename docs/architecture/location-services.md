@@ -4,7 +4,7 @@
 | Document control | Value |
 |---|---|
 | Reference | MK-FS-LOCATION-001 |
-| Version | 1.4 approved (v1.3 approved + v1.4 amendment + CP0 findings + Owner decisions D-1 to D-12) |
+| Version | 1.4 approved (v1.3 approved + v1.4 amendment + CP0 findings + Owner decisions D-1 to D-13) |
 | Date | 10 December 2026 |
 | Roadmap | Next major feature after Seasonal Themes |
 | Product owner | Anthony Hales |
@@ -22,8 +22,9 @@
 |---|---|---|
 | 1.3 | 8 Dec 2026 | Approved specification (Library version 4) |
 | 1.4 | 10 Dec 2026 | Incorporates the proposed v1.4 amendment (PCC settings, monitoring, public status, health policy, credential boundary, Owner Photon deployment evidence, NetBird, AC-31–38) and CP0 repository findings (§18, AC-39–46). Revised the same day with Owner decisions D-7 (reuse the existing private NetBird connectivity already used for Graylog/syslog; §5.2, AC-47–52) and D-12 (shared Photon instance approved). Every v1.3 requirement, limit, gate and recurrence rule is retained unless a change is explicitly marked **[v1.4]**. Changes marked **[v1.4 – Owner decision]** are proposals pending approval (§15). Owner decisions D-2, D-4, D-6, D-7, D-8 and D-12 recorded on 10 Dec 2026. Remaining decisions D-1, D-3, D-5, D-9, D-10 and D-11 approved the same day; CP0 closed; consolidated into `docs/architecture/location-services.md`. |
+| 1.4 (D-13) | 11 Dec 2026 | Owner decision D-13: the private Photon destination (scheme, private IP address, port) moves from deployment configuration into PCC Settings → Location Services, Owner-only, bounded by a shared deployment-controlled private service network allowlist (`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`) that also bounds the central syslog/Graylog destination. `MYKHAYA_LOCATION_PHOTON_URL` is removed. Amends §5.2, adds §5.3, and amends §11, §11.1, §12, §13, AC-48, AC-50, §15 and §20. |
 
-This document is the single canonical specification (D-1). The v1.3 text is preserved; where it differs from the sections marked **[v1.4]**, the [v1.4] text applies, and superseded v1.3 passages are marked as such in place. All twelve Owner decisions are approved (§15).
+This document is the single canonical specification (D-1). The v1.3 text is preserved; where it differs from the sections marked **[v1.4]**, the [v1.4] text applies, and superseded v1.3 passages are marked as such in place. All thirteen Owner decisions are approved (§15).
 
 ### 1. Executive summary
 
@@ -178,8 +179,8 @@ Photon uses **exactly the existing private connectivity** that MyKhaya DEV and P
 
 - **No new network infrastructure:** no new NetBird peers, policies or routes; no dedicated Docker networks; no fixed container addresses; no container-specific firewall rules; no reverse proxy; no Photon authentication. The existing network and the Graylog/syslog integration are not modified, and Photon has no dependency on Graylog.
 - **Container path (verified in compose.yml):** `api` and `scheduler` already egress over the non-internal `edge` network, the same path the syslog dispatcher uses today. No Compose change is needed.
-- **Configuration:** the private Photon base URL is supplied through the existing per-environment deployment configuration (the service env files under each environment's config root, validated by `infrastructure/scripts/service_env_contract.py`) to the two services that use it, `api` and `scheduler`. It is never stored in Git, PCC, client configuration, public status, logs or alerts. The scheduler receives the non-secret `MYKHAYA_LOCATION_PHOTON_CONFIGURED` presence flag (SEC-101 pattern).
-- **Application-level safeguards (retained; code only, no infrastructure):** startup validation of the configured URL (http/https; private address; explicit port; fixed `/api` path; no userinfo, query or fragment). Redirects are never followed, and `trust_env=False` means no proxy variables apply. Strict typed parsing with a 128 KiB cap. An invalid or missing value disables Photon (fail closed) with no fallback destination. Bounded timeouts, circuit breaker, no retries. Photon never receives identity or calendar context.
+- **Configuration [superseded by D-13, §5.3]:** ~~the private Photon base URL is supplied through the per-environment deployment configuration to `api` and `scheduler`, never stored in PCC.~~ The Photon destination is now an Owner-managed PCC setting, bounded by the deployment-controlled private service network allowlist (§5.3). It is still never stored in Git, client configuration, public status, logs or alerts. No presence flag is needed: the API and scheduler read the same stored setting.
+- **Application-level safeguards (retained; code only, no infrastructure):** the destination is validated on save and on every use: http/https only; a private IP literal (never a host name, so DNS cannot re-point it); an explicit port; the fixed `/api` path added by the adapter, so no path, userinfo, query or fragment can be supplied. Redirects are never followed, and `trust_env=False` means no proxy variables apply. Strict typed parsing with a 128 KiB cap. A missing, invalid or out-of-allowlist value disables Photon (fail closed) with no fallback destination. Bounded timeouts, circuit breaker, no retries. Photon never receives identity or calendar context.
 - **Validation:** the API and scheduler containers in each environment reach Photon over the existing route (AC-47). PCC Run check (API process) and scheduled checks (scheduler) exercise the same path.
 - **Shared instance (D-12, approved):** DEV and PROD use the same Photon instance. Each environment has its own application settings, rate limits (DEV's Photon global rate set lower), monitoring records, alerts and usage statistics in its own database. Normal performance and connectivity testing is required before PROD activation (AC-51).
 - **Retained privacy controls on the Photon host:** no public exposure (no internet port forward), and Photon/JVM request logging configured not to record query strings (v1.3 §5). Confirmed by the Owner at CP1; no network change involved.
@@ -189,6 +190,17 @@ Photon uses **exactly the existing private connectivity** that MyKhaya DEV and P
 1. Photon is reachable from anything that already has the existing NetBird route or is on the homelab subnet. That includes other containers on the MyKhaya hosts (for example `worker` and `caddy`, which share `edge`) and homelab devices, not only the API and scheduler. Photon holds only public geographic data and no credentials. MyKhaya's rate limits govern only MyKhaya traffic.
 2. Search queries, which may be personal data, travel unauthenticated over HTTP between the routing peer and Photon on the homelab network (WireGuard protects only the NetBird segment). Mitigations: queries carry no identity or calendar context, and nothing logs queries.
 3. DEV and PROD share Photon's CPU, IO, power, ISP and the existing routing peer. An outage of any of these degrades location search in both environments, never Calendar.
+
+#### 5.3 [D-13] PCC-managed destination and the private service network allowlist (Owner decision 11 Dec 2026)
+
+The Photon server's scheme, private IP address and port are managed in PCC Settings → Location Services, in the existing `location_services` platform setting (database-backed, environment-local, read per request by the API and per check by the scheduler, so a change applies with no restart). The deployment bounds where any PCC-managed private integration may point with one shared variable:
+
+- **`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`:** a JSON array of private CIDR networks (RFC 1918, carrier-grade NAT `100.64.0.0/10`, or IPv6 ULA `fc00::/7`) in each environment's `common.env`, read by `api`, `worker` and `scheduler` (`mykhaya.private_networks`). It is never editable in PCC; PCC shows it read-only. DEV and PROD each set their own. One public, loopback, link-local or malformed entry makes the whole list invalid.
+- **Scope:** Photon and central syslog/Graylog only. Each keeps its own destination, protocol, port, TLS and authentication settings in PCC; the list only bounds where they may point. Backup, storage and other integrations are out of scope.
+- **Photon:** destination changes are Owner-only (Administrators may still tune the operational settings); recent authentication, a reason and confirmation are required, and the change is audited as `location_services.destination_changed` with the before/after values. A missing or invalid list, or a destination outside it, refuses the save (422) and disables Photon at use (fail closed). The per-process circuit breaker resets when the destination changes.
+- **Central syslog/Graylog (no regression):** with the list missing, forwarding behaves exactly as before (unrestricted), and PCC shows a warning. With the list set, saving a destination outside it is refused (422) and the dispatcher resolves the host once, requires every resolved address to be inside the list, and connects to the checked address (TLS still verifies the configured host name). An invalid list refuses forwarding (fail closed); switching forwarding off is always allowed.
+- **Why:** a PCC session alone, including a compromised one, cannot point a private integration at MyKhaya's own containers, the cloud metadata address, the public internet or homelab hosts outside the agreed networks. The list contains no secret; the actual networks stay in environment configuration and out of Git.
+- **Upgrade sequence (per environment):** (1) add `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` to `common.env`, covering the Graylog destination already in use and the Photon server, and validate with `service_env_contract.py`; (2) deploy; (3) in PCC confirm the central logging note lists the networks and send a syslog test; (4) as Owner, set the Photon destination in Location Services and run the `location.photon` check. Deploying before step 1 is safe: Photon stays disabled and Graylog keeps working unrestricted.
 
 ### 6. Geoapify compliance and commercial controls
 
@@ -296,7 +308,7 @@ Proposed desktop-first Location Services section within existing Settings/operat
 - Overall feature rollout via central feature evaluator, default disabled; independent provider operational kill switches; active provider order, Photon primary, Geoapify secondary disabled until approved.
 - Show environment, provider configured/enabled/disabled/unavailable status, last successful observation and timestamp, stale/unknown distinction, latency/errors, circuit state, Photon geographic freshness, current credit usage/reserved/headroom, limits and warning thresholds, reset window.
 - Display configuration source and credential presence only; allowlist safe operational fields. No API key display, free-form upstream URLs, user searches, calendar location data or query logs.
-- Provider endpoint and secrets deployment-owned through existing API-only file-backed secret registry and process role grants. PCC controls operational enablement, order and limits within deployment ceilings. No runtime arbitrary destination editing; no secret in PCC audit or client config.
+- Provider endpoint and secrets deployment-owned through existing API-only file-backed secret registry and process role grants. PCC controls operational enablement, order and limits within deployment ceilings. No runtime arbitrary destination editing; no secret in PCC audit or client config. **[D-13] Amended for Photon:** the Owner sets the private Photon destination in PCC, bounded by the deployment allowlist (§5.3); it is never arbitrary. Secrets stay deployment-owned.
 - Owner/Administrator allowed read and approved operational mutations per existing capability policy; Owner alone enables new external provider, raises contractual ceiling or changes approved fallback policy. Support/security/read-only roles see least-privilege operational metadata according to existing role allowlists, never customer content. Require existing recent MFA/authentication, reason and confirmation for sensitive mutations; audit before/after safe configuration and actor, not secrets.
 - Optional bounded Test connection using known public synthetic fixture; count towards same provider quota, audit invocation, display sanitised results only. No arbitrary test query input. **[v1.4] Superseded in part by D-11:** for Photon, the test connection is the existing PCC Health "Run check" (no quota). For Geoapify, no chargeable test exists in Releases B and C; Run check is zero-credit.
 - Aggregate metrics only: lookup count, status, latency buckets, provider and environment; no address, query, coordinates, exact event, household identifiers or tokens in product analytics. Retention align with existing analytics/operational policies; propose 90 days aggregate operational data subject to review.
@@ -336,7 +348,7 @@ Proposed settings and their runtime enforcement:
 
 **Credit-threshold warnings (D-10, approved):** reuse the existing alert and notification mechanisms; no new sender or deduplication store. When a reservation first crosses a threshold, the API calls `monitoring.alerts.raise_alert` with `component_key="location.geoapify"`, a new alert kind (proposed `credit_threshold`, added to the existing headline map), severity `warning` at 80 % and `critical` at 95 %, and `dedupe_key = "location.geoapify:credits:<allocation-window-id>:<threshold>"`. The unique `dedupe_key` guarantees at most one alert per threshold per allocation window, even with concurrent API replicas. The existing per-component, per-kind cooldown, alerting switch, warning-email setting and `awaiting_validation` commissioning suppression all apply unchanged. Emails go through the existing alert-email path (`notify()`, `platform.monitoring_alert`) to the configured PCC recipients, and the alert appears in the existing Alert Centre. The alert text contains only the environment, threshold and window: no queries, users or Homes.
 
-Deployment-owned, never PCC-editable: provider base URLs (fixed paths, allowlisted at code level and validated at startup with no redirects; the Photon URL lives in `api.env`/`scheduler.env` only, per §5.2), the Geoapify API key (new file-backed credential, proposed K-20, granted to `api` only; no Photon credential exists under D-7), contractual ceilings, and non-secret presence flags for the scheduler (`MYKHAYA_LOCATION_PHOTON_CONFIGURED`, `MYKHAYA_LOCATION_GEOAPIFY_CREDENTIALS_PRESENT`, following SEC-101). PCC displays configured/presence status only.
+Deployment-owned, never PCC-editable: provider base URLs other than Photon's (fixed paths, allowlisted at code level, no redirects), the private service network allowlist bounding the Photon destination (§5.3; the destination itself is Owner-managed in PCC under D-13), the Geoapify API key (new file-backed credential, proposed K-20, granted to `api` only; no Photon credential exists under D-7), contractual ceilings, and non-secret presence flags for the scheduler (`MYKHAYA_LOCATION_PHOTON_CONFIGURED`, `MYKHAYA_LOCATION_GEOAPIFY_CREDENTIALS_PRESENT`, following SEC-101). PCC displays configured/presence status only.
 
 Mutations reuse the existing PCC rules. Owner/Administrator may change operational values within ceilings. Owner alone enables an external provider or changes fallback policy. Every mutation requires recent authentication, a reason and confirmation, and is audited with before/after safe values. Lowering a limit takes effect immediately and deletes nothing.
 
@@ -385,7 +397,7 @@ The monitoring runbook forbids spending provider quota. Geoapify follows the DVS
 
 **Verified credential boundary:** the scheduler is granted K-01, K-02, K-06, K-12 (Stripe), K-17, K-18 and K-19. DVSA and DVLA checks use presence flags (SEC-101), not credentials. The only new location credential (K-20 Geoapify) is granted to `api` only. Under D-7, Photon has no credential. Location checks must therefore be credential-free in both processes, because Run check executes in the API process and scheduled checks in the scheduler.
 
-Photon synthetic transport (**D-7 decided, §5.2**): the scheduler and API both reach Photon over the existing NetBird route and read the non-secret Photon URL from their own deployment configuration. Neither holds a secret, so scheduled checks and PCC Run check exercise the same path and agree. There is no internal API probe route, because `/api/*` is publicly proxied, so such a route would be an abuse vector and a new boundary.
+Photon synthetic transport (**D-7 decided, §5.2**): the scheduler and API both reach Photon over the existing NetBird route and read the non-secret Photon destination from the same PCC setting, bounded by the same `common.env` allowlist (D-13, §5.3). Neither holds a secret, so scheduled checks and PCC Run check exercise the same path and agree. There is no internal API probe route, because `/api/*` is publicly proxied, so such a route would be an abuse vector and a new boundary.
 
 Apply the existing monitoring concurrency (≤ 8), lock, timeout and retention constraints. API readiness and consumer request handling stay unchanged.
 
@@ -405,7 +417,7 @@ Apply the existing monitoring concurrency (≤ 8), lock, timeout and retention c
 |---|---|
 | Cross-Home result replay or access | Actor/Home/context-bound references, current membership and write permission on each endpoint, existing scoped repositories |
 | Child account or shared access escalation | Preserve current capabilities; fail closed; adult-only external fallback initially, no anonymous proxy |
-| SSRF / credential exfiltration | Code/deployment allowlisted targets; fixed paths; no arbitrary destinations or redirects; TLS validation; narrow egress; never trust provider URLs |
+| SSRF / credential exfiltration | Code/deployment allowlisted targets; fixed paths; no arbitrary destinations or redirects; TLS validation; narrow egress; never trust provider URLs. **[D-13]** PCC-managed private destinations (Photon, syslog) are bounded by the deployment allowlist `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`; Photon accepts private IP literals only; Owner-only, recently authenticated, audited changes |
 | Abuse / financial denial of service | Actor/Home/global limits; durable precharge; strict input caps; no fan-out, retry loops or account splitting |
 | Sensitive query disclosure | Explicit search mode and fallback disclosure; minimal query only; no client identity or calendar context upstream; redaction across all logging layers |
 | Location tracking | No GPS permission, passive collection, routing history or background location processing |
@@ -422,8 +434,8 @@ Apply the existing monitoring concurrency (≤ 8), lock, timeout and retention c
 | **[v1.4]** Probe route becomes public abuse vector | No internal probe route on the publicly proxied API (option c rejected unless separately assessed) |
 | **[v1.4]** Photon reachable beyond API and scheduler | Owner-accepted residual (D-7 risk 1). Photon holds public data only; no credentials; never publicly exposed |
 | **[v1.4]** Plaintext queries on the homelab segment | Owner-accepted residual (D-7 risk 2). Queries carry no identity or calendar context; no query logging in Photon, MyKhaya logs or syslog forwarding |
-| **[v1.4]** Private endpoint disclosure | Endpoint only in deployment configuration; never in Git, PCC, public status, client config, logs or alerts |
-| **[v1.4]** Coupling with Graylog/syslog | Shares only the existing network path; no shared code or configuration; Graylog unchanged |
+| **[v1.4]** Private endpoint disclosure | **[D-13]** Endpoint shown to PCC operators (like the syslog destination) and never in Git, public status, client config, logs or alerts |
+| **[v1.4]** Coupling with Graylog/syslog | Shares the existing network path and, under D-13, the deployment allowlist only; separate destinations, settings and code paths. Graylog unchanged while the allowlist is unset |
 | **[v1.4]** False public outage / false health | Only the effective component is public-mapped; stale ⇒ Unknown; awaiting validation ⇒ hidden; empty results ≠ outage |
 
 Update DPIA, data inventory, processor register, privacy notice, retention and subject-rights/migration documentation through established legal workflow. Assess sensitive venue inference, children and domestic abuse risks. Avoid implying a generic legal disclaimer or checkbox substitutes for lawful basis. No automatic propagation into external providers merely because event is read, copied or saved. No provider-derived private data in public Git.
@@ -455,10 +467,10 @@ CP8 – Owner release: review DEV evidence and provider compliance, verify branc
 - **CP0** (this document): rebaseline the exact SHA, the applicable engineering docs, the security tracker and the monitoring runbook; settle the open questions (D-1 to D-12) before any code. **Status: complete (10 Dec 2026).** Findings are in §18, and all twelve Owner decisions are approved (§15).
 - **CP0A / Release A:** remains independent, with no lookup, provider, monitoring, schema or PCC dependency. CP0 finding, resolved by Owner decision D-6: `openExternalUrl` uses `@capacitor/browser` in native shells (an in-app SFSafariViewController or Custom Tab), so Apple and Google Maps HTTPS links open web maps in-app rather than handing off to the Maps apps. That satisfies "never navigate the authenticated WebView" and needs no native change. D-6: this is acceptable for Release A; handing off to native Maps apps would need a separately approved native change. Physical-device evidence must record which behaviour was observed.
 - **CP1** adds: Owner confirms Photon is not publicly exposed and does not log query strings; the D-7 residual risks are recorded. No network change.
-- **CP2** adds: `location_search` FeatureKey (default off); K-20 credential spec and api-only grant; `MYKHAYA_LOCATION_PHOTON_URL` deployment-configuration entries (api and scheduler) and startup validation; scheduler presence flags; provider-outcome recorder; durable Geoapify accounting table (separate additive migration from the Calendar snapshot migration).
+- **CP2** adds: `location_search` FeatureKey (default off); K-20 credential spec and api-only grant; ~~`MYKHAYA_LOCATION_PHOTON_URL` deployment-configuration entries (api and scheduler) and startup validation~~ **[D-13]** the PCC-managed Photon destination bounded by `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` (§5.3); scheduler presence flags (Geoapify only); provider-outcome recorder; durable Geoapify accounting table (separate additive migration from the Calendar snapshot migration).
 - **CP5:** register the three catalogue components and checks (§11.2), the `location_services` public key across backend and frontend, the egress-path flag (C-5), PCC Location Services settings and usage panel, audited controls, zero-quota Geoapify monitoring, runbook updates (commissioning, disable-during-incident, kill switch, credential rotation, provider outage). No duplicate operational infrastructure.
-- **CP5** also adds runbook entries for configuring the Photon endpoint through the existing deployment configuration (generic, no private identifiers).
-- **CP7:** after the Owner sets the DEV Photon endpoint in deployment configuration, run AC-47–AC-52; test the real API **and** scheduler network paths, scheduled monitoring, the public-validation gate, DEV fault injection, alert and incident open/recover/dedupe, and DEV/PROD independence, including the shared-instance load isolation decision.
+- **CP5** also adds runbook entries for configuring the Photon endpoint (generic, no private identifiers). **[D-13]** the allowlist in deployment configuration, then the destination in PCC (§5.3).
+- **CP7:** after the Owner sets the DEV allowlist and the DEV Photon destination in PCC (§5.3), run AC-47–AC-52; test the real API **and** scheduler network paths, scheduled monitoring, the public-validation gate, DEV fault injection, alert and incident open/recover/dedupe, and DEV/PROD independence, including the shared-instance load isolation decision.
 - **CP8:** unchanged. Owner-only release and activation.
 
 ### 14. Acceptance matrix (minimum)
@@ -512,9 +524,9 @@ CP8 – Owner release: review DEV evidence and provider compliance, verify branc
 | AC-45 **[v1.4 CP0]** | Every PCC Location Services setting marked `effective` has a test proving running code consumes it, and is rejected outside its bound and above its deployment ceiling; debounce is labelled client-only |
 | AC-46 **[v1.4 CP0]** | Release A on a physical iPhone and Android device: map links open via `@capacitor/browser` (or the approved D-6 alternative); the authenticated WebView never navigates off origin; the observed behaviour is recorded |
 | AC-47 **[v1.4 D-7]** | From the deployed DEV `api` and `scheduler` containers, a fixed public-fixture Photon search over the existing NetBird route succeeds and validates content; scheduled check and PCC Run check agree. Repeat on PROD before activation |
-| AC-48 **[v1.4 D-7]** | The Photon endpoint is set only through deployment configuration; it is absent from Git, PCC responses, client config, public status, logs and alerts; startup validation rejects userinfo, query, fragment, non-private hosts and redirects, and disables Photon fail-closed |
+| AC-48 **[v1.4 D-7, amended D-13]** | The Photon destination is set only by the Owner in PCC, inside `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`; it is absent from Git, client config, public status, logs and alerts; validation rejects host names, non-private or out-of-allowlist addresses and redirects; a missing or invalid allowlist disables Photon fail-closed; Administrators cannot change the destination |
 | AC-49 **[v1.4 D-7]** | Photon is not reachable from the public internet (checked from an external vantage point) |
-| AC-50 **[v1.4 D-7]** | Graylog/syslog delivery, configuration and the existing NetBird setup are unchanged before and after; no code path couples Photon and Graylog |
+| AC-50 **[v1.4 D-7, amended D-13]** | Graylog/syslog delivery, configuration and the existing NetBird setup are unchanged before and after while the allowlist is unset; with it set, the Graylog destination in use is inside it and delivery continues (syslog test); Photon and Graylog share only the allowlist |
 | AC-51 **[v1.4 D-12]** | Normal performance testing: representative DEV and PROD load within their configured rates meets the p95 target. DEV at its ceiling does not materially degrade PROD. DEV and PROD settings, rate limits, monitoring records and usage statistics are independent |
 | AC-52 **[v1.4 D-7]** | Losing the route or Photon: Calendar and manual entry unaffected; monitoring confirms Unavailable after thresholds; recovery confirmed after the route returns |
 
@@ -550,12 +562,13 @@ Run make release-check and make security-check using appropriate full-history cl
 | D-4 | Plan eligibility | **Decided (Owner, 10 Dec 2026):** available to all Calendar-eligible plans, including Free. No entitlement check; rollout is controlled only by the platform feature flag |
 | D-5 | PCC placement and storage of settings | **Approved (Owner, 10 Dec 2026):** a Location Services section under PCC Settings, stored as one structured, typed `location_services` setting with bounds and deployment ceilings; health on the existing Health page; read-only usage and credits panel; no generic settings change |
 | D-6 | Release A native map hand-off | **Decided (Owner, 10 Dec 2026):** reuse the existing mobile navigation handling (`openExternalUrl`). An in-app browser is acceptable for Release A if opening native Maps apps would need native shell changes |
-| D-7 | Photon connectivity | **Decided (Owner, 10 Dec 2026):** use exactly the existing private NetBird connectivity already used for Graylog/syslog; endpoint via existing deployment configuration to api and scheduler; no new peers, Docker networks, fixed IPs, container firewall rules, proxies or authentication; residual risks accepted (§5.2) |
+| D-7 | Photon connectivity | **Decided (Owner, 10 Dec 2026):** use exactly the existing private NetBird connectivity already used for Graylog/syslog; endpoint via existing deployment configuration to api and scheduler (destination management superseded by D-13); no new peers, Docker networks, fixed IPs, container firewall rules, proxies or authentication; residual risks accepted (§5.2) |
 | D-8 | Recurrence inheritance contract | **Decided (Owner, 10 Dec 2026):** approve the v1.3 inherit, replace, explicit-clear and reset-to-series semantics |
 | D-9 | Geoapify compliance-approval flag | **Approved (Owner, 10 Dec 2026):** a deployment-owned, non-secret flag set only after Geoapify's written commercial, retention and privacy approval; PCC refuses Geoapify enablement without it, including for Owners |
 | D-10 | Credit-warning notification | **Approved (Owner, 10 Dec 2026):** PCC warning plus the existing `raise_alert` path, using the existing deduplication (unique dedupe key per threshold per allocation window), cooldown and `notify()` email; no new sender (§11.1) |
 | D-11 | Explicit chargeable Geoapify test | **Approved (Owner, 10 Dec 2026):** out of scope for Releases B and C; routine monitoring spends zero credits; any future test needs separate authorisation and uses the same durable accounting |
 | D-12 | Shared DEV/PROD Photon instance | **Decided (Owner, 10 Dec 2026):** approved, subject to normal performance and connectivity testing (AC-51); independent settings, limits, monitoring and statistics |
+| D-13 | Photon destination management and the private service network allowlist | **Decided (Owner, 11 Dec 2026):** the Photon scheme, private IP address and port are managed in PCC Settings → Location Services (Owner-only; recent authentication, reason, confirmation, audit), replacing `MYKHAYA_LOCATION_PHOTON_URL`. A shared deployment-controlled `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` bounds Photon and central syslog/Graylog destinations; each integration keeps its own protocol, authentication, port and controls. Missing list: Photon disabled, Graylog unchanged (warning). Invalid list: both fail closed. No Docker, NetBird or firewall change (§5.3) |
 
 ### 16. Engineering documentation authority
 
@@ -637,7 +650,9 @@ New and justified: three catalogue entries and checks; one public service key; o
 
 ### 19. Release A implementation status (CP0A)
 
-Implemented on `dev` on 11 December 2026; not deployed. Local and disposable-environment validation is complete (below). DEV deployment and physical-device acceptance (AC-18, AC-19, AC-20, AC-25, AC-46) are outstanding and owned by the Owner.
+Implemented on `dev` in `bdb17152` on 11 December 2026 (CI `quality` and `security` passed on that commit).
+
+**Owner DEV acceptance (11 December 2026):** the Owner deployed Release A to DEV and tested it. The Apple Maps and Google Maps links work as expected, opening web maps through the existing external navigation handling (`openExternalUrl`, D-6). Release A is accepted on DEV. No further device-, OS- or build-specific results are recorded here. PROD promotion remains an Owner decision (CP8).
 
 - **Scope delivered:** LOC-010 and LOC-011 for existing, user-entered `location_text` only. The read-only event detail view (`EventDetails` in `apps/web/app/calendar/page.tsx`, rendering `EventMapLinks` from `apps/web/app/calendar/event-map-links.tsx`) keeps the existing Location label and text, and adds two explicit links, **Apple Maps** and **Google Maps**, with the hint "Opens your maps service with this text. It isn't a verified address, so check the result."
 - **URLs:** `apps/web/app/calendar/map-links.ts` builds only `https://maps.apple.com/?q=<text>` and `https://www.google.com/maps/search/?api=1&query=<text>`. The text is whitespace-collapsed, stripped of control characters, capped at 200 characters and URL-encoded as the query value. No event title, people, identifiers or tokens are included, and no Google API key is used.
@@ -655,3 +670,83 @@ Implemented on `dev` on 11 December 2026; not deployed. Local and disposable-env
     - Shared calendars: view (links shown, Edit disabled) and manage (links shown, Edit enabled).
     - Classic and Christmas themes, measured with the layout inspector at 320–1920 px (18 states).
   - **Repository specs and wider audit:** `e2e/calendar-edit-bottom-sheet.spec.ts` passed. The signed-in responsive audit's calendar sections (copy event, event editor, calendar toolbar) passed. The wider failures seen (the `calendar-density` spec and audit failures on registration, family and meal/list pages) reproduced identically on the unchanged baseline (`29a2b7f9`) with the same synthetic data and configuration. They are pre-existing, outside Location Services, and recorded separately for future review; they are not addressed here.
+
+### 20. Release B implementation status (CP1–CP6)
+
+Implemented locally on `dev` on 11 December 2026; not committed, not deployed. Stopped at the Release B local validation checkpoint, before live DEV acceptance (CP7).
+
+#### 20.1 What was built
+
+- **Search (CP2):** `mykhaya.location` (snapshot rules, configuration, Photon adapter, search service) and `routers/locations.py`:
+  - `GET /homes/{home_id}/calendar/locations/availability` and `POST /homes/{home_id}/calendar/locations/search`.
+  - Both require current membership with `calendar.edit_own` plus the Calendar and `location_search` features for that Home. There is no plan entitlement (D-4).
+  - The query travels in the request body, is never logged, and is sent only to the private Photon endpoint.
+  - Rate limits apply per person, per Home and per environment, and fail closed.
+  - A per-process circuit breaker (three failures per minute, 60 s open, one trial) protects the provider. No retries.
+  - Results return short-lived, server-held selection references bound to the person and Home (Redis, 10 minutes). Saving resolves the reference server-side; client coordinates are never accepted.
+- **Calendar data (CP3):** migrations `0141_location_search_feature_key` and `0142_location_services` (§8, data-model.md).
+  - One rule set (`resolve_event_location` / `resolve_occurrence_location`) covers create, series update, the future split, single occurrences and shared-calendar edits, implementing the approved D-8 contract. Legacy clients keep their exact previous behaviour.
+  - Copy carries the place without a search.
+  - Previous-event reuse (LOC-009) carries the place too. When location search is enabled for the Home, the permission-filtered event-suggestions endpoint re-reads the source event's stored place and returns it with a server-held selection reference bound to the same person and Home (same lifetime as a search selection). The client saves it with `location_intent="select"`, so it goes through the normal selection path and coordinates never come from the client. With the feature off, or no place on the source, reuse carries the label only.
+  - Explicit per-occurrence clear is refused until `location_search` is enabled for the Home, so it cannot be written while an older API could still be serving.
+  - Downgrade refuses while snapshots or explicit clears exist.
+  - Home Migration carries the new columns automatically (all classified columns are exported; missing columns take database defaults on import).
+- **Consumer UI (CP4):**
+  - `LocationField` adds an explicit "Search for a place" mode to the existing Location field: privacy note, debounce, minimum length, cancellation, accessible combobox, Enter never submits, and distinct states for no matches, unavailable and busy.
+  - A chosen place shows as a card with Change and "Remove place", and the "Use the series location" reset appears for occurrences.
+  - Event details open a chosen place at its coordinates, with its address and the OpenStreetMap credit.
+  - With the feature off, the form sends exactly the legacy payload.
+- **Destination management (D-13):** `mykhaya.private_networks` parses `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` (fail closed on any bad entry) and checks destinations. The Photon scheme, private IP literal and port are stored in `location_services`; changes are Owner-only and audited as `location_services.destination_changed`; the circuit breaker resets when the destination changes. Central syslog validates its destination on save and enforces the list at send time, connecting to the checked address; with the list unset it is unchanged. `MYKHAYA_LOCATION_PHOTON_URL` is removed from settings and the service configuration contract.
+- **PCC and operations (CP5):** PCC Settings → Location Services (D-5); monitoring components `location.photon` and `location.lookup` with the `egress_path` flag; the public `location_services` key (backend and frontend); service configuration contracts; runbook and architecture docs.
+
+#### 20.2 Deviations from §11 and §13, and why
+
+| Item | Specification | Release B | Reason |
+|---|---|---|---|
+| Geoapify adapter, K-20 credential, durable credit accounting, `location.geoapify` component | §11.1–11.4 | Not built; shown locked in PCC | §1.1 places external search in Release C; D-9 keeps it locked until approval |
+| Scheduler presence flag for Photon | §5.2, §11.1 | Not needed: api and scheduler read the same PCC destination and `common.env` allowlist (D-13) | No credential exists under D-7 |
+| Circuit breaker thresholds in PCC | §11.1 table | Fixed v1.3 defaults in code | Fewer settings without runtime value; still enforced |
+| Provider order setting | §11.1 | Fixed (Photon only) | Only one provider exists in Release B |
+| AC-41 "awaiting validation ⇒ inconclusive" | §14 | `location.lookup` derives from Photon's persisted state regardless of Photon's public flag; `location.lookup` itself carries the live-validation gate | Photon never maps publicly, so its flag only governs its alert emails |
+| Shared-calendar editors searching | LOC-017 | Manual only (selection refused; place kept while the label is unchanged) | Approved conservative default |
+
+#### 20.3 Pre-existing defects fixed in passing
+
+- Re-editing the same occurrence returned the previous values in the save response: the upsert's RETURNING row was served from the session identity map. Fixed with `populate_existing`. The database was always correct. Dedicated regression test `test_re_editing_the_same_occurrence_returns_the_values_just_saved` (legacy path, three successive edits); confirmed to fail with the fix removed.
+- C-8: clearing one occurrence's location silently re-inherited the series location. Fixed by the explicit `clear` mode when location search is enabled. With it off, the legacy behaviour is unchanged.
+
+#### 20.4 Local validation (CP6, 11 December 2026)
+
+- **Backend:** full CI gate in the isolated test stack. Ruff, format and mypy pass.
+  - pytest: 3,449 passed with 1 failure. That failure was the monitoring test pinning which checks start PCC-only; it was intentionally extended with the two location components (§11.5). The monitoring and location suites then passed (133 tests). The complete suite was not rerun after that one-list change.
+  - 72 new location tests cover the rules, adapter, API, Calendar, monitoring and PCC.
+- **Migration rehearsal on a disposable database:**
+  - Upgrade to head passes.
+  - The snapshot constraint rejects out-of-range coordinates and JSON `null`.
+  - The downgrade refuses while a snapshot exists (data intact).
+  - After the snapshot is removed, downgrade to `0140` keeps the location label, and the upgrade returns to `0142`.
+- **Web:** 3,124 tests, 0 failed. Typecheck, ESLint and the production build pass. The anti-zoom regression guard follows the input into `LocationField`.
+- **Layout harness:** 176 states, 0 failing, including the location field (chosen place; search unavailable) and the chosen-place event view across all 16 profiles.
+- **Infrastructure tests:** 396 run, 0 failures (60 skipped on Windows).
+- **Security:** Semgrep 0 findings; Gitleaks found no leaks in the changed files. No dependency was added.
+- **Re-validation after D-13 (11 December 2026):**
+  - Backend full CI gate in the isolated test stack: ruff, format and mypy pass; pytest 3,511 passed, 1 skipped, 0 failed (final run after the reuse and TLS additions: 3,520 passed, 1 skipped, 0 failed). New tests cover allowlist parsing and fail-closed handling, the Owner-only destination, refusal of out-of-allowlist, public, loopback, link-local and host-name destinations, circuit reset on a destination change, and syslog with no allowlist (unchanged), a set allowlist (validated on save, enforced at send, checked address, TLS name kept) and an invalid allowlist (refused).
+  - Web: 3,113 passed, 14 skipped, 0 failed (final run: 3,115 passed, 14 skipped); typecheck, ESLint and the production build pass. Layout harness: 176 states, 0 failing.
+  - Infrastructure tests: 396 run, 0 failures (60 skipped on Windows). Semgrep (OWASP Top Ten, as CI): 0 findings. Gitleaks over the changed files: no leaks.
+- **Completed before commit (11 December 2026):**
+  - Previous-event reuse with its place (backend and frontend tests, including cross-Home refusal of the reference and the feature-off and no-place cases).
+  - Graylog allowlist tests extended to TLS: certificate verification and host-name checking stay required (with and without an allowlist), `tls_verify=false` stays an explicit operator choice, plain TCP has no TLS context, and an unresolvable host under an allowlist is never contacted.
+  - **Signed-in browser acceptance** on a disposable `compose.e2e.yml` stack with synthetic data and a synthetic Photon on the stack's internal network, at a private address inside a synthetic allowlist (scratch override, not committed; stack destroyed afterwards). Ten checks passed: password and emailed MFA sign-in; search, choose and save by reference with no coordinates in the request; event view with address, OpenStreetMap credit and coordinate map links; previous-event reuse keeping the place with no new provider search; manual entry; Photon stopped (unavailable message, manual save still works); mobile 390 px search and event view with no horizontal overflow and a 16 px input; no browser request left the app origin; and Photon received only `q` and `limit`, with no identity headers. The real `location.photon` check also succeeded from both the scheduler and API containers.
+- **Not run locally:**
+  - The signed-in browser journey against the real private Photon (CP7, Owner). It needs the private endpoint (CP7); provider calls are mocked in all tests.
+  - Full-history Gitleaks, Trivy, Checkov and container image scans. CI runs them on commit.
+
+#### 20.5 Still required before live DEV acceptance (CP7)
+
+- The Owner adds `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` to DEV `common.env` (covering the existing Graylog destination and the Photon server), deploys, confirms a syslog test still succeeds, then sets the DEV Photon destination in PCC (§5.3 upgrade sequence).
+- CP1 confirmations remain with the Owner: Photon not publicly exposed, Photon not logging query strings, and Photon 1.3.0 licence and dataset notice review.
+- On DEV:
+  - Representative searches from the API and scheduler containers.
+  - Three healthy scheduled observations, then fault injection and recovery, before enabling public reporting on `location.lookup`.
+  - AC-47 to AC-52.
+  - Physical-device checks.

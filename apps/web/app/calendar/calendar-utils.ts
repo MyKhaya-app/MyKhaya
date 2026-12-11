@@ -943,6 +943,8 @@ export function toEventUpdatePayload(
     is_all_day: payload.is_all_day,
     description: payload.description,
     location_text: payload.location_text,
+    ...(payload.location_intent ? { location_intent: payload.location_intent } : {}),
+    ...(payload.location_selection ? { location_selection: payload.location_selection } : {}),
     label_id: payload.label_id,
     member_ids: payload.member_ids,
     reminder_minutes: payload.reminder_minutes,

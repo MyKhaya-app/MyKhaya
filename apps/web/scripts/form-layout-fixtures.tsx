@@ -7,6 +7,8 @@ import { createRoot } from "react-dom/client";
 import type { EventOccurrence } from "@mykhaya/shared-types";
 import { CopyEventSheet } from "../app/calendar/copy-event-sheet";
 import { EventMapLinks } from "../app/calendar/event-map-links";
+import { LocationField, type SelectedPlace } from "../app/calendar/location-field";
+import { useState } from "react";
 import { BottomSheet, syncSheetToVisualViewport } from "../components/bottom-sheet";
 import { FormField, FormLayout, FormRow, FormSection, FormSheet } from "../components/form-layout";
 
@@ -81,6 +83,69 @@ function EventMapLinksFixture() {
   );
 }
 
+// Location Services Release B: the Calendar location field with a chosen
+// place (long address), and the event view of a chosen place.
+const OSM = [{ text: "© OpenStreetMap contributors", url: "https://www.openstreetmap.org/copyright" }];
+const CHOSEN_PLACE: SelectedPlace = {
+  name: "Riverside Community Leisure and Wellbeing Centre",
+  address:
+    "Unit 4, Riverside Business Park, Upper Ground Floor, 125 Long Meadow Lane, Little Hadham, Hertfordshire, SG11 2AB, United Kingdom",
+  latitude: 51.88,
+  longitude: 0.05,
+  reference: null,
+  attribution: OSM,
+};
+
+function LocationFieldFixture() {
+  const [value, setValue] = useState(CHOSEN_PLACE.name);
+  const [place, setPlace] = useState<SelectedPlace | null>(CHOSEN_PLACE);
+  return (
+    <FormSheet title="Edit event" onDismiss={noop} primaryAction={<button type="button">Save changes</button>}>
+      <FormLayout>
+        <FormField label="Location">
+          {(control) => (
+            <LocationField
+              control={control}
+              homeId="fixture-home"
+              value={value}
+              onValueChange={setValue}
+              place={place}
+              onPlaceChange={setPlace}
+              searchEnabled
+              onUseSeriesLocation={noop}
+            />
+          )}
+        </FormField>
+      </FormLayout>
+    </FormSheet>
+  );
+}
+
+function EventMapPlaceFixture() {
+  return (
+    <BottomSheet title="Football" onDismiss={noop}>
+      <div className="event-view">
+        <div className="event-view-section">
+          <span className="eyebrow">Location</span>
+          <div className="event-view-value">{CHOSEN_PLACE.name}</div>
+          <EventMapLinks
+            locationText={CHOSEN_PLACE.name}
+            place={{
+              name: CHOSEN_PLACE.name,
+              address: CHOSEN_PLACE.address,
+              latitude: CHOSEN_PLACE.latitude,
+              longitude: CHOSEN_PLACE.longitude,
+              precision: "exact",
+              provider: "photon",
+              attribution: OSM,
+            }}
+          />
+        </div>
+      </div>
+    </BottomSheet>
+  );
+}
+
 function LegacySheetFixture() {
   return (
     <BottomSheet title="A sheet without a footer" onDismiss={noop}>
@@ -98,6 +163,8 @@ const fixtures: Record<string, () => React.ReactNode> = {
   primitives: () => <PrimitivesFixture />,
   "legacy-sheet": () => <LegacySheetFixture />,
   "event-map-links": () => <EventMapLinksFixture />,
+  "location-field": () => <LocationFieldFixture />,
+  "event-map-place": () => <EventMapPlaceFixture />,
 };
 
 declare global {

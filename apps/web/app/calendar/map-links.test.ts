@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAP_QUERY_MAX_LENGTH,
   mapSearchLinks,
+  mapPlaceLinks,
   normaliseMapQuery,
   type MapProvider,
 } from "./map-links";
@@ -77,5 +78,28 @@ describe("mapSearchLinks", () => {
 
   it("never exceeds the existing 200-character location limit", () => {
     expect(urlFor("x".repeat(500), "apple").searchParams.get("q")).toHaveLength(MAP_QUERY_MAX_LENGTH);
+  });
+});
+
+describe("mapPlaceLinks", () => {
+  it("opens a selected place at its coordinates on the same fixed hosts", () => {
+    const links = mapPlaceLinks("Riverside Leisure Centre", { latitude: 53.7997, longitude: -1.5492 });
+    const apple = new URL(links[0]!.url);
+    const google = new URL(links[1]!.url);
+    expect(apple.host).toBe("maps.apple.com");
+    expect(apple.searchParams.get("ll")).toBe("53.799700,-1.549200");
+    expect(apple.searchParams.get("q")).toBe("Riverside Leisure Centre");
+    expect(google.host).toBe("www.google.com");
+    expect(google.pathname).toBe("/maps/search/");
+    expect(google.searchParams.get("query")).toBe("53.799700,-1.549200");
+  });
+
+  it("falls back to the text search for missing or invalid coordinates", () => {
+    for (const place of [null, { latitude: Number.NaN, longitude: 0 }, { latitude: 95, longitude: 0 }]) {
+      const [apple] = mapPlaceLinks("Pool", place);
+      expect(new URL(apple!.url).searchParams.get("q")).toBe("Pool");
+      expect(new URL(apple!.url).searchParams.has("ll")).toBe(false);
+    }
+    expect(mapPlaceLinks(null, null)).toEqual([]);
   });
 });

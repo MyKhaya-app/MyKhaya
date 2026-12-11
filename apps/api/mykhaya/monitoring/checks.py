@@ -976,3 +976,135 @@ async def check_watchdog_managed(ctx: CheckContext) -> CheckResult:
     """Placeholder for components whose observations come from the worker
     watchdog rather than the scheduler's runner."""
     return CheckResult.inconclusive("Observed by the worker watchdog.")
+
+
+# --- Location Services (docs/architecture/location-services.md §11.2) ------------------------
+
+# A fixed, well-known public place: never a customer search.
+LOCATION_FIXTURE_QUERY = "London"
+_LOCATION_FIXTURE_LAT = 51.5
+_LOCATION_FIXTURE_LON = -0.12
+PHOTON_COMPONENT_KEY = "location.photon"
+
+
+async def _location_active(ctx: CheckContext) -> tuple[bool, str, Any]:
+    """Whether Location Services is switched on here, and why not when it is
+    not. Nothing is sent to any provider unless the feature and the provider
+    are both enabled and the endpoint is validly configured."""
+    from mykhaya.features import platform_feature_enabled
+    from mykhaya.location import config as location_config
+    from mykhaya.models import FeatureKey
+
+    async with ctx.session_factory() as db:
+        cfg = await location_config.load(db, ctx.settings)
+        if not await platform_feature_enabled(db, FeatureKey.location_search):
+            return False, "Location search is not enabled in this environment.", cfg
+    if not cfg.photon_enabled:
+        return False, "The location search provider is switched off in PCC.", cfg
+    problem = location_config.endpoint_problem(cfg, ctx.settings)
+    if problem is not None:
+        return False, problem, cfg
+    return True, "", cfg
+
+
+async def check_location_photon(ctx: CheckContext) -> CheckResult:
+    """One bounded synthetic search for a fixed public place over the same
+    private route and adapter customer searches use. Verifies the response
+    content, not just HTTP 200. Credential-free, so the scheduler and PCC
+    Run check (API process) exercise the same path. Spends no quota."""
+    from mykhaya.location import config as location_config
+    from mykhaya.location import photon
+
+    active, reason, cfg = await _location_active(ctx)
+    if not active:
+        return CheckResult.not_applicable(reason)
+    base_url = location_config.photon_base_url(cfg, ctx.settings)
+    assert base_url is not None
+    async with httpx.AsyncClient(
+        trust_env=False, follow_redirects=False, headers={"User-Agent": "MyKhaya-Monitoring"}
+    ) as client:
+        outcome = await photon.search(
+            client, base_url, LOCATION_FIXTURE_QUERY, limit=1, timeout_seconds=min(ctx.timeout, 5)
+        )
+    if outcome.failure in ("timeout", "connectivity"):
+        return CheckResult.failure(
+            outcome.failure,
+            "The private location search service did not answer over the private route.",
+            latency_ms=outcome.latency_ms,
+        )
+    if outcome.failure == "http_status":
+        return CheckResult.failure(
+            "provider_outage",
+            "The private location search service returned an error.",
+            latency_ms=outcome.latency_ms,
+        )
+    if outcome.failure is not None or not outcome.results:
+        return CheckResult.failure(
+            "unexpected_response",
+            "The private location search service returned no usable result for the fixed "
+            "test place.",
+            latency_ms=outcome.latency_ms,
+        )
+    first = outcome.results[0]
+    if (
+        LOCATION_FIXTURE_QUERY.lower() not in first.name.lower()
+        or abs(first.lat - _LOCATION_FIXTURE_LAT) > 1
+        or abs(first.lon - _LOCATION_FIXTURE_LON) > 1
+    ):
+        return CheckResult.failure(
+            "unexpected_response",
+            "The fixed test place was found in the wrong place; the search index may be wrong.",
+            severity="degraded",
+            latency_ms=outcome.latency_ms,
+        )
+    return CheckResult.success(
+        "A fixed public test search returned the expected place over the private route.",
+        latency_ms=outcome.latency_ms,
+        confidence="verified",
+    )
+
+
+async def check_location_lookup(ctx: CheckContext) -> CheckResult:
+    """The effective, customer-facing Location Services health, derived from
+    the primary provider component's persisted state and the current policy.
+    No network I/O. Release B has no fallback, so a confirmed primary failure
+    is a confirmed lookup failure (Partial Outage at the public row, because
+    this component's severity is `warning`).
+
+    Stale or unknown primary evidence is reported as a monitor error, which
+    deliberately does not refresh this component: it then goes stale and is
+    shown as Unknown, never as Operational on old evidence."""
+    from mykhaya.models import MonitorComponent
+    from mykhaya.monitoring.state import effective_state
+    from mykhaya.status_aggregation import runner_is_fresh
+
+    active, reason, _ = await _location_active(ctx)
+    if not active:
+        return CheckResult.not_applicable(reason)
+    async with ctx.session_factory() as db:
+        primary = await db.get(MonitorComponent, PHOTON_COMPONENT_KEY)
+        runner_fresh = await runner_is_fresh(db, ctx.now)
+    if primary is None or not primary.enabled:
+        return CheckResult.monitor_error("The primary location search provider is not monitored.")
+    state = effective_state(primary, ctx.now, runner_fresh=runner_fresh)
+    if state == "healthy":
+        return CheckResult.success(
+            "Location search is available through the primary provider.",
+            confidence="verified" if primary.confidence == "verified" else "limited",
+        )
+    if state == "degraded":
+        return CheckResult.failure(
+            "provider_outage",
+            "Location search results may be unreliable: the primary provider is degraded. "
+            "Manual location entry still works.",
+            severity="degraded",
+        )
+    if state == "unavailable":
+        return CheckResult.failure(
+            "provider_outage",
+            "Location search is unavailable: the primary provider has a confirmed problem and "
+            "no fallback is enabled. Manual location entry still works.",
+        )
+    return CheckResult.monitor_error(
+        "The primary location search provider has no fresh result to judge."
+    )

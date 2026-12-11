@@ -158,6 +158,13 @@ missing backup evidence. For a compatible code-only rollback, redeploy the previ
 tag. For an incompatible migration, stop writes and restore the verified PostgreSQL
 backup before redeploying the previous tag. Do not improvise live Alembic downgrades.
 
+Before the first release containing Location Services Release B, decide the PROD
+`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` value (PROD's own, in `common.env`) and follow
+the safe upgrade sequence in
+[service-configuration-contracts.md](service-configuration-contracts.md#private-service-network-allowlist-decision-d-13).
+Leaving it unset is safe (Photon disabled, Graylog forwarding unchanged); an invalid value
+stops syslog forwarding until corrected.
+
 ## Backups
 
 `make prod-backup` creates a PostgreSQL dump, avatar archive, and deployment manifest.

@@ -97,6 +97,40 @@ async function inspect(page, profile, extra = {}) {
 // assertions about the interactive state itself.
 const SCENARIOS = [
   {
+    // Location Services Release B: the location field with a chosen place,
+    // then in search mode (no server here, so the "unavailable" state).
+    fixture: "location-field",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const checks = [];
+      if (!(await sheet.getByText("Place: Riverside", { exact: false }).isVisible())) checks.push("Chosen place card not shown");
+      for (const name of ["Change", /Remove place/, "Use the series location"]) {
+        const button = sheet.getByRole("button", { name, exact: typeof name === "string" });
+        const box = await button.boundingBox();
+        if (!box || box.height < 44) checks.push(`${name} is not a 44px target`);
+      }
+      await measure("chosen-place", checks);
+      await sheet.getByRole("button", { name: "Change", exact: true }).click();
+      const searchChecks = [];
+      if (!(await sheet.getByRole("combobox").count())) searchChecks.push("Search mode did not make the field a combobox");
+      await sheet.getByText("Place search isn't available right now", { exact: false }).waitFor({ timeout: 5000 }).catch(() => searchChecks.push("Unavailable message not shown"));
+      await measure("search-unavailable", searchChecks);
+    },
+  },
+  {
+    fixture: "event-map-place",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const checks = [];
+      const links = sheet.locator("a.event-view-map-link");
+      if (await links.count() !== 2) checks.push("Expected two map links");
+      const apple = await links.nth(0).getAttribute("href");
+      if (!apple || !new URL(apple).searchParams.get("ll")) checks.push("Apple Maps link does not use the place coordinates");
+      if (!(await sheet.getByRole("link", { name: "© OpenStreetMap contributors" }).isVisible())) checks.push("Data credit not visible");
+      await measure("chosen-place", checks, { scrollToEnd: true });
+    },
+  },
+  {
     // Location Services Release A: map links in the event view. Geometry is
     // measured by the inspector; these checks cover the links themselves.
     fixture: "event-map-links",

@@ -1260,6 +1260,18 @@ export class MyKhayaClient {
       `/homes/${encodeURIComponent(homeId)}/event-suggestions?${search.toString()}`,
     );
   };
+  // Location Services: availability and tunables for the Calendar location
+  // field (no provider is contacted), and one search. The query travels in
+  // the request body, never in a URL.
+  locationAvailability = (homeId: string) =>
+    this.request<import("@mykhaya/shared-types").LocationAvailability>(
+      `/homes/${encodeURIComponent(homeId)}/calendar/locations/availability`,
+    );
+  searchLocations = (homeId: string, query: string, init: { signal?: AbortSignal } = {}) =>
+    this.request<import("@mykhaya/shared-types").LocationSearchResponse>(
+      `/homes/${encodeURIComponent(homeId)}/calendar/locations/search`,
+      { method: "POST", body: JSON.stringify({ query }), signal: init.signal },
+    );
   createEvent = (
     homeId: string,
     body: import("@mykhaya/shared-types").EventPayload,

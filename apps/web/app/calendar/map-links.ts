@@ -50,3 +50,33 @@ export function mapSearchLinks(text: string | null | undefined): MapSearchLink[]
     { provider: "google", label: "Google Maps", url: `${GOOGLE_MAPS_SEARCH}${encoded}` },
   ];
 }
+
+// Location Services Release B: a selected place (EventOccurrence
+// .location_snapshot) links to its coordinates rather than a text search, so
+// the map opens at the chosen place. Same fixed hosts; coordinates are
+// validated finite and in range, otherwise the text search is used.
+export type MapPlace = { latitude: number; longitude: number };
+
+function coordinatePair(place: MapPlace): string | null {
+  const { latitude, longitude } = place;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  return `${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+}
+
+export function mapPlaceLinks(
+  label: string | null | undefined,
+  place: MapPlace | null | undefined,
+): MapSearchLink[] {
+  const pair = place ? coordinatePair(place) : null;
+  if (!pair) return mapSearchLinks(label);
+  const name = normaliseMapQuery(label);
+  const apple = `https://maps.apple.com/?ll=${encodeURIComponent(pair)}${
+    name ? `&q=${encodeURIComponent(name)}` : ""
+  }`;
+  const google = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pair)}`;
+  return [
+    { provider: "apple", label: "Apple Maps", url: apple },
+    { provider: "google", label: "Google Maps", url: google },
+  ];
+}

@@ -36,10 +36,20 @@ describe("styles.css — Location input keeps the 16px anti-zoom font-size on mo
   });
 
   it("renders Location as a plain FormField input, with no class to outrank that rule", () => {
+    // Location Services moved the input into LocationField; the same
+    // protection applies there: the <input> has no class, and no
+    // location-field rule sets a font-size.
     const location = page.match(/<FormField label="Location">[\s\S]*?<\/FormField>/)?.[0];
     expect(location).toBeDefined();
-    expect(location).toContain('name="location"');
-    expect(location).not.toContain("className");
+    expect(location).toContain("<LocationField");
+    const field = readFileSync(join(process.cwd(), "app", "calendar", "location-field.tsx"), "utf8");
+    const input = field.match(/<input\b[\s\S]*?\/>/)?.[0];
+    expect(input).toBeDefined();
+    expect(input).toContain('name="location"');
+    expect(input).not.toContain("className");
+    const inputRules = ruleBodies(/\.location-field[^{]*input[^{]*/);
+    expect(inputRules.length).toBeGreaterThan(0);
+    for (const body of inputRules) expect(body).not.toMatch(/font-size/);
   });
 
   it("does not shrink the font of shared form fields or the Calendar event editor", () => {

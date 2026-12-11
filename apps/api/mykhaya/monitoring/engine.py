@@ -288,6 +288,7 @@ def _reclassify_egress(results: dict[str, CheckResult]) -> dict[str, CheckResult
         and result.category in NETWORK_CATEGORIES
         and (definition := BY_KEY.get(key)) is not None
         and definition.category == "external"
+        and definition.egress_path == "internet"
     }
     providers = {BY_KEY[key].provider for key in network_failures}
     if len(providers) < 3:

@@ -50,6 +50,7 @@ import { EXPANDED_MONTH_VISIBLE_ROW_CAP, MonthSwipeView } from "./month-view";
 import { CopyEventSheet, type CopyDestination } from "./copy-event-sheet";
 import { eventWhenSummary } from "./event-when-summary";
 import { EventMapLinks } from "./event-map-links";
+import { LocationField, type SelectedPlace } from "./location-field";
 import {
   addMonths,
   agendaRange,
@@ -255,6 +256,7 @@ function EventForm({
   writableShares = [],
   busy,
   sharedEventsEnabled,
+  locationSearchEnabled = false,
   onSubmit,
   onSubmitShared,
   onDelete,
@@ -297,6 +299,9 @@ function EventForm({
   writableShares?: CalendarShare[];
   busy: boolean;
   sharedEventsEnabled: boolean;
+  /** Location Services: place search is enabled for this Home. When false
+   *  the form sends exactly the legacy location payload. */
+  locationSearchEnabled?: boolean;
   onSubmit: (payload: EventPayload) => Promise<void>;
   /** Called instead of onSubmit when the user picked a shared calendar as
    *  the target for a *new* event — only relevant during creation. */
@@ -341,6 +346,23 @@ function EventForm({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [locationText, setLocationText] = useState(initial?.location_text ?? "");
+  const [place, setPlace] = useState<SelectedPlace | null>(() =>
+    initial?.location_snapshot
+      ? {
+          name: initial.location_snapshot.name,
+          address: initial.location_snapshot.address,
+          latitude: initial.location_snapshot.latitude,
+          longitude: initial.location_snapshot.longitude,
+          reference: null,
+          attribution: initial.location_snapshot.attribution,
+        }
+      : null,
+  );
+  // A recurring occurrence with its own (replaced or cleared) location can
+  // go back to the series location (decision D-8 "reset to series").
+  const [useSeriesLocation, setUseSeriesLocation] = useState(false);
+  const occurrenceHasOwnLocation =
+    initial?.location_mode === "replace" || initial?.location_mode === "clear";
   const [reminderValue, setReminderValue] = useState(
     initial?.reminder_minutes == null ? "" : String(initial.reminder_minutes),
   );
@@ -390,6 +412,22 @@ function EventForm({
     setTitle(suggestion.title);
     setDescription(suggestion.description ?? "");
     setLocationText(suggestion.location_text ?? "");
+    // Reuse carries the source event's place only through the server-held
+    // reference the suggestion returned (never client coordinates); without
+    // one, reuse carries the label only and any place in this form is dropped.
+    const reused = suggestion.location_snapshot;
+    setPlace(
+      reused && suggestion.location_selection
+        ? {
+            name: reused.name,
+            address: reused.address,
+            latitude: reused.latitude,
+            longitude: reused.longitude,
+            reference: suggestion.location_selection,
+            attribution: reused.attribution,
+          }
+        : null,
+    );
     setReminderValue(
       suggestion.reminder_minutes == null ? "" : String(suggestion.reminder_minutes),
     );
@@ -460,6 +498,25 @@ function EventForm({
     return defaultCalendarTarget(homeCalendars, personalCalendar);
   });
   const [calendarTargetError, setCalendarTargetError] = useState("");
+  // Place search is offered only for this Home's own calendars: events on a
+  // calendar shared from another Home keep manual entry (LOC-017).
+  const locationSearchActive =
+    locationSearchEnabled &&
+    !initial?.share_id &&
+    !calendarTarget.startsWith(SHARE_VALUE_PREFIX);
+
+  function locationIntentFields(
+    text: string | null,
+  ): Pick<EventPayload, "location_intent" | "location_selection"> {
+    if (useSeriesLocation) return { location_intent: "reset" };
+    if (!text) return { location_intent: "clear" };
+    if (place?.reference) {
+      return { location_intent: "select", location_selection: place.reference };
+    }
+    // An existing place is kept, under a possibly renamed label.
+    if (place) return { location_intent: "unchanged" };
+    return { location_intent: "manual" };
+  }
   const hasCalendarOptions =
     homeCalendars.length > 0 || Boolean(personalCalendar) || writableShares.length > 0;
   const targetIsAvailable = useCallback((target: string) => {
@@ -639,7 +696,9 @@ function EventForm({
       return;
     }
 
+    const locationValue = formText(data, "location") || null;
     await onSubmit({
+      ...(locationSearchActive ? locationIntentFields(locationValue) : {}),
       title,
       start_at,
       end_at,
@@ -656,7 +715,7 @@ function EventForm({
       member_ids: isPersonal ? [] : data.getAll("members").map(String),
       label_id: tagSelection || null,
       calendar_id: isPersonal ? (personalCalendar?.id ?? null) : calendarTarget || null,
-      location_text: formText(data, "location") || null,
+      location_text: locationValue,
       reminder_minutes: formText(data, "reminder")
         ? Number(formText(data, "reminder"))
         : null,
@@ -1000,13 +1059,20 @@ function EventForm({
       )}
       <FormField label="Location">
         {(control) => (
-          <input
-            {...control}
-            name="location"
-            placeholder="Add a location"
-            maxLength={200}
+          <LocationField
+            control={control}
+            homeId={homeId}
             value={locationText}
-            onChange={(event) => setLocationText(event.target.value)}
+            onValueChange={setLocationText}
+            place={place}
+            onPlaceChange={setPlace}
+            searchEnabled={locationSearchActive}
+            onUseSeriesLocation={
+              locationSearchActive && occurrenceHasOwnLocation
+                ? () => setUseSeriesLocation((current) => !current)
+                : undefined
+            }
+            usingSeriesLocation={useSeriesLocation}
           />
         )}
       </FormField>
@@ -1196,7 +1262,7 @@ function EventDetails({
             <MapPin size={16} aria-hidden="true" />
             {event.location_text}
           </div>
-          <EventMapLinks locationText={event.location_text} />
+          <EventMapLinks locationText={event.location_text} place={event.location_snapshot ?? null} />
         </div>
       )}
 
@@ -1424,6 +1490,7 @@ export default function CalendarPage() {
   const [labels, setLabels] = useState<EventLabel[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [sharedEventsEnabled, setSharedEventsEnabled] = useState(false);
+  const [locationSearchEnabled, setLocationSearchEnabled] = useState(false);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [nativeWideViewport, setNativeWideViewport] = useState(false);
   // Short wide screens (the Duo unfolded) get the denser three-lane month;
@@ -1779,6 +1846,9 @@ export default function CalendarPage() {
           (item) => item.feature === "calendar" && item.enabled,
         );
         setFeatureEnabled(enabled);
+        setLocationSearchEnabled(
+          matrix.features.some((item) => item.feature === "location_search" && item.enabled),
+        );
         setFeatureChecked(true);
         if (!enabled) router.replace("/home");
       })
@@ -2692,6 +2762,7 @@ export default function CalendarPage() {
               writableShares={writableShares}
               busy={busy}
               sharedEventsEnabled={sharedEventsEnabled}
+              locationSearchEnabled={locationSearchEnabled}
               onSubmit={create}
               onSubmitShared={createShared}
             />
@@ -2787,6 +2858,7 @@ export default function CalendarPage() {
                   calendarDataLoaded={calendarDataLoaded}
                   busy={busy}
                   sharedEventsEnabled={sharedEventsEnabled}
+                  locationSearchEnabled={locationSearchEnabled}
                   onSubmit={update}
                   onDelete={canDelete ? remove : undefined}
                   debug={debugEnabled}

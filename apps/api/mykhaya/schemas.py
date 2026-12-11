@@ -1224,6 +1224,28 @@ def _require_tz_aware(value: datetime | None) -> datetime | None:
     return value
 
 
+# Location Services (docs/architecture/location-services.md §8-9). Both are
+# optional: a client that omits them keeps the exact legacy behaviour (see
+# mykhaya.location.snapshot). `location_selection` is the short-lived
+# server-held reference returned by location search, never coordinates.
+LocationIntentField = Literal["unchanged", "manual", "select", "clear", "reset"]
+
+
+class LocationAttributionResponse(BaseModel):
+    text: str
+    url: str
+
+
+class LocationSnapshotResponse(BaseModel):
+    name: str
+    address: str | None
+    latitude: float
+    longitude: float
+    precision: Literal["exact", "approximate", "unknown"]
+    provider: Literal["photon", "geoapify"]
+    attribution: list[LocationAttributionResponse]
+
+
 class EventCreate(StrictModel):
     title: str = Field(min_length=1, max_length=180)
     start_at: datetime
@@ -1232,6 +1254,8 @@ class EventCreate(StrictModel):
     is_all_day: bool = False
     description: str | None = Field(default=None, max_length=2000)
     location_text: str | None = Field(default=None, max_length=200)
+    location_intent: LocationIntentField | None = None
+    location_selection: str | None = Field(default=None, max_length=64)
     label_id: uuid.UUID | None = None
     # Which HomeCalendar this event belongs to. Omitted (the common,
     # single-calendar case) defaults to the Home's primary calendar, exactly
@@ -1323,6 +1347,8 @@ class EventUpdate(StrictModel):
     is_all_day: bool = False
     description: str | None = Field(default=None, max_length=2000)
     location_text: str | None = Field(default=None, max_length=200)
+    location_intent: LocationIntentField | None = None
+    location_selection: str | None = Field(default=None, max_length=64)
     label_id: uuid.UUID | None = None
     member_ids: list[uuid.UUID] = Field(default_factory=list, max_length=25)
     reminder_minutes: int | None = Field(default=None, ge=0, le=10080)
@@ -1368,6 +1394,12 @@ class EventOccurrence(BaseModel):
     timezone: str
     description: str | None
     location_text: str | None
+    # The selected place behind location_text (None for manual/legacy text),
+    # and for a recurring occurrence with its own exception row how its
+    # location relates to the series. Never present for external viewers
+    # beyond what location_text already shows them.
+    location_snapshot: LocationSnapshotResponse | None = None
+    location_mode: Literal["inherit", "replace", "clear"] | None = None
     label: EventLabelResponse | None
     # This event's calendar's own colour (HomeCalendar.color) — what it
     # should render as when `label` is None. A category's colour (label.color)
@@ -1443,6 +1475,12 @@ class EventReuseSuggestion(BaseModel):
     calendar_id: uuid.UUID
     label_id: uuid.UUID | None
     reminder_minutes: int | None
+    # Previous-event reuse of a chosen place (LOC-009): only when location
+    # search is enabled for the Home and the source has a place. The client
+    # saves it with location_intent="select" and this server-held reference;
+    # the snapshot is for display only.
+    location_snapshot: LocationSnapshotResponse | None = None
+    location_selection: str | None = None
 
 
 class EventReuseSuggestionListResponse(BaseModel):
