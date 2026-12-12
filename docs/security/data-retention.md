@@ -23,6 +23,11 @@ This is the initial policy baseline and requires owner/legal review before produ
 | Driveway MOT history (DVSA) | Provider cache replaced on every successful refresh; cleared when a vehicle's registration changes or DVSA reports no record; removed with the vehicle. Never exported by Home Migration. |
 | Home Migration package files | Deleted immediately after a completed import; any other package file is purged by the scheduler after `MYKHAYA_HOME_MIGRATION_PACKAGE_TTL_HOURS` (default 24 h). The package row (checksum, counts, reports, no package content) is retained as the audit trail with status `expired`. Packages are excluded from backups. |
 
+| Location search queries | Not stored. Sent only to the private search service; never logged, counted or put in analytics. |
+| Location search selections | Redis, bound to the person and Home, expire after `MYKHAYA_LOCATION_SELECTION_TTL_SECONDS` (default 10 minutes). |
+| Location search usage counters | Aggregate daily counts in Redis, 8 days; no query, place, Home or person. |
+| Saved event places (`location_snapshot`) | With the event: same visibility, export, migration and deletion as the event itself. |
+
 Retention automation, legal holds and verified deletion from backups are not yet implemented.
 
 ## Control Centre lifecycle and minimisation actions

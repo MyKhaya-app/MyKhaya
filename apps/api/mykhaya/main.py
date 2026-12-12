@@ -15,6 +15,7 @@ from starlette.types import Message
 from mykhaya.config import get_settings
 from mykhaya.crypto.config import validate_sensitive_key_configuration
 from mykhaya.db import SessionFactory, get_db
+from mykhaya.location import service as location_service
 from mykhaya.models import PlatformSetting
 from mykhaya.monitoring import http_metrics
 from mykhaya.platform_runtime import require_not_in_maintenance
@@ -39,12 +40,14 @@ from mykhaya.routers import (
     invitations,
     legal,
     lists,
+    locations,
     meal_plans,
     notifications,
     platform,
     platform_compliance,
     platform_docs_sync,
     platform_legal,
+    platform_location,
     platform_monitoring,
     platform_support,
     platform_themes,
@@ -140,6 +143,11 @@ async def start_syslog_forwarder() -> None:
 @app.on_event("shutdown")
 async def stop_syslog_forwarder() -> None:
     await syslog_dispatcher.stop()
+
+
+@app.on_event("shutdown")
+async def close_location_client() -> None:
+    await location_service.close_http_client()
 
 
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
@@ -347,6 +355,7 @@ MAINTENANCE_EXEMPT_ROUTERS = (
     platform.router,
     platform_support.router,
     platform_monitoring.router,
+    platform_location.router,
     platform_docs_sync.router,
     platform_compliance.router,
     platform_legal.router,
@@ -379,6 +388,7 @@ for router in (
     calendar_highlights.router,
     calendar_sharing.router,
     calendar_sharing.shared_router,
+    locations.router,
     children.router,
     features.router,
     household_routines.router,
@@ -396,6 +406,7 @@ for router in (
     platform.router,
     platform_support.router,
     platform_monitoring.router,
+    platform_location.router,
     platform_docs_sync.router,
     platform_compliance.router,
     platform_legal.router,

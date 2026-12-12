@@ -23,6 +23,27 @@ server-side egress path, not a general user-controlled URL fetcher; host,
 protocol, port and control-character validation prevent malformed transport
 inputs, while network policy remains the deployment's responsibility.
 
+**Private service network allowlist (decision D-13).** The deployment may bound
+the destination with `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` in `common.env`
+(a JSON array of private CIDRs, shared with Location Services' Photon
+destination; see `mykhaya.private_networks` and
+[Location Services §5.3](location-services.md)). The destination, protocol,
+port, TLS and categories stay PCC-managed; the list only bounds where the
+destination may point:
+
+- **Unset:** behaviour is unchanged (unrestricted), and PCC Settings → Central
+  logging shows a warning, so upgrading never breaks working forwarding.
+- **Set:** PCC refuses to save an enabled destination outside it (422; a host
+  name is resolved and every address must be inside the list). At send time the
+  dispatcher resolves the host once, requires every resolved address to be
+  allowed, and connects to the checked address, so DNS cannot re-point it
+  between check and connection. TLS still verifies the configured host name.
+- **Invalid:** forwarding is refused (fail closed) and saving an enabled
+  destination returns 422 until the value is corrected. Switching forwarding
+  off is always allowed.
+
+The allowlist is never editable in PCC, and each environment sets its own.
+
 The formatter applies recursive redaction before forwarding. Passwords,
 tokens, cookies, authorisation headers, API keys, private keys and comparable
 secret-bearing fields are replaced with `[REDACTED]`, including nested values.

@@ -110,6 +110,19 @@ DVSA = DVSA_MONITORING | {P + n for n in (
     "DVSA_TIMEOUT_SECONDS", "DVSA_REFRESH_HOURS", "DVSA_REFRESH_RATE_LIMIT",
     "DVSA_ARBITRARY_LOOKUP_ENABLED", "DVSA_ARBITRARY_LOOKUP_RATE_LIMIT",
 )}
+# Decision D-13 (docs/architecture/location-services.md §5.3): the private
+# networks PCC-managed integration destinations (Photon, central syslog) may
+# use. One deployment-controlled list read by api, worker and scheduler alike,
+# so it lives in common.env only: a per-service copy could let the API and the
+# monitoring runner disagree about what is allowed.
+PRIVATE_NETWORKS = {P + "PRIVATE_SERVICE_ALLOWED_NETWORKS"}
+# Location Services ceilings and selection lifetime: read by the API only. The
+# Photon destination itself is a PCC setting, not an environment variable.
+LOCATION_API = {P + n for n in (
+    "LOCATION_SELECTION_TTL_SECONDS", "LOCATION_MAX_ACTOR_PER_MINUTE",
+    "LOCATION_MAX_HOME_PER_MINUTE", "LOCATION_MAX_PHOTON_PER_SECOND",
+    "LOCATION_MAX_PHOTON_TIMEOUT_MS",
+)}
 MONITORING_TARGETS = {P + "MONITORING_WEB_URL", P + "MONITORING_API_URL",
                       P + "MONITORING_WATCHDOG_FAIL_SUFFIX"}
 API_ONLY = {P + n for n in (
@@ -148,9 +161,10 @@ COMMON = FileContract(
     "common.env",
     allowed=frozenset({P + "SENSITIVE_FIELD_KEYS_REQUIRED", P + "FIELD_ENCRYPTION_KEYS_FILE",
                        P + "BLIND_INDEX_KEYS_FILE", P + "DRIVEWAY_FIELD_ENCRYPTION_WRITE",
-                       P + "DRIVEWAY_FIELD_ENCRYPTION_READ", P + "MONITORING_ENABLED"}),
+                       P + "DRIVEWAY_FIELD_ENCRYPTION_READ", P + "MONITORING_ENABLED"}
+                      | PRIVATE_NETWORKS),
     forbidden=frozenset(BOOTSTRAP_PASSWORDS | CORE | SMTP | VAPID | APNS | FCM | APPLE | GOOGLE
-                        | STRIPE | DVLA | DVSA | FIELD_KEY_ENV_FALLBACK
+                        | STRIPE | DVLA | DVSA | FIELD_KEY_ENV_FALLBACK | LOCATION_API
                         | {P + "MONITORING_WATCHDOG_URL"}),
     secret_bearing=False,
     consumers=("api", "worker", "scheduler"),
@@ -158,11 +172,12 @@ COMMON = FileContract(
 API = FileContract(
     "api.env",
     allowed=frozenset(CORE | FIELD_KEY_ENV_FALLBACK | SMTP | VAPID | FCM | APPLE | GOOGLE
-                      | STRIPE | DVLA | DVSA | MONITORING_TARGETS | API_ONLY),
+                      | STRIPE | DVLA | DVSA | MONITORING_TARGETS | API_ONLY | LOCATION_API),
     required=frozenset(CORE),
     # APNs is delivered by the worker only (compose.yml blanks it for api);
     # the external dead-man's switch is pinged by the scheduler's full cycle only.
-    forbidden=frozenset(BOOTSTRAP_PASSWORDS | APNS | {P + "MONITORING_WATCHDOG_URL"}),
+    forbidden=frozenset(BOOTSTRAP_PASSWORDS | APNS | PRIVATE_NETWORKS
+                        | {P + "MONITORING_WATCHDOG_URL"}),
     consumers=("api",),
 )
 WORKER = FileContract(
@@ -171,7 +186,7 @@ WORKER = FileContract(
                       | {P + "LEGAL_EVIDENCE_STORAGE_DIR", P + "EMAIL_VERIFICATION_ENABLED"}),
     required=frozenset(CORE),
     forbidden=frozenset(BOOTSTRAP_PASSWORDS | STRIPE | APPLE | GOOGLE | DVLA | DVSA
-                        | {P + "MONITORING_WATCHDOG_URL"}),
+                        | LOCATION_API | PRIVATE_NETWORKS | {P + "MONITORING_WATCHDOG_URL"}),
     consumers=("worker",),
 )
 # The scheduler's service-monitoring runner authenticates to SMTP and Stripe and
@@ -191,7 +206,7 @@ SCHEDULER = FileContract(
                          P + "AVATAR_STORAGE_DIR", P + "MEAL_IMAGE_STORAGE_DIR",
                          P + "VEHICLE_PHOTO_STORAGE_DIR", P + "HOME_MIGRATION_STORAGE_DIR"}),
     required=frozenset(CORE),
-    forbidden=frozenset(BOOTSTRAP_PASSWORDS | APNS | {
+    forbidden=frozenset(BOOTSTRAP_PASSWORDS | APNS | PRIVATE_NETWORKS | {
         P + "FCM_PRIVATE_KEY", P + "VAPID_PRIVATE_KEY", P + "APPLE_PRIVATE_KEY",
         P + "APPLE_PRIVATE_KEY_FILE", P + "GOOGLE_CLIENT_SECRET",
         P + "STRIPE_PUBLISHABLE_KEY", P + "STRIPE_BILLING_ACQUISITION_ENABLED",
@@ -206,7 +221,8 @@ MIGRATE = FileContract(
     allowed=frozenset({P + "DATABASE_URL", P + "SECRET_KEY"}),
     required=frozenset({P + "DATABASE_URL", P + "SECRET_KEY"}),
     forbidden=frozenset(BOOTSTRAP_PASSWORDS | SMTP | VAPID | APNS | FCM | APPLE | GOOGLE | STRIPE
-                        | DVLA | DVSA | FIELD_KEY_ENV_FALLBACK | {P + "REDIS_URL"}),
+                        | DVLA | DVSA | FIELD_KEY_ENV_FALLBACK | LOCATION_API | PRIVATE_NETWORKS
+                        | {P + "REDIS_URL"}),
     consumers=("migrate",),
 )
 POSTGRES = FileContract(
@@ -231,8 +247,8 @@ COMPOSE = FileContract(
     required=frozenset({P + "ADMIN_ALLOWED_NETWORKS", P + "FIELD_KEYS_HOST_DIR",
                         P + "APPLE_KEY_HOST_DIR"}),
     forbidden=frozenset(BOOTSTRAP_PASSWORDS | CORE | SMTP | VAPID | APNS | FCM | APPLE | GOOGLE
-                        | STRIPE | DVLA | DVSA | FIELD_KEY_ENV_FALLBACK
-                        | {P + "MONITORING_WATCHDOG_URL"}),
+                        | STRIPE | DVLA | DVSA | FIELD_KEY_ENV_FALLBACK | LOCATION_API
+                        | PRIVATE_NETWORKS | {P + "MONITORING_WATCHDOG_URL"}),
     secret_bearing=False,
 )
 CONTRACTS = (COMMON, API, WORKER, SCHEDULER, MIGRATE, POSTGRES, COMPOSE)
@@ -246,7 +262,8 @@ SERVICE_ENV_FILES = {
     "postgres": ("postgres.env",),
 }
 SYNTHETIC_TEST_ENV_FILE = ".env.dev.test.example"
-JSON_LIST_NAMES = {P + "TRUSTED_PROXY_CIDRS", P + "ADMIN_ALLOWED_NETWORKS"}
+JSON_LIST_NAMES = {P + "TRUSTED_PROXY_CIDRS", P + "ADMIN_ALLOWED_NETWORKS",
+                   P + "PRIVATE_SERVICE_ALLOWED_NETWORKS"}
 PLACEHOLDER_MARKERS = ("CHANGE_ME", "__SET_IN_", "replace-with", "changeme", "example-secret")
 PRODUCTION_MARKERS = ("/etc/mykhaya/prod", "/etc/mykhaya/production")
 PRODUCTION_APNS_BUNDLE_ID = "app.mykhaya.mobile.prod"

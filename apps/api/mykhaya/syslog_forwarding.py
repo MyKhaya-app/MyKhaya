@@ -22,6 +22,7 @@ from typing import Any, Literal, cast
 
 import structlog
 
+from mykhaya import private_networks
 from mykhaya.config import Settings
 
 SyslogProtocol = Literal["udp", "tcp", "tls"]
@@ -91,6 +92,8 @@ PRIVATE_NAMES = {
     "address",
     "postcode",
     "location_text",
+    "location_snapshot",
+    "location_query",
     "recipient_email",
     "provider_email",
     "vehicle_notes",
@@ -350,11 +353,34 @@ def format_rfc5424(config: SyslogConfig, event: Mapping[str, Any], *, service: s
     return f"{prefix}{shortened} [truncated]\n".encode()
 
 
+async def destination_problem(
+    config: SyslogConfig, network_policy: private_networks.PrivateNetworkPolicy
+) -> str | None:
+    """Why the syslog destination is outside the deployment's private service
+    network allowlist (decision D-13), or None. A missing allowlist keeps the
+    pre-existing unrestricted behaviour so upgrading never breaks working
+    forwarding; an invalid one fails closed."""
+    if not config.host or network_policy.status == "missing":
+        return None
+    if network_policy.status == "invalid":
+        return "MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS is invalid, so no destination is allowed."
+    try:
+        await private_networks.checked_address(
+            config.host, config.port, network_policy, udp=config.protocol == "udp"
+        )
+    except private_networks.PrivateDestinationNotAllowedError:
+        return "The syslog destination is outside this environment's allowed private networks."
+    except OSError:
+        return "The syslog destination host name could not be resolved."
+    return None
+
+
 async def send_syslog(
     config: SyslogConfig,
     payload: bytes,
     *,
     debug: Any | None = None,
+    network_policy: private_networks.PrivateNetworkPolicy | None = None,
 ) -> None:
     stage = "resolving"
 
@@ -364,12 +390,22 @@ async def send_syslog(
 
     try:
         report(f"resolving destination host={config.host} port={config.port}")
+        # Decision D-13: with a configured allowlist, resolve once, require
+        # every address to be allowed, and connect to the checked address (TLS
+        # still verifies against the configured host name). A missing
+        # allowlist keeps the pre-existing behaviour; an invalid one refuses.
+        connect_host = config.host
+        if network_policy is not None and network_policy.status != "missing":
+            stage = "allowlist"
+            connect_host = await private_networks.checked_address(
+                config.host, config.port, network_policy, udp=config.protocol == "udp"
+            )
         if config.protocol == "udp":
             stage = "udp_connect"
             report("connecting protocol=udp")
             transport, _ = await asyncio.wait_for(
                 asyncio.get_running_loop().create_datagram_endpoint(
-                    asyncio.DatagramProtocol, remote_addr=(config.host, config.port)
+                    asyncio.DatagramProtocol, remote_addr=(connect_host, config.port)
                 ),
                 config.timeout_seconds,
             )
@@ -393,7 +429,7 @@ async def send_syslog(
             report(f"TLS handshake verify={config.tls_verify}")
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(
-                config.host,
+                connect_host,
                 config.port,
                 ssl=ssl_context,
                 server_hostname=config.host if ssl_context else None,
@@ -622,10 +658,20 @@ class SyslogDispatcher:
                     self._debug(
                         f"attempting transport enabled=true protocol={self.config.protocol}"
                     )
+                    # Decision D-13: an unset allowlist leaves the transport
+                    # call exactly as before (no regression on upgrade).
+                    network_policy = private_networks.parse_policy(
+                        getattr(self.settings, "private_service_allowed_networks", None)
+                    )
+                    transport_options: dict[str, Any] = {}
+                    if self.debug:
+                        transport_options["debug"] = self._debug
+                    if network_policy.status != "missing":
+                        transport_options["network_policy"] = network_policy
                     await send_syslog(
                         self.config,
                         format_rfc5424(self.config, event, service=self.service),
-                        **({"debug": self._debug} if self.debug else {}),
+                        **transport_options,
                     )
                     self.last_successful_delivery = datetime.now(UTC).isoformat()
                     self.last_error = None

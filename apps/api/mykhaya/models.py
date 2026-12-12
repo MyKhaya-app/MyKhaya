@@ -117,6 +117,17 @@ class ExternalIdentityProvider(StrEnum):
     google = "google"
 
 
+class LocationMode(StrEnum):
+    """A recurring occurrence's location relative to its series (Location
+    Services, approved decision D-8)."""
+
+    inherit = "inherit"
+    # Named `replacement` (value "replace"): a StrEnum member called
+    # `replace` would shadow str.replace.
+    replacement = "replace"
+    clear = "clear"
+
+
 class CalendarSharePermission(StrEnum):
     view = "view"
     manage = "manage"
@@ -217,6 +228,9 @@ class FeatureKey(StrEnum):
     # Personal app themes: a per-person capability gated globally only (see
     # module_registry and mykhaya.themes), never by a Home override.
     app_themes = "app_themes"
+    # Location Services search for the Calendar location field
+    # (docs/architecture/location-services.md). A Calendar capability.
+    location_search = "location_search"
 
 
 class SupportTicketType(StrEnum):
@@ -808,6 +822,13 @@ class CalendarEvent(UuidTimeMixin, Base):
     is_all_day: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     timezone: Mapped[str] = mapped_column(String(100), default="Europe/London")
     location_text: Mapped[str | None] = mapped_column(String(200))
+    # Location Services (docs/architecture/location-services.md §8): the
+    # selected place behind location_text, validated by
+    # mykhaya.location.snapshot.LocationSnapshot. NULL for manual or legacy
+    # locations. Never a raw provider payload.
+    # none_as_null: Python None must be SQL NULL, never a JSON 'null' value
+    # (the database CHECK constraint accepts only NULL or an object).
+    location_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     reminder_minutes: Mapped[int | None] = mapped_column(Integer)
     recurrence: Mapped[RecurrencePattern] = mapped_column(
         Enum(RecurrencePattern, name="recurrence_pattern"),
@@ -919,6 +940,27 @@ class CalendarEventException(UuidTimeMixin, Base):
     end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_all_day: Mapped[bool | None] = mapped_column(Boolean)
     location_text: Mapped[str | None] = mapped_column(String(200))
+    # Location Services: how this occurrence's location relates to the
+    # series (mykhaya.location.snapshot.effective_location). `inherit` uses
+    # the series label and snapshot, `replace` uses this row's own,
+    # `clear` shows no location. Legacy rows written before this column
+    # existed (or by an older API during deployment) carry the server
+    # default `inherit` with a non-NULL label; that combination is read as
+    # `replace`, exactly what NULL-means-inherit meant before.
+    location_mode: Mapped[LocationMode] = mapped_column(
+        Enum(
+            LocationMode,
+            name="location_mode",
+            # Persist the values ('inherit', 'replace', 'clear'), not the
+            # member names (`replacement` differs from its value).
+            values_callable=lambda enum: [item.value for item in enum],
+        ),
+        default=LocationMode.inherit,
+        server_default=LocationMode.inherit.value,
+    )
+    # none_as_null: Python None must be SQL NULL, never a JSON 'null' value
+    # (the database CHECK constraint accepts only NULL or an object).
+    location_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     calendar_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("home_calendars.id", ondelete="SET NULL")
     )

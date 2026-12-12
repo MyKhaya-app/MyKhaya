@@ -20,8 +20,9 @@ import { SETTLE_DURATION_MS } from "./use-month-swipe";
 // unrelated re-render — including the focusDate updates this file's tests
 // are asserting on — silently swapping in a brand-new heading DOM node.
 const mockRouter = { replace: vi.fn(), push: vi.fn() };
-const { syncWidgetSnapshotMock } = vi.hoisted(() => ({
+const { syncWidgetSnapshotMock, openExternalUrlMock } = vi.hoisted(() => ({
   syncWidgetSnapshotMock: vi.fn(),
+  openExternalUrlMock: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => mockRouter,
@@ -31,6 +32,12 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/components/widget-bridge", () => ({
   syncWidgetSnapshot: syncWidgetSnapshotMock,
+}));
+
+// Location Services Release A map links: the page must hand external map
+// URLs to the shared helper (never navigate itself), and only on a tap.
+vi.mock("@/components/open-external-url", () => ({
+  openExternalUrl: openExternalUrlMock,
 }));
 
 vi.mock("@/components/use-active-home", () => ({
@@ -68,6 +75,8 @@ vi.mock("@mykhaya/api-client", async (importOriginal) => {
       sharedCalendars: vi.fn(),
       eventDetail: vi.fn(),
       eventSuggestions: vi.fn(),
+      searchLocations: vi.fn(),
+      locationAvailability: vi.fn(),
       createEvent: vi.fn(),
       updateEvent: vi.fn(),
       deleteEvent: vi.fn(),
@@ -970,8 +979,10 @@ describe("Calendar — Add/Edit Event: Calendar vs Calendar Tag", () => {
     return screen.findByRole("dialog", { name: "Edit event" });
   }
 
-  async function openViewEventSheet() {
-    (api.listEvents as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [existingEvent()] });
+  async function openViewEventSheet(overrides: Record<string, unknown> = {}) {
+    (api.listEvents as ReturnType<typeof vi.fn>).mockResolvedValue({
+      items: [existingEvent(overrides)],
+    });
     renderWithConsumerActions(<CalendarPage />);
     await screen.findByRole("heading", { level: 1 });
     // MonthSwipeView intentionally renders the previous/current/next month
@@ -1126,6 +1137,177 @@ describe("Calendar — Add/Edit Event: Calendar vs Calendar Tag", () => {
     expect(payload).toMatchObject({ calendar_id: secondaryCalendar.id, label_id: activityTag.id });
   });
 
+  describe("Location Services Release B: the location field", () => {
+    function enableLocationSearch() {
+      (api.featureMatrix as ReturnType<typeof vi.fn>).mockResolvedValue({
+        features: [
+          { feature: "calendar", enabled: true },
+          { feature: "location_search", enabled: true },
+        ],
+      });
+      (api.locationAvailability as ReturnType<typeof vi.fn>).mockResolvedValue({
+        available: true,
+        min_query_length: 3,
+        debounce_ms: 450,
+        max_results: 5,
+        coverage: "worldwide",
+        attribution: [
+          { text: "© OpenStreetMap contributors", url: "https://www.openstreetmap.org/copyright" },
+        ],
+      });
+    }
+
+    async function savedPayload(): Promise<EventPayload> {
+      await waitFor(() => expect(api.createEvent).toHaveBeenCalled());
+      return (api.createEvent as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1] as EventPayload;
+    }
+
+    it("with location search off, saving sends exactly the legacy location payload", async () => {
+      const dialog = await openAddEventSheet();
+      expect(within(dialog).queryByRole("button", { name: /Search for a place/ })).toBeNull();
+      fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Swim" } });
+      fireEvent.change(within(dialog).getByLabelText("Location"), {
+        target: { value: "Leisure centre" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: /save event/i }));
+      const payload = await savedPayload();
+      expect(payload.location_text).toBe("Leisure centre");
+      expect(payload).not.toHaveProperty("location_intent");
+      expect(payload).not.toHaveProperty("location_selection");
+      expect(api.searchLocations).not.toHaveBeenCalled();
+    });
+
+    it("with location search on, typed text saves as manual and a chosen place by reference", async () => {
+      enableLocationSearch();
+      const dialog = await openAddEventSheet();
+      fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Swim" } });
+      fireEvent.change(within(dialog).getByLabelText("Location"), {
+        target: { value: "Grandma's house" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: /save event/i }));
+      expect(await savedPayload()).toMatchObject({
+        location_text: "Grandma's house",
+        location_intent: "manual",
+      });
+      expect(api.searchLocations).not.toHaveBeenCalled();
+    });
+
+    it("a place chosen from search is saved by its reference, never by coordinates", async () => {
+      enableLocationSearch();
+      (api.searchLocations as ReturnType<typeof vi.fn>).mockResolvedValue({
+        state: "ok",
+        results: [
+          {
+            reference: "ref-riverside",
+            name: "Riverside Leisure Centre",
+            address: "1 River Lane, Leeds",
+            country: "United Kingdom",
+            precision: "exact",
+            latitude: 53.8,
+            longitude: -1.55,
+          },
+        ],
+        attribution: [],
+        retry_after: null,
+      });
+      const dialog = await openAddEventSheet();
+      fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Swim" } });
+      await waitFor(() =>
+        expect(within(dialog).getByRole("button", { name: /Search for a place/ })).toBeInTheDocument(),
+      );
+      fireEvent.click(within(dialog).getByRole("button", { name: /Search for a place/ }));
+      const combobox = await within(dialog).findByRole("combobox", { name: "Location" });
+      fireEvent.change(combobox, { target: { value: "riverside" } });
+      const places = await within(dialog).findByRole("listbox", { name: "Places" }, { timeout: 2000 });
+      const option = within(places).getByRole("option", { name: /Riverside Leisure Centre/ });
+      fireEvent.click(option);
+      expect(within(dialog).getByText("Place: Riverside Leisure Centre")).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("button", { name: /save event/i }));
+      const payload = await savedPayload();
+      expect(payload).toMatchObject({
+        location_text: "Riverside Leisure Centre",
+        location_intent: "select",
+        location_selection: "ref-riverside",
+      });
+      expect(JSON.stringify(payload)).not.toContain("53.8");
+    });
+
+    it("reusing a previous event keeps its place, saved by the reference the suggestion carried", async () => {
+      enableLocationSearch();
+      (api.eventSuggestions as ReturnType<typeof vi.fn>).mockResolvedValue({
+        items: [
+          {
+            source_event_id: "event-history-place",
+            title: "Swimming lesson",
+            start_at: "2026-11-14T18:30:00Z",
+            end_at: "2026-11-14T20:00:00Z",
+            is_all_day: false,
+            timezone: "UTC",
+            description: null,
+            location_text: "Riverside pool",
+            calendar_id: secondaryCalendar.id,
+            label_id: null,
+            reminder_minutes: null,
+            location_snapshot: {
+              name: "Riverside Leisure Centre",
+              address: "1 River Lane, Leeds",
+              latitude: 53.8,
+              longitude: -1.55,
+              precision: "exact",
+              provider: "photon",
+              attribution: [
+                { text: "© OpenStreetMap contributors", url: "https://www.openstreetmap.org/copyright" },
+              ],
+            },
+            location_selection: "ref-reuse",
+          },
+        ],
+      });
+      const dialog = await openAddEventSheet();
+      fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Swim" } });
+      fireEvent.click(await within(dialog).findByRole("option", { name: /Swimming lesson/ }));
+      expect(await within(dialog).findByText("Place: Riverside Leisure Centre")).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("button", { name: /save event/i }));
+      const payload = await savedPayload();
+      expect(payload).toMatchObject({
+        location_text: "Riverside pool",
+        location_intent: "select",
+        location_selection: "ref-reuse",
+      });
+      expect(JSON.stringify(payload)).not.toContain("53.8");
+      expect(api.searchLocations).not.toHaveBeenCalled();
+    });
+
+    it("reusing an event without a reference carries the label only", async () => {
+      enableLocationSearch();
+      (api.eventSuggestions as ReturnType<typeof vi.fn>).mockResolvedValue({
+        items: [
+          {
+            source_event_id: "event-history-text",
+            title: "Swimming lesson",
+            start_at: "2026-11-14T18:30:00Z",
+            end_at: "2026-11-14T20:00:00Z",
+            is_all_day: false,
+            timezone: "UTC",
+            description: null,
+            location_text: "Town baths",
+            calendar_id: secondaryCalendar.id,
+            label_id: null,
+            reminder_minutes: null,
+            location_snapshot: null,
+            location_selection: null,
+          },
+        ],
+      });
+      const dialog = await openAddEventSheet();
+      fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Swim" } });
+      fireEvent.click(await within(dialog).findByRole("option", { name: /Swimming lesson/ }));
+      expect(within(dialog).queryByText(/^Place:/)).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: /save event/i }));
+      expect(await savedPayload()).toMatchObject({ location_text: "Town baths", location_intent: "manual" });
+    });
+  });
+
   it("selecting Personal calendar together with a Calendar Tag keeps both — a tag never changes calendar access", async () => {
     const dialog = await openAddEventSheet();
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Nap time" } });
@@ -1188,6 +1370,75 @@ describe("Calendar — Add/Edit Event: Calendar vs Calendar Tag", () => {
     expect(screen.getByRole("button", { name: /Save changes/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(api.updateEvent).not.toHaveBeenCalled();
+  });
+
+  describe("Location Services Release A: map links", () => {
+    beforeEach(() => {
+      openExternalUrlMock.mockReset();
+    });
+
+    it("shows no map actions when the event has no location", async () => {
+      const dialog = await openViewEventSheet();
+      expect(within(dialog).queryByText("Location")).toBeNull();
+      expect(within(dialog).queryByRole("link", { name: /Maps/ })).toBeNull();
+    });
+
+    it("keeps the location text and adds Apple Maps and Google Maps search links", async () => {
+      const dialog = await openViewEventSheet({ location_text: "Grandma's house & garden" });
+      expect(within(dialog).getByText("Location")).toBeInTheDocument();
+      expect(within(dialog).getByText("Grandma's house & garden")).toBeInTheDocument();
+
+      const apple = within(dialog).getByRole("link", { name: /Search Apple Maps for Grandma's house/ });
+      const google = within(dialog).getByRole("link", { name: /Search Google Maps for Grandma's house/ });
+      expect(apple).toHaveTextContent("Apple Maps");
+      expect(google).toHaveTextContent("Google Maps");
+      expect(new URL(apple.getAttribute("href")!).host).toBe("maps.apple.com");
+      expect(new URL(apple.getAttribute("href")!).searchParams.get("q")).toBe("Grandma's house & garden");
+      expect(new URL(google.getAttribute("href")!).host).toBe("www.google.com");
+      expect(new URL(google.getAttribute("href")!).searchParams.get("query")).toBe(
+        "Grandma's house & garden",
+      );
+      for (const link of [apple, google]) {
+        expect(link).toHaveAttribute("target", "_blank");
+        expect(link).toHaveAttribute("rel", "noopener noreferrer");
+        // No event metadata beyond the location text ever reaches the URL.
+        expect(link.getAttribute("href")).not.toMatch(/Football|event-1|occ-1|home-1/);
+        expect(link).toHaveAccessibleDescription(/isn't a verified address/);
+      }
+      expect(within(dialog).getByText(/isn't a verified address/)).toBeInTheDocument();
+    });
+
+    it("opens nothing until the person taps a link, then hands that one URL to openExternalUrl", async () => {
+      const dialog = await openViewEventSheet({ location_text: "Leisure centre" });
+      expect(openExternalUrlMock).not.toHaveBeenCalled();
+
+      const google = within(dialog).getByRole("link", { name: /Search Google Maps/ });
+      const clicked = fireEvent.click(google);
+      // preventDefault: the page itself never navigates (or opens a second
+      // tab); the shared helper decides how to open it in browser and shell.
+      expect(clicked).toBe(false);
+      expect(openExternalUrlMock).toHaveBeenCalledTimes(1);
+      expect(openExternalUrlMock).toHaveBeenCalledWith(
+        "https://www.google.com/maps/search/?api=1&query=Leisure%20centre",
+      );
+      // The sheet stays open on the same event.
+      expect(screen.getByRole("dialog", { name: "Football" })).toBe(dialog);
+    });
+
+    it("does not change the existing view-mode actions", async () => {
+      const dialog = await openViewEventSheet({ location_text: "Leisure centre" });
+      expect(within(dialog).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+      expect(within(dialog).queryByRole("button", { name: /Save changes/i })).toBeNull();
+    });
+
+    it("leaves the location field in the event editor unchanged", async () => {
+      const viewDialog = await openViewEventSheet({ location_text: "Leisure centre" });
+      fireEvent.click(within(viewDialog).getByRole("button", { name: "Edit" }));
+      const editDialog = await screen.findByRole("dialog", { name: "Edit event" });
+      expect(within(editDialog).getByDisplayValue("Leisure centre")).toBeInTheDocument();
+      expect(within(editDialog).queryByRole("link", { name: /Maps/ })).toBeNull();
+    });
   });
 
   it("shows the scoped event history without changing the existing actions", async () => {

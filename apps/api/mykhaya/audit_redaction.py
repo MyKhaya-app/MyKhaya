@@ -35,6 +35,8 @@ AUDIT_PRIVATE_NAMES = frozenset(
         "amount",
         "location",
         "location_text",
+        "location_snapshot",
+        "location_query",
         "address",
         "postcode",
         "postal_code",

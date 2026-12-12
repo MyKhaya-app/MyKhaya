@@ -32,7 +32,8 @@ from mykhaya.notifications.push import (
 
 
 def _private_key_pem() -> str:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    # FCM accepts RS256 service-account assertions; use a strong synthetic key.
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     return key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
 
 

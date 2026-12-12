@@ -466,6 +466,22 @@ class Settings(BaseSettings):
     monitoring_watchdog_url: SecretStr | None = None
     monitoring_watchdog_url_file: str | None = None
     monitoring_watchdog_fail_suffix: str = "/fail"
+    # Private infrastructure boundary (decision D-13, mykhaya.private_networks):
+    # the private networks PCC-managed service destinations (Location
+    # Services' Photon, central syslog/Graylog) may point at. A JSON or
+    # comma-separated list of private CIDRs; environment-local, never
+    # editable in PCC. Kept as raw text so a malformed value is reported as
+    # "invalid" (fail closed) instead of stopping the API from starting.
+    private_service_allowed_networks: str | None = None
+    # How long a search result can be selected and saved (server-held
+    # selection reference). Bounded; never extended by use.
+    location_selection_ttl_seconds: int = Field(default=600, ge=60, le=1800)
+    # Deployment ceilings. PCC's Location Services settings may lower these
+    # limits but can never raise them.
+    location_max_actor_per_minute: int = Field(default=40, ge=1, le=600)
+    location_max_home_per_minute: int = Field(default=120, ge=1, le=2000)
+    location_max_photon_per_second: int = Field(default=30, ge=1, le=200)
+    location_max_photon_timeout_ms: int = Field(default=3000, ge=500, le=5000)
     # BookStack documentation sync (mykhaya.docs_sync). The docs are bundled
     # into the image at build time (apps/api/Dockerfile); the branch label
     # defaults from the environment (production -> main, otherwise dev) and

@@ -694,6 +694,7 @@ PublicServiceKey = Literal[
     "stripe_webhooks",
     "apple_sign_in",
     "google_sign_in",
+    "location_services",
 ]
 
 

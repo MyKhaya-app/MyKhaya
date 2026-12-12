@@ -117,7 +117,7 @@ function largePhoneJpeg() {
   return new File([new Uint8Array(9_000_000)], "IMG_9001.JPG", { type: "image/jpeg" });
 }
 
-async function selectFile(container: HTMLElement, input: HTMLInputElement, file: File) {
+async function selectFile(input: HTMLInputElement, file: File) {
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   fireEvent.change(input);
 }
@@ -151,7 +151,7 @@ describe("Profile — avatar upload", () => {
     await screen.findByRole("heading", { name: "Megan" });
     const { library } = fileInputs(container);
     const file = heicFile();
-    await selectFile(container, library, file);
+    await selectFile(library, file);
 
     await waitFor(() => expect(api.uploadAvatar).toHaveBeenCalledWith(file));
   });
@@ -165,7 +165,7 @@ describe("Profile — avatar upload", () => {
     await screen.findByRole("heading", { name: "Megan" });
     const { library } = fileInputs(container);
     const file = largePhoneJpeg();
-    await selectFile(container, library, file);
+    await selectFile(library, file);
 
     await waitFor(() => expect(api.uploadAvatar).toHaveBeenCalledWith(file));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -180,7 +180,7 @@ describe("Profile — avatar upload", () => {
     await screen.findByRole("heading", { name: "Megan" });
     const { camera } = fileInputs(container);
     const file = new File([new Uint8Array(500_000)], "selfie.jpg", { type: "image/jpeg" });
-    await selectFile(container, camera, file);
+    await selectFile(camera, file);
 
     await waitFor(() => expect(api.uploadAvatar).toHaveBeenCalledWith(file));
     expect(await screen.findByText("Your photo was updated.")).toBeInTheDocument();
@@ -192,7 +192,7 @@ describe("Profile — avatar upload", () => {
     );
     const { container } = render(<Profile />);
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, heicFile());
+    await selectFile(fileInputs(container).library, heicFile());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This photo format isn’t supported. Please choose another photo.",
@@ -205,7 +205,7 @@ describe("Profile — avatar upload", () => {
     );
     const { container } = render(<Profile />);
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, heicFile());
+    await selectFile(fileInputs(container).library, heicFile());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "We couldn’t read that photo from your device. Please try selecting it again.",
@@ -218,7 +218,7 @@ describe("Profile — avatar upload", () => {
     );
     const { container } = render(<Profile />);
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, largePhoneJpeg());
+    await selectFile(fileInputs(container).library, largePhoneJpeg());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That photo is too large to process. Please choose another image.",
@@ -229,7 +229,7 @@ describe("Profile — avatar upload", () => {
     (api.uploadAvatar as ReturnType<typeof vi.fn>).mockRejectedValue(new TypeError("Failed to fetch"));
     const { container } = render(<Profile />);
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, heicFile());
+    await selectFile(fileInputs(container).library, heicFile());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "We couldn’t upload your photo. Please check your connection and try again.",
@@ -242,7 +242,7 @@ describe("Profile — avatar upload", () => {
     );
     const { container } = render(<Profile />);
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, heicFile());
+    await selectFile(fileInputs(container).library, heicFile());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Your photo couldn’t be saved right now. Please try again shortly.",
@@ -259,10 +259,10 @@ describe("Profile — avatar upload", () => {
     await screen.findByRole("heading", { name: "Megan" });
     const { library } = fileInputs(container);
 
-    await selectFile(container, library, heicFile());
+    await selectFile(library, heicFile());
     expect(await screen.findByRole("alert")).toBeInTheDocument();
 
-    await selectFile(container, library, heicFile());
+    await selectFile(library, heicFile());
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(await screen.findByText("Your photo was updated.")).toBeInTheDocument();
   });
@@ -287,7 +287,7 @@ describe("Profile — avatar upload", () => {
       </>,
     );
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, heicFile());
+    await selectFile(fileInputs(container).library, heicFile());
 
     await screen.findByRole("alert");
     // The global avatar-refresh broadcast only ever fires from a successful
@@ -303,7 +303,7 @@ describe("Profile — avatar upload", () => {
     });
     const { container } = render(<Profile />);
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, heicFile());
+    await selectFile(fileInputs(container).library, heicFile());
 
     expect(await screen.findByText("Your photo was updated.")).toBeInTheDocument();
     // The "Remove photo" action only ever renders once avatar_version is set.
@@ -327,7 +327,7 @@ describe("Profile — avatar upload", () => {
       </>,
     );
     await screen.findByRole("heading", { name: "Megan" });
-    await selectFile(container, fileInputs(container).library, heicFile());
+    await selectFile(fileInputs(container).library, heicFile());
 
     await waitFor(() => expect(received).toEqual(["broadcast-me.webp"]));
   });

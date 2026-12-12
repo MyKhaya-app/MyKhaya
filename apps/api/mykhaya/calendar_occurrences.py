@@ -19,12 +19,19 @@ import calendar as month_calendar
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mykhaya.models import CalendarEvent, CalendarEventException, RecurrencePattern
+from mykhaya.location.snapshot import effective_location
+from mykhaya.models import (
+    CalendarEvent,
+    CalendarEventException,
+    LocationMode,
+    RecurrencePattern,
+)
 
 MAX_RANGE_DAYS = 93
 
@@ -55,6 +62,11 @@ class EffectiveOccurrence:
     # overridden and that list is authoritative for it.
     member_ids_override: list[uuid.UUID] | None
     is_overridden: bool
+    # Location Services: the selected place behind location_text (None for a
+    # manual/legacy location) and, for an occurrence with an exception row,
+    # how its location relates to the series (mykhaya.location.snapshot).
+    location_snapshot: dict[str, Any] | None = None
+    location_mode: LocationMode | None = None
 
 
 def all_day_occurrence_covers_date(occurrence: EffectiveOccurrence, calendar_date: date) -> bool:
@@ -118,7 +130,9 @@ def _effective(
             reminder_minutes=event.reminder_minutes,
             member_ids_override=None,
             is_overridden=False,
+            location_snapshot=event.location_snapshot,
         )
+    location = effective_location(event.location_text, event.location_snapshot, exception)
     return EffectiveOccurrence(
         occurrence_start=canonical_start,
         start_at=_coalesce(exception.start_at, canonical_start),
@@ -126,7 +140,7 @@ def _effective(
         title=_coalesce(exception.title, event.title),
         description=_coalesce(exception.description, event.description),
         is_all_day=_coalesce(exception.is_all_day, event.is_all_day),
-        location_text=_coalesce(exception.location_text, event.location_text),
+        location_text=location.text,
         calendar_id=_coalesce(exception.calendar_id, event.calendar_id),
         label_id=_coalesce(exception.label_id, event.label_id),
         reminder_minutes=_coalesce(exception.reminder_minutes, event.reminder_minutes),
@@ -136,6 +150,8 @@ def _effective(
             else None
         ),
         is_overridden=True,
+        location_snapshot=location.snapshot,
+        location_mode=location.mode,
     )
 
 

@@ -93,7 +93,20 @@ type SyslogSettings = {
   last_successful_delivery: string | null;
   last_error: string | null;
   dropped_count: number;
+  // Decision D-13: the deployment's private service network allowlist.
+  allowed_networks?: { status: "missing" | "invalid" | "configured"; networks: string[] };
 };
+
+function syslogAllowlistNote(value: SyslogSettings["allowed_networks"]): string {
+  if (!value) return "";
+  if (value.status === "configured") {
+    return `Must resolve inside this environment's allowed private networks: ${value.networks.join(", ")}.`;
+  }
+  if (value.status === "invalid") {
+    return "MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS is invalid in this environment, so forwarding is refused until it is corrected.";
+  }
+  return "MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS is not set in this environment, so the destination is not restricted. Set it in deployment configuration.";
+}
 type SyslogDiagnostics = {
   events_seen: number;
   events_queued: number;
@@ -1140,6 +1153,14 @@ export default function PlatformSettingsPage() {
                                 <label htmlFor={`${ids}-host`}>Host</label>
                                 <input id={`${ids}-host`} className="pccs-in" value={syslogDraft.host} aria-invalid={Boolean(syslogErrors.host)} onChange={(event) => updateSyslog({ host: event.target.value })} />
                                 {syslogErrors.host && <p className="pccs-field-error" role="alert">{syslogErrors.host}</p>}
+                                {syslog.allowed_networks && (
+                                  <p
+                                    className={syslog.allowed_networks.status === "configured" ? "pccs-hint" : "pccs-hint pccs-hint-warn"}
+                                    data-testid="syslog-allowlist"
+                                  >
+                                    {syslogAllowlistNote(syslog.allowed_networks)}
+                                  </p>
+                                )}
                               </div>
                               <div className="pccs-f">
                                 <label htmlFor={`${ids}-port`}>Port</label>

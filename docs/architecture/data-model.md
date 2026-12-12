@@ -43,3 +43,10 @@ Home Admin is the full household-administration profile. Partner receives ordina
 Migration `0006_household_relationships` maps legacy owner/administrator memberships to Home Admin. All other historical roles become `review_required`; personal relationships are not guessed. Existing memberships, invitations, Calendar data and feature overrides are preserved, and the migration has a downgrade path.
 
 Managed Child profiles store an age band rather than a full date of birth and have explicit guardian assignments to active Home Admin or Partner memberships. They have no adult invitation or authentication identity. Permission, age-band, guardian and transition-review changes require confirmation, reason and audit. Anonymisation revokes access and replaces identifying account fields.
+
+## Location Services
+
+- `calendar_events.location_snapshot` (JSONB, nullable): the place chosen from search behind `location_text` — name, address, coordinates, coarse precision, provider, opaque provider reference, attribution source ids and selection time. Never a raw provider payload or query. Checked by a database constraint (object, approved provider, coordinates in range, at most 4 KiB).
+- `calendar_event_exceptions.location_mode` (`inherit` | `replace` | `clear`, default `inherit`) and `location_snapshot`: how one recurring occurrence's location relates to its series (decision D-8). Legacy rows with a label read as `replace`. Constraints: `clear` carries neither label nor snapshot; `inherit` carries no snapshot.
+
+See [Location Services](location-services.md) §8.

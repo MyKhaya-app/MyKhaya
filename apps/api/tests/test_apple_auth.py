@@ -25,6 +25,8 @@ from mykhaya.config import Settings
 
 def apple_settings(private_key: str | None = None, **overrides: Any) -> Settings:
     if private_key is None:
+        # Apple Sign In client secrets use ES256 with a provider-required P-256 key.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         private = ec.generate_private_key(ec.SECP256R1())
         private_key = private.private_bytes(
             serialization.Encoding.PEM,
@@ -45,6 +47,8 @@ def apple_settings(private_key: str | None = None, **overrides: Any) -> Settings
 
 
 def signing_material() -> tuple[str, dict[str, Any]]:
+    # Apple identity-token fixtures must remain ES256/P-256 compatible.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     private = ec.generate_private_key(ec.SECP256R1())
     private_pem = private.private_bytes(
         serialization.Encoding.PEM,

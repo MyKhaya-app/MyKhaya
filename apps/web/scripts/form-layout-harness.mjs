@@ -97,6 +97,63 @@ async function inspect(page, profile, extra = {}) {
 // assertions about the interactive state itself.
 const SCENARIOS = [
   {
+    // Location Services Release B: the location field with a chosen place,
+    // then in search mode (no server here, so the "unavailable" state).
+    fixture: "location-field",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const checks = [];
+      if (!(await sheet.getByText("Place: Riverside", { exact: false }).isVisible())) checks.push("Chosen place card not shown");
+      for (const name of ["Change", /Remove place/, "Use the series location"]) {
+        const button = sheet.getByRole("button", { name, exact: typeof name === "string" });
+        const box = await button.boundingBox();
+        if (!box || box.height < 44) checks.push(`${name} is not a 44px target`);
+      }
+      await measure("chosen-place", checks);
+      await sheet.getByRole("button", { name: "Change", exact: true }).click();
+      const searchChecks = [];
+      if (!(await sheet.getByRole("combobox").count())) searchChecks.push("Search mode did not make the field a combobox");
+      await sheet.getByText("Place search isn't available right now", { exact: false }).waitFor({ timeout: 5000 }).catch(() => searchChecks.push("Unavailable message not shown"));
+      await measure("search-unavailable", searchChecks);
+    },
+  },
+  {
+    fixture: "event-map-place",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const checks = [];
+      const links = sheet.locator("a.event-view-map-link");
+      if (await links.count() !== 2) checks.push("Expected two map links");
+      const apple = await links.nth(0).getAttribute("href");
+      if (!apple || !new URL(apple).searchParams.get("ll")) checks.push("Apple Maps link does not use the place coordinates");
+      if (!(await sheet.getByRole("link", { name: "© OpenStreetMap contributors" }).isVisible())) checks.push("Data credit not visible");
+      await measure("chosen-place", checks, { scrollToEnd: true });
+    },
+  },
+  {
+    // Location Services Release A: map links in the event view. Geometry is
+    // measured by the inspector; these checks cover the links themselves.
+    fixture: "event-map-links",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const checks = [];
+      const links = sheet.locator("a.event-view-map-link");
+      if (await links.count() !== 2) checks.push("Expected Apple Maps and Google Maps links");
+      for (const [index, host] of [[0, "maps.apple.com"], [1, "www.google.com"]]) {
+        const link = links.nth(index);
+        const href = await link.getAttribute("href");
+        if (!href || new URL(href).host !== host || !href.startsWith("https://")) checks.push(`Link ${index + 1} is not a fixed HTTPS ${host} URL`);
+        if (await link.getAttribute("target") !== "_blank") checks.push(`Link ${index + 1} does not open outside the page`);
+        const box = await link.boundingBox();
+        if (!box || box.height < 44 || box.width < 44) checks.push(`Link ${index + 1} is smaller than 44x44`);
+        await link.focus();
+        if (!(await link.evaluate((element) => element === document.activeElement))) checks.push(`Link ${index + 1} is not keyboard reachable`);
+      }
+      if (!(await sheet.getByText("isn't a verified address", { exact: false }).isVisible())) checks.push("Unverified-location hint is not visible");
+      await measure("long-location", checks, { scrollToEnd: true });
+    },
+  },
+  {
     fixture: "copy-event",
     async run(page, measure) {
       const sheet = page.locator(".bottom-sheet");

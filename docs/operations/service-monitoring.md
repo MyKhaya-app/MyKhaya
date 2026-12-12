@@ -79,6 +79,35 @@ raise an alert.
    suspect the database or a migration mismatch: `/api/v1/health/ready`
    reports schema drift.
 
+## Location Services (Photon)
+
+Two components (docs/architecture/location-services.md §11.2):
+`location.photon` (PCC only) and `location.lookup` (the only one mapped to
+the public **Location Services** row). Both start *PCC only: awaiting live
+validation* and report Not applicable until the `location_search` feature is
+on (Modules & Features), the provider is switched on in PCC → Settings →
+Location Services, and the Owner has set a Photon destination there that is
+inside `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` (`common.env`; see
+service-configuration-contracts.md). The check's Not applicable reason names
+which of these is missing.
+
+- **Commissioning.** From the deployed DEV API *and* scheduler containers,
+  confirm representative searches, then watch three consecutive healthy
+  scheduled `location.photon` and `location.lookup` observations. Use DEV
+  fault injection on `location.photon` to prove `location.lookup` follows it
+  and recovers. Only then tick "Affects the public status page" on
+  `location.lookup` (audited). Never on `location.photon`.
+- **Emergency switch.** PCC → Settings → Location Services → untick "Use
+  the private provider" (or turn Location search off in Modules & Features).
+  Searches stop on the next request; manual entry and saved places are
+  unaffected. `location.lookup` then reports Not applicable.
+- **Disabling during an automated incident (decision D-3).** Switching
+  Location Services off does not resolve an open automated Location Services
+  incident; resolve it manually in Status & Incidents with a reason.
+- **Provider outage.** Calendar keeps working with manual entry. Check the
+  private route and the Photon host; the circuit breaker (per API process,
+  three failures in a minute, 60 s open) limits traffic meanwhile.
+
 ## Adding a new external dependency
 
 1. Write a read-only check in `apps/api/mykhaya/monitoring/checks.py`. Prefer

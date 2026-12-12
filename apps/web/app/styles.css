@@ -5902,6 +5902,157 @@ body.sheet-open {
   display: flex;
   gap: 0.5rem;
 }
+/* Location Services Release A: "search in maps" links under an event's
+   location (docs/architecture/location-services.md). Base rules only: the
+   pills wrap within the sheet at every width, so no breakpoint is needed and
+   the mobile/native geometry is unchanged elsewhere. Tokens only, so Classic
+   and seasonal themes apply as they do to every other control. */
+.event-view-map {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.event-view-map-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.event-view-map-link {
+  align-items: center;
+  background: var(--colour-sage-soft);
+  border-radius: 999px;
+  color: var(--colour-sage-dark);
+  display: inline-flex;
+  font-size: var(--font-small);
+  font-weight: 700;
+  gap: 0.4rem;
+  max-width: 100%;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 1rem;
+  text-decoration: none;
+}
+.event-view-map-hint {
+  color: var(--colour-muted);
+  font-size: var(--font-small);
+  line-height: 1.45;
+  margin: 0;
+}
+.event-view-map-address {
+  color: var(--colour-muted);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.event-view-map-attribution,
+.location-field-attribution {
+  font-size: var(--font-micro);
+  margin: 0;
+}
+.event-view-map-attribution a,
+.location-field-attribution a {
+  color: var(--colour-muted);
+}
+/* Location Services Release B: the Calendar location field. Base rules only,
+   contained by the shared form layout at every width; tokens only. */
+.location-field {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.location-field-input {
+  align-items: center;
+  display: flex;
+  min-width: 0;
+  position: relative;
+}
+.location-field-icon {
+  color: var(--colour-muted);
+  left: 0.85rem;
+  pointer-events: none;
+  position: absolute;
+}
+.location-field-input input {
+  /* Same weight as every other shared form field (.form-field > input).
+     Deliberately no text size here: the mobile 16px anti-zoom rule must keep
+     applying (styles-location-input-zoom.test.ts). */
+  font-weight: 700;
+  min-width: 0;
+  padding-left: 2.4rem;
+  width: 100%;
+}
+.location-field-search {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.location-field-note,
+.location-field-status {
+  color: var(--colour-muted);
+  font-size: var(--font-small);
+  line-height: 1.45;
+  margin: 0;
+}
+.location-field-results {
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgb(31 41 51 / 10%);
+  display: grid;
+  list-style: none;
+  margin: 0;
+  min-width: 0;
+  padding: 0.25rem;
+}
+.location-field-result {
+  border-radius: 10px;
+  cursor: pointer;
+  display: grid;
+  gap: 0.15rem;
+  min-height: 44px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.55rem 0.75rem;
+}
+.location-field-result span {
+  color: var(--colour-muted);
+  font-size: var(--font-small);
+}
+.location-field-result.active,
+.location-field-result:hover {
+  background: var(--colour-sage-soft);
+}
+.location-field-approximate {
+  font-style: italic;
+}
+.location-field-place {
+  background: var(--colour-sage-soft);
+  border-radius: 14px;
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.75rem 0.9rem;
+}
+.location-field-place-text {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.location-field-place-text span {
+  color: var(--colour-muted);
+  font-size: var(--font-small);
+}
+.location-field-place-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+.location-field-action {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
+  justify-self: start;
+  min-height: 44px;
+}
 .event-view-people {
   display: grid;
   gap: 0.6rem;

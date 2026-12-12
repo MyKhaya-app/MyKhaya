@@ -324,7 +324,10 @@ Apple private-key mounts. It must not receive PostgreSQL administrator or
 migration passwords. SMTP, Web Push and FCM stay because the Control Centre
 reports their status and sends test messages from the API process. APNs is
 worker-only, and the external watchdog URL is scheduler-only (PCC's manual
-single-check runs never ping it).
+single-check runs never ping it). Location Services: the API-only limits
+`MYKHAYA_LOCATION_SELECTION_TTL_SECONDS` and `MYKHAYA_LOCATION_MAX_*`. The
+Photon destination is a PCC setting (decision D-13), not an environment
+variable.
 
 ### Worker
 
@@ -336,6 +339,9 @@ watchdog needs only `MYKHAYA_MONITORING_ENABLED`. Mounts: legal-evidence storage
 and the field keyrings only.
 
 ### Scheduler
+
+Location Services monitoring reads the same PCC-stored Photon destination and
+`common.env` allowlist as the API (no credential, no scheduler-specific value).
 
 Requires application DB and Redis URLs, scheduled-task and monitoring settings,
 and the field keyrings. Stage 2 proved the Stripe webhook IP sync needs no Stripe
@@ -398,7 +404,8 @@ must not inherit developer or deployment `.env` files or production key mounts.
 - `compose`: Compose interpolation only (bind address, ports, proxy CIDRs, admin
   networks, locale, key host directories). Non-secret; never loaded into a container.
 - `common`: values api, worker and scheduler must agree on (field-key policy and
-  file paths, Driveway encryption flags, monitoring enabled).
+  file paths, Driveway encryption flags, monitoring enabled, and the private
+  service network allowlist below).
 - `api`, `worker`, `scheduler`, `migrate`, `postgres`: as described above.
 - `test`: not in the DEV root. The test service loads the tracked synthetic
   `.env.dev.test.example`, whose hosts exist only in the isolated test stack.
@@ -417,6 +424,51 @@ and the worker/scheduler `volumes`. Key-level `!reset` is not used: Compose
 ignores it when an intermediate file (here `compose.dev.yml`) also touches the
 same mapping, which was confirmed during Stage 3A and would have left the
 interpolated database URL in place.
+
+## Private service network allowlist (decision D-13)
+
+`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` bounds where PCC-managed private
+integrations may point: today the Location Services Photon server and the
+central syslog/Graylog destination. Each destination, with its own protocol,
+port, TLS and authentication settings, stays managed in PCC; this list is
+deployment-controlled and shown read-only in PCC.
+
+- **Where:** `common.env` only, in each environment (DEV and PROD set their own
+  values). The contract refuses it in `api.env`, `worker.env`,
+  `scheduler.env`, `migrate.env` and `compose.env`, so the API and the
+  monitoring runner can never disagree about it.
+- **Format:** a JSON array of private CIDR networks, for example
+  `["10.255.0.0/24"]` (synthetic). Only RFC 1918, `100.64.0.0/10` and IPv6
+  `fc00::/7` ranges are accepted; one public, loopback, link-local or malformed
+  entry makes the whole list invalid. Real networks are private operational
+  information: never commit them.
+- **Missing:** Photon stays disabled. Central syslog keeps its previous,
+  unrestricted behaviour, and PCC Settings → Central logging shows a warning.
+- **Invalid:** both fail closed: Photon is disabled and syslog forwarding is
+  refused until the value is corrected.
+- **Set:** PCC refuses Photon or syslog destinations outside it, and syslog
+  delivery resolves the host once, requires every address to be inside the
+  list and connects to the checked address (TLS still verifies the configured
+  host name).
+
+Safe upgrade sequence for each environment:
+
+1. Note the central syslog host currently set in PCC and the private Photon
+   server address. Choose the smallest private networks covering both.
+2. Add `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` to `common.env` and run
+   `service_env_contract.py` for the profile; it must pass.
+3. Deploy. Deploying the new code before step 2 is also safe: Photon stays off
+   and Graylog keeps forwarding unchanged.
+4. In PCC Settings → Central logging, confirm the note lists the networks and
+   use **Send test**. If the test fails because the destination is outside the
+   list, correct the list (not the Graylog host) and redeploy.
+5. As the Owner, set the Photon protocol, private IP address and port in PCC
+   Settings → Location Services, then run the `location.photon` check in PCC
+   Health.
+
+Rollback: removing the variable returns syslog to unrestricted forwarding and
+disables Photon; no data changes. No Docker, NetBird or firewall change is
+involved.
 
 ## Stage 2 isolated runtime verification
 

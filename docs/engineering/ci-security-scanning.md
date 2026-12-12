@@ -183,6 +183,52 @@ or line. A recurrence of that kind is a new finding and follows
 - A new synthetic literal that Gitleaks flags gets its own fingerprint and
   rationale in the same change, never a broader exclusion.
 
+## Semgrep cryptographic fixture triage
+
+The Semgrep `p/owasp-top-ten` registry rules are resolved at scan time. On
+2026-12-11, the exact pinned image digest
+`sha256:65dcd4408adda7c183a6b4550cb1e9b19f7f627a6fbb7e0559bd466bedc44d7b`
+and the unchanged CI command reported zero findings for the pre-housekeeping
+commit. On 2026-12-12, the same image digest, command and unchanged affected
+files reported twelve cryptographic findings. The changed input was therefore
+the upstream registry ruleset, not application code or the scanner image.
+
+The twelve findings are synthetic test fixtures. Nine remain as exact,
+line-scoped suppressions because P-256 is required for Apple Sign In ES256 and
+APNs signing, and is also required by fixtures that validate the Apple P-256
+configuration contract:
+
+| File | Lines | Disposition |
+|---|---:|---|
+| `apps/api/tests/test_apple_auth.py` | 29, 51 | Preserve P-256 for Apple client-secret and identity-token ES256 fixtures; line-scoped `insufficient-ec-key-size` suppressions. |
+| `apps/api/tests/test_apple_private_key_config.py` | 15, 110 | Preserve P-256 for valid Apple PEM and encrypted-P-256 rejection fixtures; line-scoped `insufficient-ec-key-size` suppressions. |
+| `apps/api/tests/test_auth_providers.py` | 29 | Preserve P-256 for the enabled Apple provider configuration fixture; line-scoped `insufficient-ec-key-size` suppression. |
+| `apps/api/tests/test_dev_secrets_roles.py` | 35 | Preserve P-256 while testing role-scoped Apple secret loading; line-scoped `insufficient-ec-key-size` suppression. |
+| `apps/api/tests/test_native_push.py` | 26 | Preserve P-256 for APNs ES256 bearer signing; line-scoped `insufficient-ec-key-size` suppression. |
+| `apps/api/tests/test_process_roles.py` | 51 | Preserve P-256 while testing Apple credential isolation; line-scoped `insufficient-ec-key-size` suppression. |
+| `apps/api/tests/test_secret_registry.py` | 73 | Preserve P-256 for the APNs secret-registry fixture; line-scoped `insufficient-ec-key-size` suppression. |
+
+The three RSA-2048 fixtures had no exact compatibility requirement. They are
+now RSA-3072 fixtures, so they require no Semgrep suppression:
+
+| File | Lines | Disposition |
+|---|---:|---|
+| `apps/api/tests/test_apple_private_key_config.py` | 28 | Upgraded to RSA-3072; the Apple negative test still rejects a valid non-EC key without weakening validation. |
+| `apps/api/tests/test_native_push_fcm.py` | 37 | Upgraded to RSA-3072; FCM's RS256 assertion path has no 2048-bit requirement. |
+| `apps/api/tests/test_secret_registry.py` | 79 | Upgraded to RSA-3072; the registry test requires only a valid FCM PEM fixture. |
+
+These suppressions do not apply to production code, files, directories or the
+rules generally. They do not alter key validation, signing, provider
+configuration, negative assertions or fail-closed behaviour.
+
+The Semgrep scan also emitted three timeout warnings while still completing
+successfully: two in `models.py` and one in `routers/platform.py`. Both the CI
+workflow and `make security-check` now use `--timeout 20`, which gives the
+affected rules more analysis time without excluding files, rules or findings.
+The next security run must confirm that all three warnings disappear; any
+remaining timeout is recorded rather than treated as proof of complete
+coverage.
+
 ## Container health checks
 
 Checkov `CKV_DOCKER_2` requires a `HEALTHCHECK` in every Dockerfile. A health

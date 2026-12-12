@@ -30,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
-from mykhaya import driveway_mot
+from mykhaya import driveway_mot, private_networks
 from mykhaya.auth_providers import external_auth_provider_status, external_auth_provider_statuses
 from mykhaya.avatars.storage import get_avatar_storage
 from mykhaya.billing.client import StripeRequestError, StripeUnavailableError, call_stripe
@@ -395,6 +395,9 @@ from mykhaya.syslog_forwarding import (
     SyslogConfig,
     current_dispatcher,
     syslog_config_from_platform_value,
+)
+from mykhaya.syslog_forwarding import (
+    destination_problem as syslog_destination_problem,
 )
 from mykhaya.themes import clear_user_theme_preferences
 from mykhaya.tools.home_migration import (
@@ -6953,11 +6956,14 @@ async def syslog_settings(
     row = await _syslog_row(db)
     config = syslog_config_from_platform_value(row.value if row else {}, settings.environment)
     dispatcher = current_dispatcher()
-    return config.public_dict(
-        last_success=dispatcher.last_successful_delivery if dispatcher else None,
-        last_error=dispatcher.last_error if dispatcher else None,
-        dropped_count=dispatcher.dropped_count if dispatcher else 0,
-    )
+    return {
+        **config.public_dict(
+            last_success=dispatcher.last_successful_delivery if dispatcher else None,
+            last_error=dispatcher.last_error if dispatcher else None,
+            dropped_count=dispatcher.dropped_count if dispatcher else 0,
+        ),
+        "allowed_networks": private_networks.policy(settings).public(),
+    }
 
 
 @router.get("/logging/syslog/diagnostics")
@@ -6997,6 +7003,11 @@ async def update_syslog_settings(
     require_recent_auth(context, settings)
     value = body.model_dump(exclude={"reason", "confirmed"})
     config = SyslogConfig.from_value(value, settings.environment)
+    network_policy = private_networks.policy(settings)
+    if config.enabled and config.host:
+        problem = await syslog_destination_problem(config, network_policy)
+        if problem is not None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, problem)
     row = await _syslog_row(db)
     previous = row.value.get("value") if row else {"enabled": False}
     if row is None:
@@ -7018,7 +7029,7 @@ async def update_syslog_settings(
         new=config.public_dict(),
     )
     await db.commit()
-    return config.public_dict()
+    return {**config.public_dict(), "allowed_networks": network_policy.public()}
 
 
 @router.post("/logging/syslog/test")

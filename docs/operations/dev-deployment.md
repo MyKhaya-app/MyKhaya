@@ -110,6 +110,15 @@ If a newly required setting is reported, compare `.env.dev.example` with `.env`,
 setting, and rerun `make dev-update`. A non-fast-forward update stops before deployment
 and must be investigated rather than merged on the server.
 
+**Private service network allowlist (Location Services Release B onward).**
+`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS` is optional at deploy time and goes in
+`common.env` (service-env mode) or `.env` (legacy mode). Until it is set, Location
+Services' Photon stays disabled and central syslog/Graylog forwarding is unchanged. Follow
+the safe upgrade sequence in
+[service-configuration-contracts.md](service-configuration-contracts.md#private-service-network-allowlist-decision-d-13):
+include the Graylog destination already in use, deploy, send a syslog test from PCC, then
+set the Photon destination in PCC as the Owner.
+
 ## Logs and health checks
 
 ```sh

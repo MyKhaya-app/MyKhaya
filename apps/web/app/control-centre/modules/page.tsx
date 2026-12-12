@@ -48,7 +48,9 @@ const lifecycleTone: Record<string, CcBadgeTone> = {
 // (no Home override, ADR 0015), managed in detail under Platform → Themes.
 function moduleType(module: ModuleState): string {
   if (module.key === "notifications") return "Infrastructure";
-  if (module.key === "external_sharing") return "Calendar capability";
+  if (module.key === "external_sharing" || module.key === "location_search") {
+    return "Calendar capability";
+  }
   if (module.key === "app_themes") return "Platform capability";
   return "Family module";
 }

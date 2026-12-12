@@ -264,6 +264,23 @@ MODULES: tuple[ModuleDefinition, ...] = (
         home_admin_manageable=False,
         home_override_allowed=False,
     ),
+    ModuleDefinition(
+        FeatureKey.location_search.value,
+        "Location search",
+        "Search for places and addresses in the Calendar location field. Manual "
+        "location entry always remains available.",
+        "Calendar",
+        # Seeded disabled; the Owner enables it in PCC once the deployment and
+        # private search provider are verified (docs/architecture/location-services.md).
+        ReleaseState.internal,
+        False,
+        None,
+        dependencies=("calendar",),
+        route="/calendar",
+        # A Calendar capability available on every Calendar-eligible plan
+        # (decision D-4), not a separate Home module.
+        home_admin_manageable=False,
+    ),
 )
 
 MODULE_BY_ID = {module.id: module for module in MODULES}

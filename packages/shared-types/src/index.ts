@@ -102,6 +102,55 @@ export interface EventLabelUsage {
   event_count: number;
 }
 
+// Location Services (docs/architecture/location-services.md). A selected
+// place behind an event's location label; never client-supplied coordinates.
+export interface LocationAttribution {
+  text: string;
+  url: string;
+}
+
+export interface LocationSnapshot {
+  name: string;
+  address: string | null;
+  latitude: number;
+  longitude: number;
+  precision: "exact" | "approximate" | "unknown";
+  provider: "photon" | "geoapify";
+  attribution: LocationAttribution[];
+}
+
+// How a save treats the location field. Omitted = the legacy behaviour.
+export type LocationIntent = "unchanged" | "manual" | "select" | "clear" | "reset";
+export type LocationMode = "inherit" | "replace" | "clear";
+
+export interface LocationAvailability {
+  available: boolean;
+  min_query_length: number;
+  debounce_ms: number;
+  max_results: number;
+  coverage: string;
+  attribution: LocationAttribution[];
+}
+
+export interface LocationSearchResult {
+  // Short-lived, server-held reference: send it back as
+  // EventPayload.location_selection with location_intent "select".
+  reference: string;
+  name: string;
+  address: string | null;
+  country: string | null;
+  precision: "exact" | "approximate" | "unknown";
+  latitude: number;
+  longitude: number;
+}
+
+export interface LocationSearchResponse {
+  state: "ok" | "no_results" | "unavailable" | "rate_limited";
+  results: LocationSearchResult[];
+  attribution: LocationAttribution[];
+  retry_after: number | null;
+}
+
 export interface EventOccurrence {
   occurrence_id: string;
   event_id: string;
@@ -113,6 +162,9 @@ export interface EventOccurrence {
   timezone: string;
   description: string | null;
   location_text: string | null;
+  location_snapshot?: LocationSnapshot | null;
+  // Recurring occurrences with their own exception row only.
+  location_mode?: LocationMode | null;
   label: EventLabel | null;
   // This event's calendar's own colour — what it renders as when `label` is
   // null. A category's colour always takes precedence when one is set; this
@@ -151,6 +203,8 @@ export interface EventPayload {
   is_all_day: boolean;
   description?: string | null;
   location_text?: string | null;
+  location_intent?: LocationIntent;
+  location_selection?: string | null;
   label_id?: string | null;
   // Omitted defaults to the Home's primary calendar — see
   // HomeCalendar.commercial_access. Targeting a read-only-due-to-plan
@@ -310,6 +364,10 @@ export interface EventReuseSuggestion {
   calendar_id: string;
   label_id: string | null;
   reminder_minutes: number | null;
+  // Previous-event reuse of a chosen place (LOC-009): display snapshot plus
+  // the server-held selection reference to save it with (intent "select").
+  location_snapshot?: LocationSnapshot | null;
+  location_selection?: string | null;
 }
 
 export interface EventReuseSuggestionListResponse {
@@ -448,7 +506,8 @@ export type FeatureKey =
   | "notifications"
   | "external_sharing"
   | "nudges"
-  | "driveway";
+  | "driveway"
+  | "location_search";
 
 export type ProductUsagePlatform = "web" | "ios" | "android";
 export type ProductUsageModule =

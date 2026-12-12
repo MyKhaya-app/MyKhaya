@@ -22,6 +22,8 @@ from mykhaya.notifications.push import ApnsConfig, ApnsPermanentError, send_apns
 
 
 def _private_key_pem() -> str:
+    # APNs bearer tokens require ES256 with an Apple P-256 signing key.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     key = ec.generate_private_key(ec.SECP256R1())
     return key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
 

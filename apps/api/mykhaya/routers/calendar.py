@@ -37,8 +37,18 @@ from mykhaya.entitlements import (
     require_within_limit,
     retained_member_id,
 )
-from mykhaya.features import require_feature
+from mykhaya.features import is_feature_enabled, require_feature
 from mykhaya.household_permissions import Capability, capabilities_for, require_capability
+from mykhaya.location import service as location_service
+from mykhaya.location.snapshot import (
+    LocationChangeError,
+    LocationSnapshot,
+    effective_location,
+    exception_mode,
+    resolve_event_location,
+    resolve_occurrence_location,
+    snapshot_public,
+)
 from mykhaya.models import (
     CalendarEvent,
     CalendarEventActivity,
@@ -50,6 +60,7 @@ from mykhaya.models import (
     HomeCalendar,
     HouseholdRelationship,
     Invitation,
+    LocationMode,
     Membership,
     ProductUsageEventName,
     ProductUsageModule,
@@ -662,6 +673,54 @@ async def _calendar_color_map(db: AsyncSession, group_id: uuid.UUID) -> dict[uui
     return {row.id: row.color for row in rows}
 
 
+async def _selected_location(
+    db: AsyncSession,
+    settings: Settings,
+    home_id: uuid.UUID,
+    auth: AuthContext,
+    intent: str | None,
+    reference: str | None,
+) -> LocationSnapshot | None:
+    """The place behind a search selection, resolved server-side (never from
+    client coordinates) and only for the same person and Home within the
+    selection's lifetime. None unless the intent is 'select'."""
+    if intent != "select":
+        return None
+    if not await is_feature_enabled(db, FeatureKey.location_search, home_id):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": "location_search_unavailable", "message": "Location search isn't available."},
+        )
+    try:
+        selected = await location_service.resolve_selection(
+            settings, reference, actor_id=str(auth.user.id), home_id=str(home_id)
+        )
+    except location_service.SelectionUnavailableError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            {
+                "code": "location_selection_unavailable",
+                "message": "We couldn't use that place right now. Save it as text or try again.",
+            },
+        ) from None
+    if selected is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            {
+                "code": "location_selection_expired",
+                "message": "That place selection has expired. Search again.",
+            },
+        )
+    return selected
+
+
+def _location_change_error(exc: LocationChangeError) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        {"code": "location_change_invalid", "message": str(exc)},
+    )
+
+
 def _own_occurrence(event: CalendarEvent) -> EffectiveOccurrence:
     """The base event's own definition, expressed as a (never-overridden)
     EffectiveOccurrence — for the handful of call sites (create_event,
@@ -681,6 +740,7 @@ def _own_occurrence(event: CalendarEvent) -> EffectiveOccurrence:
         reminder_minutes=event.reminder_minutes,
         member_ids_override=None,
         is_overridden=False,
+        location_snapshot=event.location_snapshot,
     )
 
 
@@ -702,6 +762,8 @@ def _occurrence(
         timezone=event.timezone,
         description=effective.description,
         location_text=effective.location_text,
+        location_snapshot=snapshot_public(effective.location_snapshot),
+        location_mode=effective.location_mode.value if effective.location_mode else None,
         label=_to_label_response(label),
         calendar_color=calendar_color,
         member_ids=(
@@ -1381,6 +1443,7 @@ async def event_suggestions(
     limit: int = Query(default=5, ge=1, le=5),
     auth: AuthContext = Depends(auth_context),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> EventReuseSuggestionListResponse:
     """Return a small, permission-filtered history for the Add Event title field."""
     membership = await require_capability(home_id, Capability.calendar_view, auth, db)
@@ -1445,6 +1508,7 @@ async def event_suggestions(
     )
     seen: set[tuple[object, ...]] = set()
     items: list[EventReuseSuggestion] = []
+    reuse_places = await is_feature_enabled(db, FeatureKey.location_search, home_id)
     for event in ranked:
         duration_seconds = int((event.end_at - event.start_at).total_seconds())
         fingerprint = (
@@ -1461,6 +1525,17 @@ async def event_suggestions(
         if fingerprint in seen:
             continue
         seen.add(fingerprint)
+        # The caller may view this event (filters above), so its saved place
+        # may be reused: as a server-held selection reference, never as
+        # coordinates the client could alter.
+        place = snapshot_public(event.location_snapshot) if reuse_places else None
+        reference = (
+            await location_service.reuse_selection(
+                settings, str(auth.user.id), str(home_id), event.location_snapshot
+            )
+            if place is not None
+            else None
+        )
         items.append(
             EventReuseSuggestion(
                 source_event_id=event.id,
@@ -1474,6 +1549,8 @@ async def event_suggestions(
                 calendar_id=event.calendar_id,
                 label_id=event.label_id,
                 reminder_minutes=event.reminder_minutes,
+                location_snapshot=place if reference else None,
+                location_selection=reference,
             )
         )
         if len(items) >= limit:
@@ -1694,6 +1771,20 @@ async def create_event(
     if len(requested_members) > 1:
         await require_entitlement(db, home_id, "events.shared.enabled")
 
+    selected = await _selected_location(
+        db, settings, home_id, auth, body.location_intent, body.location_selection
+    )
+    try:
+        location = resolve_event_location(
+            intent=body.location_intent,
+            requested_text=body.location_text,
+            current_text=None,
+            current_snapshot=None,
+            selected=selected,
+        )
+    except LocationChangeError as exc:
+        raise _location_change_error(exc) from None
+
     event = CalendarEvent(
         group_id=home_id,
         calendar_id=calendar_row.id,
@@ -1704,7 +1795,8 @@ async def create_event(
         end_at=end_at,
         is_all_day=body.is_all_day,
         timezone=body.timezone,
-        location_text=body.location_text,
+        location_text=location.text,
+        location_snapshot=location.snapshot,
         # A missing event reminder remains NULL. The notification scanner
         # resolves the attendee's current personal default at delivery time;
         # it must not copy one person's preference into shared event state.
@@ -1762,6 +1854,8 @@ async def create_event(
         group_id=home_id,
         event_key=f"calendar-event-created:{event.id}",
     )
+    if selected is not None:
+        await location_service.record_selection_saved(settings)
 
     label = await db.get(CalendarEventLabel, event.label_id) if event.label_id else None
     return _occurrence(event, _own_occurrence(event), label, requested_members, calendar_row.color)
@@ -1905,6 +1999,10 @@ async def copy_event(
             is_all_day=source.is_all_day,
             timezone=source.timezone,
             location_text=source.location_text,
+            # The source's selected place travels with the copy (same Home,
+            # source visible, destination writable — checked above). No
+            # provider request is made.
+            location_snapshot=source.location_snapshot,
             reminder_minutes=source.reminder_minutes,
             recurrence=RecurrencePattern.none,
             recurrence_interval=1,
@@ -2133,6 +2231,9 @@ async def _apply_occurrence_edit(
     body: EventUpdate,
     start_at: datetime,
     end_at: datetime,
+    selected: LocationSnapshot | None,
+    *,
+    clear_allowed: bool,
 ) -> EventOccurrence:
     """ "This occurrence only": create/update a CalendarEventException for
     body.occurrence_start (already validated by the caller as a real
@@ -2154,6 +2255,23 @@ async def _apply_occurrence_edit(
         )
         .with_for_update()
     )
+    live_exception = (
+        existing_exception
+        if existing_exception is not None and not existing_exception.is_deleted
+        else None
+    )
+    try:
+        location = resolve_occurrence_location(
+            intent=body.location_intent,
+            requested_text=body.location_text,
+            series_text=event.location_text,
+            series_snapshot=event.location_snapshot,
+            existing=live_exception,
+            selected=selected,
+            clear_allowed=clear_allowed,
+        )
+    except LocationChangeError as exc:
+        raise _location_change_error(exc) from None
 
     title = " ".join(body.title.strip().split())
     base_members = (
@@ -2169,7 +2287,10 @@ async def _apply_occurrence_edit(
             and existing_exception.start_at == start_at
             and existing_exception.end_at == end_at
             and existing_exception.is_all_day == body.is_all_day
-            and existing_exception.location_text == body.location_text
+            and exception_mode(existing_exception.location_mode, existing_exception.location_text)
+            == location.mode
+            and existing_exception.location_text == location.text
+            and existing_exception.location_snapshot == location.snapshot
             and existing_exception.label_id == body.label_id
             and existing_exception.reminder_minutes == body.reminder_minutes
             and existing_exception.member_ids == [str(user_id) for user_id in requested_members]
@@ -2185,12 +2306,22 @@ async def _apply_occurrence_edit(
             and start_at == body.occurrence_start
             and end_at == canonical_end
             and event.is_all_day == body.is_all_day
-            and event.location_text == body.location_text
+            and (
+                location.mode == LocationMode.inherit
+                or (
+                    location.mode == LocationMode.replacement
+                    and location.text == event.location_text
+                    and location.snapshot == event.location_snapshot
+                )
+            )
             and event.label_id == body.label_id
             and event.reminder_minutes == body.reminder_minutes
             and sorted(base_members) == requested_members
         )
     if unchanged:
+        current_location = effective_location(
+            event.location_text, event.location_snapshot, existing_exception
+        )
         effective = (
             EffectiveOccurrence(
                 occurrence_start=body.occurrence_start,
@@ -2203,7 +2334,7 @@ async def _apply_occurrence_edit(
                     if existing_exception.is_all_day is not None
                     else body.is_all_day
                 ),
-                location_text=existing_exception.location_text,
+                location_text=current_location.text,
                 calendar_id=existing_exception.calendar_id or event.calendar_id,
                 label_id=existing_exception.label_id,
                 reminder_minutes=existing_exception.reminder_minutes,
@@ -2213,6 +2344,8 @@ async def _apply_occurrence_edit(
                     else None
                 ),
                 is_overridden=existing_exception is not None,
+                location_snapshot=current_location.snapshot,
+                location_mode=current_location.mode,
             )
             if existing_exception is not None
             else EffectiveOccurrence(
@@ -2228,6 +2361,7 @@ async def _apply_occurrence_edit(
                 reminder_minutes=event.reminder_minutes,
                 member_ids_override=None,
                 is_overridden=False,
+                location_snapshot=event.location_snapshot,
             )
         )
         label = await db.get(CalendarEventLabel, effective.label_id) if effective.label_id else None
@@ -2257,7 +2391,9 @@ async def _apply_occurrence_edit(
         "start_at": start_at,
         "end_at": end_at,
         "is_all_day": body.is_all_day,
-        "location_text": body.location_text,
+        "location_text": location.text,
+        "location_mode": location.mode,
+        "location_snapshot": location.snapshot,
         "label_id": body.label_id,
         "reminder_minutes": body.reminder_minutes,
         "member_ids": [str(user_id) for user_id in requested_members],
@@ -2276,6 +2412,10 @@ async def _apply_occurrence_edit(
             set_=update_values,
         )
         .returning(CalendarEventException)
+        # The row may already be in this session (existing_exception above);
+        # without populate_existing the identity map would keep its old
+        # values and a re-edit would answer with the previous state.
+        .execution_options(populate_existing=True)
     )
     exception = (await db.execute(stmt)).scalars().first()
     assert exception is not None
@@ -2308,6 +2448,9 @@ async def _apply_occurrence_edit(
 
     await db.commit()
 
+    if selected is not None:
+        await location_service.record_selection_saved(settings)
+    saved_location = effective_location(event.location_text, event.location_snapshot, exception)
     label = await db.get(CalendarEventLabel, body.label_id) if body.label_id else None
     calendar_colors = await _calendar_color_map(db, event.group_id)
     color = calendar_colors.get(event.calendar_id, DEFAULT_LABEL_COLOUR_HEX)
@@ -2318,12 +2461,14 @@ async def _apply_occurrence_edit(
         title=exception.title or title,
         description=exception.description,
         is_all_day=exception.is_all_day if exception.is_all_day is not None else body.is_all_day,
-        location_text=exception.location_text,
+        location_text=saved_location.text,
         calendar_id=event.calendar_id,
         label_id=exception.label_id,
         reminder_minutes=exception.reminder_minutes,
         member_ids_override=requested_members,
         is_overridden=True,
+        location_snapshot=saved_location.snapshot,
+        location_mode=saved_location.mode,
     )
     return _occurrence(event, effective, label, requested_members, color)
 
@@ -2340,6 +2485,7 @@ async def _apply_future_split_edit(
     start_at: datetime,
     end_at: datetime,
     recurrence_end_date: date | None,
+    selected: LocationSnapshot | None,
 ) -> EventOccurrence:
     """ "This and future occurrences": split the series at
     body.occurrence_start. The OLD event row is truncated to end
@@ -2381,6 +2527,18 @@ async def _apply_future_split_edit(
     # carries none of recurrence_count's "total length" ambiguity — the
     # user's submitted value is used as-is for the new series.
     new_recurrence_until = body.recurrence_until
+    # The new series' location follows the same rules as a whole-series edit,
+    # starting from the series being split (its place is kept unless changed).
+    try:
+        location = resolve_event_location(
+            intent=body.location_intent,
+            requested_text=body.location_text,
+            current_text=event.location_text,
+            current_snapshot=event.location_snapshot,
+            selected=selected,
+        )
+    except LocationChangeError as exc:
+        raise _location_change_error(exc) from None
 
     new_event = CalendarEvent(
         group_id=home_id,
@@ -2392,7 +2550,8 @@ async def _apply_future_split_edit(
         end_at=end_at,
         is_all_day=body.is_all_day,
         timezone=body.timezone,
-        location_text=body.location_text,
+        location_text=location.text,
+        location_snapshot=location.snapshot,
         reminder_minutes=body.reminder_minutes,
         recurrence=body.recurrence,
         recurrence_interval=body.recurrence_interval,
@@ -2545,6 +2704,9 @@ async def update_event(
         access = await _calendar_access(db, home_id)
         _require_calendar_writable(access, event.calendar_id)
 
+    selected = await _selected_location(
+        db, settings, home_id, auth, body.location_intent, body.location_selection
+    )
     if body.scope != "series":
         if event.recurrence == RecurrencePattern.none:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "This event does not repeat")
@@ -2556,7 +2718,17 @@ async def update_event(
             )
         if body.scope == "occurrence":
             return await _apply_occurrence_edit(
-                db, request, event, is_personal_calendar, auth, settings, body, start_at, end_at
+                db,
+                request,
+                event,
+                is_personal_calendar,
+                auth,
+                settings,
+                body,
+                start_at,
+                end_at,
+                selected,
+                clear_allowed=await is_feature_enabled(db, FeatureKey.location_search, home_id),
             )
         # scope == "future". A split at the series' very first occurrence
         # has no history to preserve — fall through to the ordinary
@@ -2575,7 +2747,19 @@ async def update_event(
                 start_at,
                 end_at,
                 recurrence_end_date,
+                selected,
             )
+
+    try:
+        location = resolve_event_location(
+            intent=body.location_intent,
+            requested_text=body.location_text,
+            current_text=event.location_text,
+            current_snapshot=event.location_snapshot,
+            selected=selected,
+        )
+    except LocationChangeError as exc:
+        raise _location_change_error(exc) from None
 
     # Transition-safe, same rule as shared events/routines: only a genuine
     # *change* of label is checked against the entitlement — resaving an
@@ -2653,7 +2837,8 @@ async def update_event(
         or event.start_at != start_at
         or event.end_at != end_at
         or event.is_all_day != body.is_all_day
-        or event.location_text != body.location_text
+        or event.location_text != location.text
+        or event.location_snapshot != location.snapshot
         or event.timezone != body.timezone
         or event.label_id != body.label_id
         or event.reminder_minutes != body.reminder_minutes
@@ -2669,7 +2854,7 @@ async def update_event(
         or event.start_at != start_at
         or event.end_at != end_at
         or event.is_all_day != body.is_all_day
-        or event.location_text != body.location_text
+        or event.location_text != location.text
         or event.timezone != body.timezone
         or event.recurrence != body.recurrence
         or event.recurrence_interval != body.recurrence_interval
@@ -2695,7 +2880,8 @@ async def update_event(
     event.end_at = end_at
     event.is_all_day = body.is_all_day
     event.timezone = body.timezone
-    event.location_text = body.location_text
+    event.location_text = location.text
+    event.location_snapshot = location.snapshot
     event.label_id = body.label_id
     event.reminder_minutes = body.reminder_minutes
     event.recurrence = body.recurrence
@@ -2772,6 +2958,8 @@ async def update_event(
     # silently lazy-loading the way sync SQLAlchemy would. Explicit refresh
     # is the correct async-safe way to read it back.
     await db.refresh(event)
+    if selected is not None:
+        await location_service.record_selection_saved(settings)
 
     label = await db.get(CalendarEventLabel, event.label_id) if event.label_id else None
     calendar_color = (

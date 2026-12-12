@@ -47,6 +47,8 @@ SECRET_SUFFIXES = (
 
 
 def _apple_pem() -> str:
+    # Role-isolation coverage carries the Apple P-256 key through credential loading.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     key = ec.generate_private_key(ec.SECP256R1())
     return key.private_bytes(
         serialization.Encoding.PEM,

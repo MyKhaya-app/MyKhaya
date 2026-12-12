@@ -72,6 +72,9 @@ EXTERNAL_SERVICES: dict[str, str] = {
     "stripe_webhooks": "Stripe Webhook Processing",
     "apple_sign_in": "Apple Sign-In",
     "google_sign_in": "Google Sign-In",
+    # A non-core, provider-backed capability; no vendor is named publicly.
+    # Only the effective `location.lookup` component maps here.
+    "location_services": "Location Services",
 }
 
 ALL_STATUS_SERVICES: dict[str, str] = {**PUBLIC_SERVICES, **EXTERNAL_SERVICES}
