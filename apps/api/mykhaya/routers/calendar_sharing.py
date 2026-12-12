@@ -54,6 +54,7 @@ from mykhaya.dependencies import AuthContext, auth_context, membership_for, requ
 from mykhaya.entitlements import require_entitlement
 from mykhaya.features import require_feature
 from mykhaya.household_permissions import Capability, capabilities_for, require_capability
+from mykhaya.location.snapshot import resolve_event_location
 from mykhaya.models import (
     CalendarEvent,
     CalendarEventLabel,
@@ -1048,11 +1049,23 @@ async def update_shared_event(
     if calendar is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That calendar could not be found")
 
+    # External shared editors keep manual location entry only (LOC-017): no
+    # search selection is accepted here. The legacy rule keeps the Home's
+    # selected place while its label is unchanged and drops it when the
+    # label changes, so a manual edit never leaves a stale place behind.
+    location = resolve_event_location(
+        intent=None,
+        requested_text=body.location_text,
+        current_text=event.location_text,
+        current_snapshot=event.location_snapshot,
+        selected=None,
+    )
     material_change = (
         event.start_at != body.start_at
         or event.end_at != body.end_at
         or event.is_all_day != body.is_all_day
-        or event.location_text != body.location_text
+        or event.location_text != location.text
+        or event.location_snapshot != location.snapshot
     )
     # A no-op save must not advance last-edited history (event details show
     # the latest successful edit's actor and time).
@@ -1074,7 +1087,8 @@ async def update_shared_event(
     event.end_at = body.end_at
     event.is_all_day = body.is_all_day
     event.timezone = body.timezone
-    event.location_text = body.location_text
+    event.location_text = location.text
+    event.location_snapshot = location.snapshot
     event.reminder_minutes = body.reminder_minutes
     event.recurrence = body.recurrence
     event.recurrence_interval = body.recurrence_interval

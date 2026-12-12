@@ -51,6 +51,12 @@ class ComponentDefinition:
     # public page or open an incident until an administrator has validated
     # them from the live environment and enabled public reporting (audited).
     requires_live_validation: bool = False
+    # How the check leaves MyKhaya. Only "internet" checks count towards the
+    # egress relabelling (several unrelated internet providers failing at
+    # once). A "private" check (Location Services' Photon over the existing
+    # NetBird route) travels a different path, so its failure says nothing
+    # about MyKhaya's internet egress and vice versa.
+    egress_path: str = "internet"  # internet | private
 
 
 CATALOGUE: tuple[ComponentDefinition, ...] = (
@@ -315,6 +321,46 @@ CATALOGUE: tuple[ComponentDefinition, ...] = (
         interval_seconds=300,
         recovery_threshold=2,
         requires_live_validation=True,
+    ),
+    # --- Location Services (docs/architecture/location-services.md §11.2) ---
+    ComponentDefinition(
+        key="location.photon",
+        name="Location search – primary provider",
+        # PCC diagnostics only: never mapped to the public page directly.
+        service_keys=(),
+        check_type="api_read",
+        verifies="One bounded search for a fixed public place over the private route, checking "
+        "the returned place, not just HTTP 200. No customer search, no quota.",
+        customer_impact="Location search in the Calendar may be unavailable; manual location "
+        "entry still works.",
+        run=checks.check_location_photon,
+        category="external",
+        provider="Photon",
+        interval_seconds=120,
+        recovery_threshold=2,
+        severity="warning",
+        requires_live_validation=True,
+        egress_path="private",
+    ),
+    ComponentDefinition(
+        key="location.lookup",
+        name="Location Services (effective)",
+        # The only Location Services component that feeds the public page.
+        service_keys=("location_services",),
+        check_type="derived",
+        verifies="Whether customers can search for locations, derived from the primary "
+        "provider's confirmed state and the current Location Services policy. No network I/O.",
+        customer_impact="Location search in the Calendar is unavailable; manual location entry "
+        "and saved locations are unaffected.",
+        run=checks.check_location_lookup,
+        category="external",
+        provider=None,
+        interval_seconds=60,
+        recovery_threshold=2,
+        # warning: a confirmed outage publishes Partial Outage, never Major.
+        severity="warning",
+        requires_live_validation=True,
+        egress_path="private",
     ),
     # --- Monitoring itself ---
     ComponentDefinition(

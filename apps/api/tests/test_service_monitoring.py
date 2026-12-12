@@ -1883,6 +1883,11 @@ async def test_unvalidated_external_checks_start_pcc_only_and_cannot_open_incide
         "provider.dvla.connectivity",
         "provider.apple.sign_in",
         "provider.google.sign_in",
+        # Location Services: the private Photon route, and the effective
+        # component derived from it, are proven only from the deployed
+        # environment (docs/architecture/location-services.md §11.5).
+        "location.photon",
+        "location.lookup",
     }
     assert all(rows[key].public_visible is False for key in gated)
     # MyKhaya's own components are internal and public from the start.

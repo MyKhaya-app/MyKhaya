@@ -469,6 +469,20 @@ describe("PCC Settings — central logging", () => {
     expect(screen.getByText("Host is required when central logging is enabled.")).toBeInTheDocument();
   });
 
+  it("shows the deployment allowlist that bounds the destination", async () => {
+    mockRoutes(baseSettings(), { allowed_networks: { status: "missing", networks: [] } });
+    await renderPage();
+    const missing = screen.getByTestId("syslog-allowlist");
+    expect(missing).toHaveTextContent(/is not set in this environment, so the destination is not restricted/);
+    expect(missing).toHaveClass("pccs-hint-warn");
+    document.body.innerHTML = "";
+    mockRoutes(baseSettings(), { allowed_networks: { status: "configured", networks: ["10.255.0.0/24"] } });
+    await renderPage();
+    const configured = screen.getByTestId("syslog-allowlist");
+    expect(configured).toHaveTextContent("allowed private networks: 10.255.0.0/24.");
+    expect(configured).not.toHaveClass("pccs-hint-warn");
+  });
+
   it("keeps Send test disabled until an enabled configuration is saved", async () => {
     const user = userEvent.setup();
     await renderPage();

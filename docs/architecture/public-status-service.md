@@ -7,7 +7,12 @@ Email Delivery, Notifications, Background Processing, Billing &
 Subscriptions) and a separate **External services** section for
 customer-relevant providers in use in that environment (DVSA MOT History,
 DVLA Vehicle Enquiry, Stripe Payments, Stripe Webhook Processing, Apple
-Sign-In, Google Sign-In).
+Sign-In, Google Sign-In, Location Services).
+
+Location Services is a non-core, provider-backed capability: no vendor is
+named publicly, only its effective component (`location.lookup`) feeds the
+row, and a confirmed outage is at most a Partial Outage. Manual location
+entry and saved locations are unaffected by it.
 
 ## Where the state comes from
 

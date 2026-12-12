@@ -79,6 +79,8 @@ observation at all, the state is `unknown`.
 | DVSA MOT History | `provider.dvsa.observed` | Outcomes of real customer MOT lookups (`driveway_mot.record_provider_health`): fails only on a *new* failure since the last check | verified when there are lookups |
 | DVLA Vehicle Enquiry | `provider.dvla.connectivity` | DNS/TLS to the configured DVLA endpoint | limited |
 | Apple Sign-In / Google Sign-In | `provider.apple.sign_in`, `provider.google.sign_in` | Fetch the public JWKS signing keys | limited (not a full sign-in) |
+| Location Services | `location.lookup` | Policy-aware effective search availability, derived from `location.photon`'s persisted state and the Location Services settings (no network I/O). Stale or unknown provider evidence is a monitor error, so the component goes stale and is shown Unknown, never Operational on old evidence. Severity `warning`: a confirmed outage is Partial Outage. | as the provider's |
+| (PCC only) | `location.photon` | One bounded search for a fixed public place over the existing private NetBird route, checking the returned place (not only HTTP 200). Credential-free, so the scheduler and PCC Run check (API process) use the same path. No customer search, no quota. Not mapped to any public service. | verified |
 | (internal) | `monitoring.runner` | Runner heartbeat age, observed by the worker | verified |
 
 Checks for integrations not configured or enabled in the environment report
@@ -150,7 +152,10 @@ origin TLS (525/526) when a provider is behind Cloudflare.
 `simulated`, `egress`, and the Cloudflare categories above (`edge_origin_unreachable`, `edge_origin_tls`, `edge_error`, `waf_challenge`). **Egress**: when three or more *unrelated* external
 providers fail at the network level in the same cycle, the failures are
 relabelled as a probable MyKhaya-side outbound network or DNS problem rather
-than three provider outages. Details are sanitised strings produced by the
+than three provider outages. Only components with `egress_path="internet"`
+(the default) count: Location Services' checks use `egress_path="private"`
+because Photon is reached over the existing private route, so a Photon
+failure says nothing about internet egress, and vice versa. Details are sanitised strings produced by the
 checks: no exception text, credentials, tokens, response bodies or internal
 addresses.
 

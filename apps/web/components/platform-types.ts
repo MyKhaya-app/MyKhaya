@@ -475,7 +475,8 @@ export type PublicServiceKey =
   | "stripe_payments"
   | "stripe_webhooks"
   | "apple_sign_in"
-  | "google_sign_in";
+  | "google_sign_in"
+  | "location_services";
 
 export const PUBLIC_SERVICE_OPTIONS: { key: PublicServiceKey; name: string }[] = [
   { key: "web_application", name: "MyKhaya Web Application" },
@@ -493,6 +494,7 @@ export const PUBLIC_SERVICE_OPTIONS: { key: PublicServiceKey; name: string }[] =
   { key: "stripe_webhooks", name: "Stripe Webhook Processing" },
   { key: "apple_sign_in", name: "Apple Sign-In" },
   { key: "google_sign_in", name: "Google Sign-In" },
+  { key: "location_services", name: "Location Services" },
 ];
 
 export type IncidentServiceImpact = { service: string; impact: ServiceState };

@@ -67,6 +67,45 @@ async def configured_legal_test_baseline() -> AsyncIterator[None]:
     yield
 
 
+@pytest_asyncio.fixture(autouse=True, scope="session")
+async def location_test_data_removed_after_session() -> AsyncIterator[None]:
+    """Leave the shared test database downgradable.
+
+    Migration 0142 deliberately refuses to downgrade while any event carries a
+    structured location snapshot or an explicit occurrence clear (the old
+    schema cannot represent them; docs/architecture/location-services.md §8).
+    CI runs `alembic downgrade base` on this database after the suite, so the
+    synthetic places the Location Services tests create are removed here at
+    session end, exactly as an operator would have to before a rollback. The
+    migration's guard itself is untouched and has its own coverage.
+    """
+    yield
+    from sqlalchemy import text
+
+    from mykhaya.db import SessionFactory
+
+    async with SessionFactory() as db:
+        await db.execute(
+            text(
+                "UPDATE calendar_events SET location_snapshot = NULL "
+                "WHERE location_snapshot IS NOT NULL"
+            )
+        )
+        await db.execute(
+            text(
+                "UPDATE calendar_event_exceptions SET location_snapshot = NULL "
+                "WHERE location_snapshot IS NOT NULL"
+            )
+        )
+        await db.execute(
+            text(
+                "UPDATE calendar_event_exceptions SET location_mode = 'inherit', "
+                "location_text = NULL WHERE location_mode = 'clear'"
+            )
+        )
+        await db.commit()
+
+
 @pytest.fixture(autouse=True)
 def isolated_image_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Root the uploaded-image storage seams in a per-test directory.
