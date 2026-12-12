@@ -25,6 +25,8 @@ def test_provider_status_defaults_fail_closed_without_credentials() -> None:
 
 def test_apple_status_is_enabled_only_when_complete_and_explicitly_enabled() -> None:
     private = (
+        # Provider status must exercise the Apple ES256/P-256 configuration contract.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         ec.generate_private_key(ec.SECP256R1())
         .private_bytes(
             serialization.Encoding.PEM,

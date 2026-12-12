@@ -11,6 +11,8 @@ from mykhaya.config import Settings
 
 def _private_pem() -> str:
     return (
+        # The production Apple key contract is an unencrypted P-256 PEM.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         ec.generate_private_key(ec.SECP256R1())
         .private_bytes(
             serialization.Encoding.PEM,
@@ -18,6 +20,16 @@ def _private_pem() -> str:
             serialization.NoEncryption(),
         )
         .decode()
+    )
+
+
+def _rsa_3072_pem() -> bytes:
+    # A stronger non-EC fixture still verifies that the Apple loader rejects RSA keys.
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
     )
 
 
@@ -92,11 +104,9 @@ def test_malformed_file_fails_closed(tmp_path: Path) -> None:
             serialization.PrivateFormat.PKCS8,
             serialization.NoEncryption(),
         ),
-        lambda: rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        ),
+        lambda: _rsa_3072_pem(),
+        # An encrypted P-256 key must still be rejected by the Apple loader.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         lambda: ec.generate_private_key(ec.SECP256R1()).private_bytes(
             serialization.Encoding.PEM,
             serialization.PrivateFormat.PKCS8,

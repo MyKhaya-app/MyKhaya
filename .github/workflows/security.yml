@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Static analysis
-        run: docker run --rm -v "$PWD:/src" semgrep/semgrep:1.172.0 semgrep scan --config p/owasp-top-ten --error /src/apps
+        run: docker run --rm -v "$PWD:/src" semgrep/semgrep:1.172.0 semgrep scan --config p/owasp-top-ten --timeout 20 --error /src/apps
   checkov:
     runs-on: ubuntu-24.04
     steps:

@@ -31,6 +31,8 @@ APP_URL = "postgresql+asyncpg://mykhaya_app:synthetic-roles-db-value@postgres:54
 
 def _pem() -> str:
     return (
+        # The DEV secret-loader fixture mirrors the Apple P-256 provider contract.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         ec.generate_private_key(ec.SECP256R1())
         .private_bytes(
             serialization.Encoding.PEM,

@@ -68,12 +68,19 @@ PHASE_1_FILE_SETTINGS = {
 }
 
 
+def _ec_256_key() -> Any:
+    # APNs registry fixtures must retain the provider-required P-256 key.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def _rsa_3072_key() -> Any:
+    # FCM registry fixtures only require a valid RS256 PEM key.
+    return rsa.generate_private_key(public_exponent=65537, key_size=3072)
+
+
 def _pem(kind: str = "ec") -> str:
-    key: Any = (
-        ec.generate_private_key(ec.SECP256R1())
-        if kind == "ec"
-        else rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    )
+    key: Any = _ec_256_key() if kind == "ec" else _rsa_3072_key()
     return str(
         key.private_bytes(
             serialization.Encoding.PEM,
