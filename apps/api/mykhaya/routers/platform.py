@@ -3193,6 +3193,10 @@ async def user_detail(
         "id": user.id,
         "email": user.email,
         "display_name": user.display_name,
+        # The person's own Country or region preference, read-only here
+        # (Owner-approved limited PCC visibility, §21.17). Code only; the
+        # PCC shows the name from the canonical dataset.
+        "country_code": user.country_code,
         "verified": user.email_verified_at is not None,
         "active": user.is_active,
         "lifecycle": _user_presentation_lifecycle(user),
