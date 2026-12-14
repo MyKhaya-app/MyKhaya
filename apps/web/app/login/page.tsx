@@ -145,6 +145,9 @@ export default function Login() {
       can_register: boolean;
     } | null>(null),
     [nativeDisplayName, setNativeDisplayName] = useState(""),
+    // Optional Country or region for a new provider account (§21.15); only
+    // one provider flow is active at a time, so one value serves all three.
+    [providerCountry, setProviderCountry] = useState<string | null>(null),
     [nativeLinking, setNativeLinking] = useState(false),
     [nativeLegalDocuments, setNativeLegalDocuments] = useState<PublicLegalDocumentSummary[]>([]),
     [nativeLegalChecked, setNativeLegalChecked] = useState<Record<string, boolean>>({}),
@@ -159,6 +162,10 @@ export default function Login() {
     [passwordVisible, setPasswordVisible] = useState(false),
     // undefined while loading, null if it failed: both show the normal card.
     [signupState, setSignupState] = useState<SignupStateValue>(undefined);
+  // The optional Country or region (§21.15) is offered, and sent, only when
+  // the API advertises that it accepts it, so this page stays compatible with
+  // an older API during deployment or rollback.
+  const countrySupported = signupState?.country_preference_supported === true;
 
   const hint = getBiometricHint();
   // While a native MFA challenge is open it is the only thing on the card:
@@ -482,6 +489,7 @@ export default function Login() {
         display_name: nativeDisplayName,
         legal_acceptances: requiredLegal.map((document) => ({ document_key: document.key, document_version_id: document.current_version_id! })),
         platform: nativePlatform() === "android" ? "android" : "ios",
+        ...(providerCountry && countrySupported ? { country_code: providerCountry } : {}),
       });
       if ("authentication_state" in result) {
         await enterNativeMfa(result.transaction_id);
@@ -689,6 +697,7 @@ export default function Login() {
         })),
         platform: "web",
         ...(beta ? { beta: true, beta_invitation_token: betaInvitation } : {}),
+        ...(providerCountry && countrySupported ? { country_code: providerCountry } : {}),
       });
       if ("authentication_state" in result) {
         router.push(`/mfa?transaction=${encodeURIComponent(result.transaction_id)}`);
@@ -723,6 +732,7 @@ export default function Login() {
         legal_acceptances: requiredLegal.map((document) => ({ document_key: document.key, document_version_id: document.current_version_id! })),
         platform: "web",
         ...(beta ? { beta: true, beta_invitation_token: betaInvitation } : {}),
+        ...(providerCountry && countrySupported ? { country_code: providerCountry } : {}),
       });
       if ("authentication_state" in result) {
         router.push(`/mfa?transaction=${encodeURIComponent(result.transaction_id)}`);
@@ -889,6 +899,8 @@ export default function Login() {
           legalLoadFailed={appleLegalLoadFailed}
           displayName={appleDisplayName}
           onDisplayNameChange={setAppleDisplayName}
+          country={providerCountry}
+          onCountryChange={countrySupported ? setProviderCountry : undefined}
           busy={busy}
           error={error}
           linking={appleLinking}
@@ -915,6 +927,8 @@ export default function Login() {
           legalLoadFailed={googleLegalLoadFailed}
           displayName={googleDisplayName}
           onDisplayNameChange={setGoogleDisplayName}
+          country={providerCountry}
+          onCountryChange={countrySupported ? setProviderCountry : undefined}
           busy={busy}
           error={error}
           linking={googleLinking}
@@ -944,6 +958,8 @@ export default function Login() {
           legalLoadFailed={nativeLegalLoadFailed}
           displayName={nativeDisplayName}
           onDisplayNameChange={setNativeDisplayName}
+          country={providerCountry}
+          onCountryChange={countrySupported ? setProviderCountry : undefined}
           busy={busy}
           error={error}
           linking={nativeLinking}

@@ -6053,6 +6053,51 @@ body.sheet-open {
   justify-self: start;
   min-height: 44px;
 }
+/* Country or region picker (components/country-picker.tsx; Location Services
+   §21.15). The field itself uses the shared .form-field rules; only the inline
+   list is styled here. Base rules only, tokens only, no breakpoints. No text
+   size on the input, so the shared 16px anti-zoom rules keep applying. */
+.country-picker input {
+  font-weight: 700;
+  min-width: 0;
+  width: 100%;
+}
+.country-picker-options {
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgb(31 41 51 / 10%);
+  display: grid;
+  list-style: none;
+  margin: 0;
+  max-height: 15rem;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+}
+.country-picker-option,
+.country-picker-empty {
+  align-items: center;
+  border-radius: 10px;
+  display: flex;
+  min-height: 44px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.45rem 0.75rem;
+}
+.country-picker-option {
+  cursor: pointer;
+}
+.country-picker-option.none,
+.country-picker-empty {
+  color: var(--colour-muted);
+}
+.country-picker-option[aria-selected="true"] {
+  font-weight: 700;
+}
+.country-picker-option.active,
+.country-picker-option:hover {
+  background: var(--colour-sage-soft);
+}
 .event-view-people {
   display: grid;
   gap: 0.6rem;

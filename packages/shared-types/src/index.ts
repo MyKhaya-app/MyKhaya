@@ -31,6 +31,10 @@ export interface User {
   birth_day: number | null;
   birth_year: number | null;
   avatar_version: string | null;
+  // Personal Country or region preference (ISO 3166-1 alpha-2), or null when
+  // not set. Always null for a managed Child. Optional so a response from an
+  // API that predates it still types correctly.
+  country_code?: string | null;
   principal_type: PrincipalType;
 }
 // The user-facing product name for this is "Biometric sign-in" — see
@@ -1322,6 +1326,11 @@ export interface ListItemUpdatePayload {
   assigned_member_id?: string | null;
   section_id?: string | null;
   is_checked?: boolean;
+}
+
+export interface UserCountryPayload {
+  // A code from @mykhaya/shared-types/countries, or null to clear.
+  country_code: string | null;
 }
 
 export interface UserBirthdayPayload {

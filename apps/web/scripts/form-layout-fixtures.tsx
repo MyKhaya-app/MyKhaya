@@ -10,6 +10,7 @@ import { EventMapLinks } from "../app/calendar/event-map-links";
 import { LocationField, type SelectedPlace } from "../app/calendar/location-field";
 import { useState } from "react";
 import { BottomSheet, syncSheetToVisualViewport } from "../components/bottom-sheet";
+import { CountryPicker } from "../components/country-picker";
 import { FormField, FormLayout, FormRow, FormSection, FormSheet } from "../components/form-layout";
 
 const timedEvent = {
@@ -121,6 +122,25 @@ function LocationFieldFixture() {
   );
 }
 
+// Personal Country or region (§21.15): the longest name in the dataset, in
+// a sheet, as on Profile and registration.
+function CountryPickerFixture() {
+  const [value, setValue] = useState<string | null>("SH");
+  return (
+    <FormSheet title="Country or region" onDismiss={noop} primaryAction={<button type="button">Save</button>}>
+      <FormLayout>
+        <CountryPicker
+          label="Country or region"
+          hint="Used to show places in this country first when you search for a location. Only you can see it, and you can still search anywhere."
+          value={value}
+          onChange={setValue}
+          noneLabel="Not set"
+        />
+      </FormLayout>
+    </FormSheet>
+  );
+}
+
 function EventMapPlaceFixture() {
   return (
     <BottomSheet title="Football" onDismiss={noop}>
@@ -165,6 +185,7 @@ const fixtures: Record<string, () => React.ReactNode> = {
   "event-map-links": () => <EventMapLinksFixture />,
   "location-field": () => <LocationFieldFixture />,
   "event-map-place": () => <EventMapPlaceFixture />,
+  "country-picker": () => <CountryPickerFixture />,
 };
 
 declare global {

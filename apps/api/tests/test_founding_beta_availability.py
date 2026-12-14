@@ -634,10 +634,13 @@ async def test_an_invited_person_registers_and_joins_past_a_non_empty_waitlist(
             "password": PASSWORD,
             "beta": True,
             "beta_invitation_token": token,
+            "country_code": "PT",
         },
     )
     assert registered.status_code == 202, registered.text
     await _verify_and_sign_in(client, invitee)
+    # The Founding Beta path stores the optional Country or region (§21.15).
+    assert (await client.get("/api/v1/users/me")).json()["country_code"] == "PT"
 
     # (b) Joining: the invitation is resumed from the registration (no token
     # resent) and gets past both the waiting list and a full programme.

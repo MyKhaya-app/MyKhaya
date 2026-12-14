@@ -3940,6 +3940,7 @@ async def _apply_user_anonymise(db: AsyncSession, user: User) -> tuple[str, int,
     user.birth_month = None
     user.birth_day = None
     user.birth_year = None
+    user.country_code = None
 
     # Lifecycle: anonymised implies archived implies disabled — never set
     # is_active=True with anonymised_at set.
@@ -4020,6 +4021,7 @@ async def anonymise_user(
                 "birth_month",
                 "birth_day",
                 "birth_year",
+                "country_code",
             ],
             "memberships_removed": removed_membership_count,
         },

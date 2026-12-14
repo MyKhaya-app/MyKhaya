@@ -11,6 +11,7 @@ import {
   type PublicSignupState,
 } from "@mykhaya/api-client";
 import { FormStatus } from "@/components/form-status";
+import { CountryPicker } from "@/components/country-picker";
 import { intervalName } from "@/components/billing-logic";
 import { parseIntentFromParams, saveOnboardingIntent } from "@/components/onboarding-intent";
 import { nativeRegister } from "@/components/native-auth";
@@ -66,6 +67,12 @@ export default function Register() {
     [maintenance, setMaintenance] = useState(false);
   const [socialProviders, setSocialProviders] = useState({ apple: false, google: false });
   const [passwordVisible, setPasswordVisible] = useState(false);
+  // Optional personal Country or region (§21.15): nothing preselected,
+  // never inferred; sent only when chosen, so an older API never sees it.
+  const [country, setCountry] = useState<string | null>(null);
+  // Shown only when the API says it accepts the field (§21.15), so this
+  // page stays compatible with an older API during deployment or rollback.
+  const countrySupported = signupState?.country_preference_supported === true;
   useEffect(() => {
     api.authProviders().then((result) => {
       setSocialProviders({
@@ -174,6 +181,8 @@ export default function Register() {
         // verification and first sign-in without relying on this URL.
         beta: betaRequested || undefined,
         beta_invitation_token: betaRequested ? betaInvitation : undefined,
+        // Only to an API that advertises support (older APIs refuse unknown fields).
+        ...(country && countrySupported ? { country_code: country } : {}),
       };
       const result = isNativeShell()
         ? await nativeRegister(body)
@@ -349,6 +358,18 @@ export default function Register() {
                     <label htmlFor="register-name">Your name</label>
                     <input id="register-name" name="name" autoComplete="name" placeholder="e.g. Thandi Mokoena" required maxLength={100} />
                   </div>
+                  {countrySupported && (
+                  <div className="signup-field signup-country">
+                    <CountryPicker
+                      id="register-country"
+                      label="Country or region (optional)"
+                      hint="Helps place search show places in your country first. You can change it in your profile."
+                      value={country}
+                      onChange={setCountry}
+                      noneLabel="Not now"
+                    />
+                  </div>
+                  )}
                   <div className="signup-field">
                     <label htmlFor="register-email">Email</label>
                     <input id="register-email" name="email" type="email" inputMode="email" defaultValue={inviteContext?.email ?? shareContext?.recipient_email ?? ""} autoComplete="email" placeholder="you@example.com" required maxLength={320} />

@@ -246,6 +246,9 @@ export type PublicSignupState = {
   ios_app_url?: string | null;
   /** PCC "Android app link": any https URL, or null. */
   android_app_url?: string | null;
+  // Present (true) only on APIs that accept the optional registration
+  // country_code (Location Services §21.15); absent on older APIs.
+  country_preference_supported?: boolean;
 };
 
 export type BetaInvitationState = {
@@ -621,7 +624,7 @@ export class MyKhayaClient {
     });
   appleRecoveryRegister = (
     transactionId: string,
-    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null },
+    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null; country_code?: string },
   ) =>
     this.request<BrowserAuthResult>("/auth/apple/recovery/register", {
       method: "POST",
@@ -640,7 +643,7 @@ export class MyKhayaClient {
     });
   googleRecoveryRegister = (
     transactionId: string,
-    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null },
+    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null; country_code?: string },
   ) =>
     this.request<BrowserAuthResult>("/auth/google/recovery/register", {
       method: "POST",
@@ -761,6 +764,15 @@ export class MyKhayaClient {
       body: JSON.stringify({ code }),
     });
   removeTotp = () => this.request<void>("/auth/mfa/totp", { method: "DELETE" });
+  // Set, change or clear the signed-in person's Country or region preference
+  // (docs/architecture/location-services.md §21.15).
+  updateMyCountry = (
+    body: import("@mykhaya/shared-types").UserCountryPayload,
+  ) =>
+    this.request<User>("/users/me/country", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
   updateMyBirthday = (
     body: import("@mykhaya/shared-types").UserBirthdayPayload,
   ) =>

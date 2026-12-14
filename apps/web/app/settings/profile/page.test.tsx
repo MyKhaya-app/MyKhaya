@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import Profile from "./page";
 import { useUserUpdatedListener } from "@/components/user-events";
 
@@ -37,6 +38,7 @@ vi.mock("@mykhaya/api-client", async (importOriginal) => {
       removeAvatar: vi.fn(),
       updateMemberColour: vi.fn(),
       updateMyBirthday: vi.fn(),
+      updateMyCountry: vi.fn(),
     },
   };
 });
@@ -85,6 +87,7 @@ const BASE_USER = {
   birth_month: null,
   birth_day: null,
   birth_year: null,
+  country_code: null as string | null,
 };
 
 beforeEach(() => {
@@ -399,7 +402,8 @@ describe("Profile — Account details summary", () => {
   it("shows 'Not set' for a birthday that has never been saved", async () => {
     render(<Profile />);
     await screen.findByRole("heading", { name: "Account details" });
-    expect(screen.getByText("Not set")).toBeInTheDocument();
+    // Scoped to the Birthday row: the Country or region row can also read "Not set".
+    expect(screen.getByText("Birthday").closest("div")).toHaveTextContent("Not set");
   });
 
   it("reveals the Month/Day editing controls and Save/Cancel only after Edit is selected", async () => {
@@ -739,5 +743,84 @@ describe("Profile — native iOS avatar selection", () => {
     // selection mechanism changed, the backend contract and its error
     // mapping did not.
     expect(received).toEqual([]);
+  });
+});
+
+describe("Profile — Country or region (§21.15)", () => {
+  async function openEditor() {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await screen.findByText("Country or region");
+    await user.click(screen.getByRole("button", { name: "Edit country or region" }));
+    return user;
+  }
+
+  it("shows 'Not set' for an account without a preference", async () => {
+    render(<Profile />);
+    const term = await screen.findByText("Country or region");
+    expect(term.closest("div")).toHaveTextContent("Not set");
+  });
+
+  it("shows the saved country by name", async () => {
+    (api.me as ReturnType<typeof vi.fn>).mockResolvedValue({ ...BASE_USER, country_code: "ZA" });
+    render(<Profile />);
+    const term = await screen.findByText("Country or region");
+    expect(term.closest("div")).toHaveTextContent("South Africa");
+  });
+
+  it("sets a country and shows it", async () => {
+    (api.updateMyCountry as ReturnType<typeof vi.fn>).mockResolvedValue({ ...BASE_USER, country_code: "GB" });
+    const user = await openEditor();
+    await user.type(screen.getByRole("combobox", { name: "Country or region" }), "uk");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateMyCountry).toHaveBeenCalledWith({ country_code: "GB" }));
+    const term = await screen.findByText("Country or region");
+    await waitFor(() => expect(term.closest("div")).toHaveTextContent("United Kingdom"));
+    expect(screen.queryByRole("combobox", { name: "Country or region" })).not.toBeInTheDocument();
+  });
+
+  it("clears a saved country", async () => {
+    (api.me as ReturnType<typeof vi.fn>).mockResolvedValue({ ...BASE_USER, country_code: "FR" });
+    (api.updateMyCountry as ReturnType<typeof vi.fn>).mockResolvedValue({ ...BASE_USER, country_code: null });
+    const user = await openEditor();
+    expect(screen.getByRole("combobox", { name: "Country or region" })).toHaveValue("France");
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(api.updateMyCountry).toHaveBeenCalledWith({ country_code: null }));
+    const term = await screen.findByText("Country or region");
+    await waitFor(() => expect(term.closest("div")).toHaveTextContent("Not set"));
+  });
+
+  it("shows a failed save in the editor and keeps it open", async () => {
+    (api.updateMyCountry as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new ApiError(422, "Choose a country or region from the list."),
+    );
+    const user = await openEditor();
+    await user.type(screen.getByRole("combobox", { name: "Country or region" }), "ital");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a country or region from the list.");
+    expect(screen.getByRole("combobox", { name: "Country or region" })).toHaveValue("Italy");
+  });
+
+  it("is not offered when the API does not return the field (older API)", async () => {
+    const olderApiUser: Partial<typeof BASE_USER> = { ...BASE_USER };
+    delete olderApiUser.country_code;
+    (api.me as ReturnType<typeof vi.fn>).mockResolvedValue(olderApiUser);
+    render(<Profile />);
+    await screen.findByText("Birthday");
+    expect(screen.queryByText("Country or region")).not.toBeInTheDocument();
+    expect(api.updateMyCountry).not.toHaveBeenCalled();
+  });
+
+  it("is not offered to a managed child", async () => {
+    (api.me as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...BASE_USER,
+      email: null,
+      principal_type: "managed_child",
+    });
+    render(<Profile />);
+    await screen.findByText("Birthday");
+    expect(screen.queryByText("Country or region")).not.toBeInTheDocument();
   });
 });

@@ -1096,6 +1096,7 @@ async def apple_recovery_register(
         email=normalise_email(provider_email),
         display_name=body.display_name,
         email_verified_at=datetime.now(UTC) if pending.email_verified else None,
+        country_code=body.country_code,
     )
     db.add(user)
     await db.flush()
@@ -1639,6 +1640,7 @@ async def google_recovery_register(
         email=normalise_email(provider_email),
         display_name=body.display_name,
         email_verified_at=datetime.now(UTC),
+        country_code=body.country_code,
     )
     db.add(user)
     await db.flush()
@@ -2000,6 +2002,9 @@ def user_response(user: User, session: Session | None = None) -> UserResponse:
         birth_day=user.birth_day,
         birth_year=user.birth_year,
         avatar_version=user.avatar_key,
+        # The personal Country or region preference is an adult-account
+        # setting; a managed Child session never carries one (D-26).
+        country_code=user.country_code if principal == SessionKind.adult else None,
         principal_type=principal.value,
     )
 
@@ -2388,6 +2393,9 @@ async def register(
             email=email,
             display_name=body.display_name,
             email_verified_at=None if verification_required else datetime.now(UTC),
+            # Optional personal Country or region (§21.15); set only on a new
+            # account, never on an existing one (no account-discovery signal).
+            country_code=body.country_code,
         )
         db.add(user)
         await db.flush()
@@ -3709,6 +3717,7 @@ async def mobile_external_recovery_register(
         email=normalise_email(pending.provider_email),
         display_name=body.display_name,
         email_verified_at=datetime.now(UTC) if pending.email_verified else None,
+        country_code=body.country_code,
     )
     db.add(user)
     await db.flush()

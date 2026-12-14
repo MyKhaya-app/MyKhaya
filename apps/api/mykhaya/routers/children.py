@@ -564,6 +564,8 @@ async def anonymise_child(
     membership.removed_at = datetime.now(UTC)
     user.display_name = "Removed child"
     user.email = f"anonymised-{user.id}@removed.mykhaya.invalid"
+    # Never set for a managed Child (D-26); cleared anyway as defence in depth.
+    user.country_code = None
     user.is_active = False
     audit(
         db,

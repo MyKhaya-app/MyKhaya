@@ -55,6 +55,9 @@ COPY apps/api/migrations ./migrations
 # source directly to prove mykhaya.colour_palette never silently drifts from
 # packages/design-tokens, rather than trusting a hand-maintained comment.
 COPY packages/design-tokens ./packages/design-tokens
+# Read-only, for test_country_dataset_consistency.py: the authoritative ISO
+# country dataset the web imports, checked against mykhaya.countries.
+COPY packages/shared-types/src/iso-3166-1.json ./packages/shared-types/src/iso-3166-1.json
 RUN groupadd --system --gid 10001 mykhaya \
 	&& useradd --system --uid 10001 --gid mykhaya --home-dir /build mykhaya \
 	&& chown -R mykhaya:mykhaya /build

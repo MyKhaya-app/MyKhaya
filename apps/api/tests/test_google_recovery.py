@@ -83,8 +83,11 @@ async def test_google_callback_requires_explicit_registration_and_creates_one_id
         json={"transaction_id": transaction, "display_name": "Google Registrant"},
     )
     assert registered.status_code == 200, registered.text
+    # No Country or region chosen (or an older client): not set, never inferred.
+    assert registered.json()["country_code"] is None
     async with SessionFactory() as db:
         users = (await db.scalars(select(User).where(User.email == provider_email))).all()
+        assert users[0].country_code is None
         identities = (
             await db.scalars(
                 select(ExternalIdentity).where(

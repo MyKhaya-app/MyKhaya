@@ -7,6 +7,8 @@ import { Apple, Bell, Camera, ChevronRight, Globe, Home, KeyRound, Mail, Palette
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { ColourSwatchPicker } from "@/components/colour-swatch-picker";
+import { CountryPicker } from "@/components/country-picker";
+import { countryByCode } from "@mykhaya/shared-types/countries";
 import { FormActions, FormField, FormLayout, FormRow } from "@/components/form-layout";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { SettingsPage } from "@/components/settings-page";
@@ -100,6 +102,9 @@ export default function Profile() {
   const [colourError, setColourError] = useState("");
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [editingBirthday, setEditingBirthday] = useState(false);
+  const [editingCountry, setEditingCountry] = useState(false);
+  const [countryDraft, setCountryDraft] = useState<string | null>(null);
+  const [countryError, setCountryError] = useState("");
   const [birthdayErrors, setBirthdayErrors] = useState<BirthdayErrors>({});
   const libraryInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -160,6 +165,26 @@ export default function Profile() {
       setEditingBirthday(false);
     } catch (cause) {
       setBirthdayErrors({ form: (cause as Error).message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Personal Country or region preference (docs/architecture/location-services.md
+  // §21.15): set, change or clear. It belongs to the person, not to a Home.
+  async function saveCountry(code: string | null) {
+    setMessage("");
+    setCountryError("");
+    setSaving(true);
+    try {
+      const updated = await api.updateMyCountry({ country_code: code });
+      setUser(updated);
+      setMessage(code ? "Your country or region was saved." : "Your country or region was cleared.");
+      setEditingCountry(false);
+    } catch (cause) {
+      setCountryError(
+        cause instanceof ApiError ? cause.message : "Could not save your country or region.",
+      );
     } finally {
       setSaving(false);
     }
@@ -489,6 +514,30 @@ export default function Profile() {
             <dt>Home role</dt>
             <dd>{(membership && roleLabel(membership.relationship)) ?? "—"}</dd>
           </div>
+          {/* Only when the API returns the field (an older API omits it, and
+              has no PUT /users/me/country), and never for a managed child. */}
+          {user && "country_code" in user && user.principal_type !== "managed_child" && (
+            <div>
+              <dt>Country or region</dt>
+              <dd className="profile-detail-value">
+                <span>{countryByCode(user.country_code)?.name ?? "Not set"}</span>
+                {!editingCountry && (
+                  <button
+                    type="button"
+                    className="tertiary"
+                    aria-label="Edit country or region"
+                    onClick={() => {
+                      setCountryError("");
+                      setCountryDraft(countryByCode(user.country_code)?.code ?? null);
+                      setEditingCountry(true);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Birthday</dt>
             <dd className="profile-detail-value">
@@ -548,6 +597,49 @@ export default function Profile() {
                   setEditingBirthday(false);
                   setBirthdayErrors({});
                   setError("");
+                }}
+              >
+                Cancel
+              </button>
+            </FormActions>
+          </FormLayout>
+        )}
+        {editingCountry && user && (
+          <FormLayout
+            className="profile-country-edit"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveCountry(countryDraft);
+            }}
+          >
+            {countryError && <p className="notice error" role="alert">{countryError}</p>}
+            <CountryPicker
+              label="Country or region"
+              hint="Used to show places in this country first when you search for a location. Only you can see it, and you can still search anywhere."
+              value={countryDraft}
+              onChange={setCountryDraft}
+              noneLabel="Not set"
+            />
+            <FormActions>
+              <button type="submit" disabled={saving}>
+                {saving ? "Saving…" : "Save"}
+              </button>
+              {user.country_code && (
+                <button
+                  type="button"
+                  className="tertiary"
+                  disabled={saving}
+                  onClick={() => void saveCountry(null)}
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                className="tertiary"
+                onClick={() => {
+                  setEditingCountry(false);
+                  setCountryError("");
                 }}
               >
                 Cancel

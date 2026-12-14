@@ -154,9 +154,11 @@ async def test_native_new_registration_creates_one_user_after_explicit_choice(
             "legal_acceptances": [],
             "platform": "ios",
             "redemption_verifier": verifier,
+            "country_code": "FR",
         },
     )
     assert registered.status_code == 200, registered.text
+    assert registered.json()["country_code"] == "FR"
     async with SessionFactory() as db:
         user = await db.scalar(select(User).where(User.email == f"new-{subject}@example.com"))
         identity = await db.scalar(
@@ -164,6 +166,7 @@ async def test_native_new_registration_creates_one_user_after_explicit_choice(
         )
         assert user is not None
         assert identity is not None
+        assert user.country_code == "FR"
 
 
 @pytest.mark.asyncio

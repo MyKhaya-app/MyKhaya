@@ -336,6 +336,15 @@ class UuidTimeMixin:
 
 class User(UuidTimeMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (
+        # Format only: membership in the ISO dataset is checked by the API
+        # (mykhaya.countries), so a future change to the list never breaks a
+        # stored row. Migration 0143_user_country_code.
+        CheckConstraint(
+            "country_code IS NULL OR country_code ~ '^[A-Z]{2}$'",
+            name="ck_users_country_code_format",
+        ),
+    )
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(100))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -368,6 +377,12 @@ class User(UuidTimeMixin, Base):
     birth_month: Mapped[int | None] = mapped_column(Integer)
     birth_day: Mapped[int | None] = mapped_column(Integer)
     birth_year: Mapped[int | None] = mapped_column(Integer)
+    # Personal Country or region preference: an ISO 3166-1 alpha-2 code, or
+    # NULL (not set). Belongs to the person, not to any Home; optional and
+    # never inferred. Location search's default country is its only consumer
+    # (docs/architecture/location-services.md §21.15). Not set for managed
+    # Child accounts.
+    country_code: Mapped[str | None] = mapped_column(String(2))
     # A new random UUID per upload, not the user's id — a fresh, unpredictable filename
     # each time so a changed avatar naturally invalidates any cached/versioned URL.
     # Never the client-supplied filename. The actual image bytes live on disk under the

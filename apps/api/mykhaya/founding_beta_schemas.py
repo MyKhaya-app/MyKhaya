@@ -46,6 +46,11 @@ class SignupStateResponse(StrictModel):
     # Site-wide app links (see BetaProgramme.ios_app_url/android_app_url).
     ios_app_url: str | None = None
     android_app_url: str | None = None
+    # Capability flag: this API accepts the optional personal Country or region
+    # (`country_code`) on every registration request (Location Services §21.15).
+    # Clients show the field only when it is true, so a newer web build never
+    # sends the field to an older API (which would refuse an unknown field).
+    country_preference_supported: bool = True
 
 
 class BetaWaitlistCreate(StrictModel):

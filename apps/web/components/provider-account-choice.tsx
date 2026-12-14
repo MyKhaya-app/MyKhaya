@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { PublicLegalDocumentSummary } from "@mykhaya/api-client";
+import { CountryPicker } from "./country-picker";
 import { FormStatus } from "./form-status";
 import { AppleMark, GoogleMark } from "./provider-marks";
 import { SignupBrandPanel, signupSteps } from "./signup-brand-panel";
@@ -57,6 +58,8 @@ export function ProviderAccountChoice({
   legalLoadFailed,
   displayName,
   onDisplayNameChange,
+  country = null,
+  onCountryChange,
   busy,
   error,
   linking,
@@ -80,6 +83,9 @@ export function ProviderAccountChoice({
   legalLoadFailed: boolean;
   displayName: string;
   onDisplayNameChange: (value: string) => void;
+  /** Optional personal Country or region for the new account (§21.15). */
+  country?: string | null;
+  onCountryChange?: (code: string | null) => void;
   busy: boolean;
   error: string;
   /** True once "I already have an account" has moved on to signing in. */
@@ -245,6 +251,18 @@ export function ProviderAccountChoice({
                             onKeyDown={submitOnEnter}
                           />
                         </div>
+                        {onCountryChange && (
+                          <div className="signup-field signup-country">
+                            <CountryPicker
+                              id={`${idPrefix}-country`}
+                              label="Country or region (optional)"
+                              hint="Helps place search show places in your country first. You can change it in your profile."
+                              value={country}
+                              onChange={onCountryChange}
+                              noneLabel="Not now"
+                            />
+                          </div>
+                        )}
                         {legalLoading ? (
                           <p className="signup-notice" role="status">Loading the current legal documents…</p>
                         ) : legalLoadFailed ? (

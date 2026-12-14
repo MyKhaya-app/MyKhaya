@@ -6,6 +6,8 @@
 - auth_identities
 - sessions
 
+**Personal Country or region preference** (migration `0143_user_country_code`, Location Services Release B.1): `users.country_code`, an optional ISO 3166-1 alpha-2 code. It is nullable, with no default or backfill, and a format check. The API validates membership against the one authoritative dataset, `packages/shared-types/src/iso-3166-1.json` (checked copy: `mykhaya.countries`). It is set at registration or on Settings → Profile (`PUT /users/me/country`, adult sessions only) and returned in `UserResponse`. It belongs to the person, not to a Home, and is independent of Home membership. Location search is its only consumer; no other module reads it. The downgrade refuses while any value exists unless explicitly authorised. See [Location Services §21.15](location-services.md).
+
 ## Home tenancy
 
 - groups

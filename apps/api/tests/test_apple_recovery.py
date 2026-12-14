@@ -198,9 +198,15 @@ async def test_explicit_new_apple_registration_creates_one_user_and_identity(
     provider_email = _pending[transaction].provider_email
     registered = await client.post(
         "/api/v1/auth/apple/recovery/register",
-        json={"transaction_id": transaction, "display_name": "  Apple   Registrant "},
+        json={
+            "transaction_id": transaction,
+            "display_name": "  Apple   Registrant ",
+            # Optional Country or region (§21.15), normalised to upper case.
+            "country_code": "gb",
+        },
     )
     assert registered.status_code == 200, registered.text
+    assert registered.json()["country_code"] == "GB"
     async with SessionFactory() as db:
         users = (await db.scalars(select(User).where(User.email == provider_email))).all()
         identities = (
@@ -214,6 +220,7 @@ async def test_explicit_new_apple_registration_creates_one_user_and_identity(
         assert len(users) == 1
         assert len(identities) == 1
         assert users[0].display_name == "Apple Registrant"
+        assert users[0].country_code == "GB"
 
 
 @pytest.mark.asyncio

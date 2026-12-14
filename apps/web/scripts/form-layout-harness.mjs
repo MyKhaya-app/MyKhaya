@@ -97,6 +97,28 @@ async function inspect(page, profile, extra = {}) {
 // assertions about the interactive state itself.
 const SCENARIOS = [
   {
+    // Personal Country or region (Location Services §21.15): the longest
+    // country name chosen, then the searchable list open.
+    fixture: "country-picker",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const input = sheet.getByRole("combobox", { name: "Country or region" });
+      const checks = [];
+      if ((await input.inputValue()) !== "Saint Helena, Ascension and Tristan da Cunha") checks.push("Chosen country not shown");
+      await measure("chosen-long-name", checks);
+      await input.click();
+      await input.fill("sa");
+      const listChecks = [];
+      const options = sheet.getByRole("option");
+      if ((await options.count()) < 3) listChecks.push("Expected several matching options");
+      for (let index = 0; index < Math.min(await options.count(), 4); index += 1) {
+        const box = await options.nth(index).boundingBox();
+        if (!box || box.height < 44) listChecks.push(`Option ${index + 1} is not a 44px target`);
+      }
+      await measure("list-open", listChecks);
+    },
+  },
+  {
     // Location Services Release B: the location field with a chosen place,
     // then in search mode (no server here, so the "unavailable" state).
     fixture: "location-field",

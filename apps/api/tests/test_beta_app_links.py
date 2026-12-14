@@ -154,6 +154,9 @@ async def test_pcc_saves_links_and_public_signup_state_exposes_only_the_two_link
         "beta_terms_version",
         "ios_app_url",
         "android_app_url",
+        # A non-sensitive capability flag: this API accepts the optional
+        # registration country (Location Services §21.15).
+        "country_preference_supported",
     }
 
     # Omitting the links leaves them unchanged; sending "" clears them.

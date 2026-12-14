@@ -136,6 +136,67 @@ def test_export_row_removes_credentials_provider_ids_and_admin_ids() -> None:
     assert row == {"display_name": "Member"}
 
 
+def test_safe_user_profile_carries_the_country_preference_only() -> None:
+    from mykhaya.tools.home_migration import _safe_user
+
+    assert _safe_user(
+        {"display_name": "Member", "country_code": "GB", "password_hash": "never"}
+    ) == {"display_name": "Member", "country_code": "GB"}
+
+
+@pytest.mark.asyncio
+async def test_import_carries_country_for_new_users_and_keeps_existing_users_own() -> None:
+    """Home Migration (§21.15, C-6): a newly created PROD account gets the
+    migrated preference; a matched existing PROD account keeps its own."""
+    settings = get_settings().model_copy(update={"environment": "production"})
+    new_email = f"country-new-{uuid.uuid4().hex}@example.com"
+    new_package = _rehearsal_package(new_email)
+    new_package["members"][0]["country_code"] = "NZ"
+    new_package["integrity_sha256"] = hashlib.sha256(_canonical_payload(new_package)).hexdigest()
+    report = await import_home(
+        new_package, settings, dry_run=False, target_environment="production", confirm=True
+    )
+    assert report["status"] == "IMPORTED", report
+
+    existing_email = f"country-existing-{uuid.uuid4().hex}@example.com"
+    async with SessionFactory() as db:
+        db.add(User(email=existing_email, display_name="Existing", country_code="GB"))
+        await db.commit()
+    matched_package = _rehearsal_package(existing_email)
+    matched_package["members"][0]["country_code"] = "NZ"
+    matched_package["integrity_sha256"] = hashlib.sha256(
+        _canonical_payload(matched_package)
+    ).hexdigest()
+    matched = await import_home(
+        matched_package, settings, dry_run=False, target_environment="production", confirm=True
+    )
+    assert matched["status"] == "IMPORTED", matched
+
+    # A matched existing account with no preference stays unset too: the
+    # established rule is that matched destination users are never overwritten.
+    unset_email = f"country-unset-{uuid.uuid4().hex}@example.com"
+    async with SessionFactory() as db:
+        db.add(User(email=unset_email, display_name="Unset", country_code=None))
+        await db.commit()
+    unset_package = _rehearsal_package(unset_email)
+    unset_package["members"][0]["country_code"] = "NZ"
+    unset_package["integrity_sha256"] = hashlib.sha256(
+        _canonical_payload(unset_package)
+    ).hexdigest()
+    unset_report = await import_home(
+        unset_package, settings, dry_run=False, target_environment="production", confirm=True
+    )
+    assert unset_report["status"] == "IMPORTED", unset_report
+
+    async with SessionFactory() as db:
+        created = await db.scalar(select(User).where(User.email == new_email))
+        kept = await db.scalar(select(User).where(User.email == existing_email))
+        unset = await db.scalar(select(User).where(User.email == unset_email))
+        assert created is not None and created.country_code == "NZ"
+        assert kept is not None and kept.country_code == "GB"
+        assert unset is not None and unset.country_code is None
+
+
 def test_relationship_rewrite_uses_fresh_ids() -> None:
     table = _table("group_memberships")
     old_group = uuid.uuid4()
