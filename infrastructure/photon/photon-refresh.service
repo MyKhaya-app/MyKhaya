@@ -1,0 +1,17 @@
+# Weekly Photon dataset refresh (docs/operations/photon-dataset-refresh.md).
+# Install as /etc/systemd/system/photon-refresh.service on the Photon host.
+[Unit]
+Description=Refresh the Photon dataset (MyKhaya Location Services)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PHOTON_REFRESH_CONFIG=/etc/photon-refresh.conf
+ExecStart=/usr/local/sbin/photon-refresh.sh
+# Gentle on the host: the download and extraction are long and heavy.
+Nice=10
+IOSchedulingClass=idle
+# The script needs to stop and start Photon, so it runs as root; it only
+# writes under PHOTON_BASE_DIR.
+TimeoutStartSec=12h

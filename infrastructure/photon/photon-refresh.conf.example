@@ -1,0 +1,25 @@
+# Copy to /etc/photon-refresh.conf on the Photon host (mode 0640, root).
+# Never commit the real file. No secrets are needed.
+
+# Directory holding releases/, staging/, state/ and the "current" symlink.
+# Photon's data directory must be "$PHOTON_BASE_DIR/current" (see the runbook).
+PHOTON_BASE_DIR=/srv/photon
+
+# Installed Photon version; the dump's major version must match it.
+PHOTON_VERSION=1.3.0
+
+# Upstream dump for Photon 1.x (HTTPS only). Its .md5 sibling is read too.
+DUMP_URL=https://download1.graphhopper.com/public/photon-db-planet-1.0-latest.tar.bz2
+DUMP_MAJOR=1
+
+# systemd unit that runs Photon, and where it answers on this host.
+PHOTON_SERVICE=photon
+PHOTON_URL=http://127.0.0.1:2322
+
+# Releases kept in addition to the current one (the previous, for rollback).
+KEEP_RELEASES=1
+# Free-space check: download + EXTRACT_FACTOR x download + MARGIN_GB.
+EXTRACT_FACTOR=2
+MARGIN_GB=20
+# Seconds to wait for Photon to answer after a switch.
+START_TIMEOUT=1200
