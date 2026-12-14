@@ -117,7 +117,7 @@ which of these is missing.
   Location Services row can change: core services stay Operational, and the
   overall banner is capped at "Partial service disruption". A restart shorter
   than about 6 minutes opens no incident. PCC overrides are one-off (expiry 5
-  minutes to 7 days); there is no recurring window. See
+  minutes to 7 days); no recurring override is required (D-22). See
   [photon-dataset-refresh.md](photon-dataset-refresh.md#monitoring-during-the-switch).
 - **Rolling back Release B.1.** The Location Services settings are stored in
   two rows: `location_services` keeps the Release B fields, and

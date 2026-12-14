@@ -981,7 +981,7 @@ The Owner reviews, installs and runs them. Agents never touch the Photon host.
 
 **Scheduling:** a systemd timer, weekly (for example Monday 03:30 with `RandomizedDelaySec=30m`, `Persistent=true`), with resource limits (`Nice`, `IOSchedulingClass=idle`).
 
-**Monitoring during the swap:** a restart longer than three check intervals (about 6 minutes) opens an automated incident. PCC overrides are one-off (no recurring window exists; R-7 in §21.17). The runbook gives the options (D-22).
+**Monitoring during the swap:** a restart longer than three check intervals (about 6 minutes) opens an automated incident. No recurring maintenance override is required (D-22 as amended; R-7 in §21.17): normal monitoring applies, with the existing one-off PCC overrides available. The runbook gives the options (D-22).
 
 **Tests:** shellcheck in CI, plus script tests with a fake Photon and fake downloads (lock, up-to-date exit, md5 mismatch, low disk, bad archive paths, validation failure → rollback) in the existing infrastructure test suite.
 
@@ -999,7 +999,7 @@ The Owner reviews, installs and runs them. Agents never touch the Photon host.
 | D-19 | Device-location nearby search | **Approved: deferred.** Not in B.1; a separate proposal if wanted |
 | D-20 | Photon dataset freshness | **Approved.** Separate `PlatformSetting` record written by the Photon check at most every 6 h; Stale is a PCC diagnostic only |
 | D-21 | Previously used locations | **Approved.** Gated by `location_search` plus a PCC switch (default on); 5 recent, 3 while typing; references issued on selection only |
-| D-22 | Photon refresh switch | **Approved.** Swap with rollback, plus a recurring PCC maintenance window |
+| D-22 | Photon refresh switch | **Approved; amended 14 December 2026 (R-7).** Swap with rollback. No recurring maintenance override is required: normal monitoring stays in place, and the existing one-off PCC overrides are used when the Owner chooses |
 | D-23 | Script location | **Approved.** `infrastructure/photon/`, generic, no private values |
 | D-24 | Country at registration | **Amended by the Owner (14 Dec 2026, §21.17): mandatory** for every new self-registering account (email/password, Home invitation, Founding Beta, Apple and Google on web and native), enforced server-side; nothing preselected or inferred. Managed children are exempt |
 | D-25 | Canonical ISO dataset | **Approved with condition C-5.** One authoritative dataset with automated consistency checks (see O-2 for where it lives) |
@@ -1230,7 +1230,7 @@ Disposable-stack notes: the e2e seed lacks legal purpose assignments (a known ha
 | R-4 | "Existing application language preference" | None exists (no per-person language; the UI is English). `lang=en` is a fixed code constant (D-18) |
 | R-5 | §11.2 checks are "read-only" against storing the dataset date | The check never changes provider state. It writes one MyKhaya diagnostic row (`PlatformSetting` `location_photon_dataset`), following the `record_provider_health` precedent (D-20) |
 | R-6 | Recheck access when a selection reference is resolved | Places reused from a stored event (previously used locations, and previous-event reuse) now carry their source in the server-held reference; saving refuses it if the source event is no longer visible |
-| R-7 | D-22 assumes a recurring PCC maintenance window. PCC overrides are one-off (5 minutes to 7 days) and have no recurrence | **Owner decision.** Not built (outside B.1 scope). The runbook uses what exists: no override by default (most restarts open no incident), or a short one-off Suppress for a watched run. A recurring window would be a separate Status & Incidents change |
+| R-7 | D-22 assumed a recurring PCC maintenance window. PCC overrides are one-off (5 minutes to 7 days) and have no recurrence | **Resolved (Owner, 14 December 2026).** D-22 amended: no recurring maintenance override is required. Normal monitoring is retained, and the existing one-off overrides remain available. Nothing is built |
 
 **What was built:**
 
@@ -1337,7 +1337,7 @@ Fixes found by validation:
 |---|---|
 | 1. Application rollback | Settings split into `location_services` (Release B shape) and `location_services_extensions`, so older APIs keep Photon configured with no re-save (F-9 resolved). Procedure and rehearsal under "Application rollback" above; [Release process](../operations/release-process.md) updated. The earlier "code-only rollback" wording was wrong for `0144` and is corrected |
 | 2. Refresh script on Linux | Debian 13 container (bash 5.2, GNU tar 1.35, bzip2), no network, read-only root and repository: 18 of 18 tests, as root and as an unprivileged user. Plus a real disk-full extraction on a 2 MB filesystem: fails at `extract`, removes the partial release, never touches Photon. shellcheck 0.10.0 (`-S style`): clean. Fixed: an interrupted download now resumes on the next run and stale staging files are removed (previously each run left a partial dump behind) |
-| 3. Maintenance scope | Tested (`test_the_weekly_photon_switch_only_ever_affects_the_location_row`): only the Location Services row changes, core services stay Operational, and the overall banner is at most "Partial service disruption" (never Major Outage). A Maintenance override shows the generic "Scheduled maintenance in progress" banner; Suppress shows nothing. No recurring window exists (R-7) |
+| 3. Maintenance scope | Tested (`test_the_weekly_photon_switch_only_ever_affects_the_location_row`): only the Location Services row changes, core services stay Operational, and the overall banner is at most "Partial service disruption" (never Major Outage). A Maintenance override shows the generic "Scheduled maintenance in progress" banner; Suppress shows nothing. No recurring window is needed (R-7 resolved; D-22 amended) |
 | 4. PCC layout | Rendered from a production build with synthetic data at 1440, 1280 and 834 px: no horizontal overflow, no page errors; uses `CcPage`, `CcPageHeader`, `CcSection`, `CcCard`, `CcBadge`, `CcField` and `CcTable`. Fixed: the two switches used an unstyled `cc-checkbox` class (inherited from Release B) and rendered as oversized boxes; they now use the existing `CcToggle` (given an optional controlled `checked`) |
 | 5. Diff review | Every changed file accounted for; no generated files staged; removed test assertions are either replaced by the new behaviour (mandatory, non-clearable country; automatic search) or restored (minimum-length status, combobox ARIA, the Profile field error) |
 | 6. Registration journeys | Missing country refused (422, nothing created) on email registration, Apple and Google recovery registration and native external registration; legacy users without a country still sign in; managed children are never asked and are refused the endpoints |
@@ -1346,5 +1346,5 @@ Fixes found by validation:
 
 Pre-existing PCC layout findings, not changed: the Usage table wraps its date and "Failed" headings at 1280 px, and the "Private Photon server" fieldset has the browser's default border (as on the Incidents pages).
 
-**Still open:** the Owner's decision on R-7 (recurring maintenance window); adding shellcheck to CI (run locally only); the Owner's live Batch 0 comparison (relevance acceptance); confirmation of the installed Photon `/status` field (the reader accepts `import_date`, `data_date` or `date`, and is otherwise Unknown); physical iPhone and Android checks; DEV acceptance; the one-time Photon layout step and timer installation on the Photon host.
+**Still open:** adding shellcheck to CI (run locally only); the Owner's live Batch 0 comparison (relevance acceptance); confirmation of the installed Photon `/status` field (the reader accepts `import_date`, `data_date` or `date`, and is otherwise Unknown); physical iPhone and Android checks; DEV acceptance; the one-time Photon layout step and timer installation on the Photon host.
 

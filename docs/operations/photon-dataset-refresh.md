@@ -116,8 +116,10 @@ None of these reports a platform-wide outage. Note that the Maintenance
 banner wording is generic: it does not name Location Services, although only
 that row changes.
 
-PCC (Health → Public reporting overrides) has no recurring windows: each
-override is one-off, with an expiry of 5 minutes to 7 days. So:
+No recurring maintenance override is required (D-22, amended by the Owner
+on 14 December 2026): normal monitoring stays in place. PCC (Health → Public
+reporting overrides) offers one-off overrides, with an expiry of 5 minutes to
+7 days, when wanted. So:
 
 - **Timer runs (recommended default):** no override. Most restarts finish
   well inside 6 minutes and nothing is published. If an incident does open,
