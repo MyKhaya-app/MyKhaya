@@ -383,6 +383,9 @@ class User(UuidTimeMixin, Base):
     # (docs/architecture/location-services.md §21.15). Not set for managed
     # Child accounts.
     country_code: Mapped[str | None] = mapped_column(String(2))
+    # When the person dismissed the one-time "add your country or region"
+    # reminder (D-28 as amended). NULL = not dismissed. UX state only.
+    country_reminder_dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A new random UUID per upload, not the user's id — a fresh, unpredictable filename
     # each time so a changed avatar naturally invalidates any cached/versioned URL.
     # Never the client-supplied filename. The actual image bytes live on disk under the

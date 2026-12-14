@@ -52,6 +52,7 @@ async def test_seeded_draft_terms_do_not_block_normal_signup(client: AsyncClient
         "POST",
         "/api/v1/auth/register",
         json={
+            "country_code": "GB",
             "email": f"{unique('draft-terms')}@example.com",
             "display_name": "Draft Terms Signup",
             "password": PASSWORD,

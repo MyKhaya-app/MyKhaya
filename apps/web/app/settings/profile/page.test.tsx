@@ -780,15 +780,20 @@ describe("Profile — Country or region (§21.15)", () => {
     expect(screen.queryByRole("combobox", { name: "Country or region" })).not.toBeInTheDocument();
   });
 
-  it("clears a saved country", async () => {
+  it("changes a saved country but offers no way to clear it (§21.17)", async () => {
     (api.me as ReturnType<typeof vi.fn>).mockResolvedValue({ ...BASE_USER, country_code: "FR" });
-    (api.updateMyCountry as ReturnType<typeof vi.fn>).mockResolvedValue({ ...BASE_USER, country_code: null });
+    (api.updateMyCountry as ReturnType<typeof vi.fn>).mockResolvedValue({ ...BASE_USER, country_code: "DE" });
     const user = await openEditor();
-    expect(screen.getByRole("combobox", { name: "Country or region" })).toHaveValue("France");
-    await user.click(screen.getByRole("button", { name: "Clear" }));
-    await waitFor(() => expect(api.updateMyCountry).toHaveBeenCalledWith({ country_code: null }));
-    const term = await screen.findByText("Country or region");
-    await waitFor(() => expect(term.closest("div")).toHaveTextContent("Not set"));
+    const picker = screen.getByRole("combobox", { name: "Country or region" });
+    expect(picker).toHaveValue("France");
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+    await user.click(picker);
+    expect(screen.queryByRole("option", { name: "Not set" })).not.toBeInTheDocument();
+    await user.clear(picker);
+    await user.type(picker, "germ");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateMyCountry).toHaveBeenCalledWith({ country_code: "DE" }));
   });
 
   it("shows a failed save in the editor and keeps it open", async () => {
@@ -799,8 +804,12 @@ describe("Profile — Country or region (§21.15)", () => {
     await user.type(screen.getByRole("combobox", { name: "Country or region" }), "ital");
     await user.keyboard("{ArrowDown}{Enter}");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a country or region from the list.");
-    expect(screen.getByRole("combobox", { name: "Country or region" })).toHaveValue("Italy");
+    expect(await screen.findByText("Choose a country or region from the list.")).toBeInTheDocument();
+    // Shown as the field's own error (docs/design/forms.md), tied to the control.
+    const picker = screen.getByRole("combobox", { name: "Country or region" });
+    expect(picker).toHaveAttribute("aria-invalid", "true");
+    expect(picker).toHaveAccessibleDescription(expect.stringContaining("Choose a country or region from the list."));
+    expect(picker).toHaveValue("Italy");
   });
 
   it("is not offered when the API does not return the field (older API)", async () => {

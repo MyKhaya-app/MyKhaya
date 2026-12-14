@@ -77,32 +77,31 @@ def test_normalisation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_signup_state_advertises_country_support(client: AsyncClient) -> None:
-    """Clients offer, and send, the optional country only when the API says it
-    accepts it, so a newer web build never sends it to an older API."""
+async def test_signup_state_advertises_country_support_and_requirement(
+    client: AsyncClient,
+) -> None:
+    """Clients show the field when the API supports it and require it when the
+    API requires it, so a newer web build never sends it to an older API, and
+    an older (optional-field) API is never asked for more than it accepts."""
     response = await client.get("/api/v1/public/signup-state")
     assert response.status_code == 200
     assert response.json()["country_preference_supported"] is True
+    assert response.json()["country_preference_required"] is True
 
 
-@pytest.mark.asyncio
-async def test_registration_without_the_field_is_unchanged_for_older_clients(
-    client: AsyncClient,
-) -> None:
-    """The exact pre-B.1 request body still succeeds (older web or native
-    builds after a forward deployment)."""
-    email = unique_email("country-old-client")
-    response = await unsafe(
-        client,
-        "POST",
-        "/api/v1/auth/register",
-        json={"email": email, "display_name": "Old Client", "password": PASSWORD},
-    )
-    assert response.status_code == 202
-    assert await _stored(email) is None
+async def _legacy_user_without_country(client: AsyncClient, prefix: str) -> str:
+    """An existing account from before the country was mandatory."""
+    email = unique_email(prefix)
+    await create_verified_user(client, email, "Legacy User")
+    async with SessionFactory() as db:
+        user = await db.scalar(select(User).where(User.email == email))
+        assert user is not None
+        user.country_code = None
+        await db.commit()
+    return email
 
 
-# --- Registration (email and password) -------------------------------------------
+# --- Registration: mandatory country (D-24 as amended) ------------------------------
 
 
 @pytest.mark.asyncio
@@ -114,14 +113,30 @@ async def test_email_registration_stores_a_chosen_country(client: AsyncClient) -
 
 
 @pytest.mark.asyncio
-async def test_email_registration_without_a_country_is_not_set(client: AsyncClient) -> None:
-    """Older clients omit the field; nothing is inferred and nothing defaults to GB."""
-    email = unique_email("country-none")
-    assert (await _register(client, email)).status_code == 202
-    assert await _stored(email) is None
-    explicit_null = unique_email("country-null")
-    assert (await _register(client, explicit_null, country_code=None)).status_code == 202
-    assert await _stored(explicit_null) is None
+async def test_registration_without_a_country_is_refused_and_creates_nothing(
+    client: AsyncClient,
+) -> None:
+    """Omitted (a page opened before the field existed) or null: refused with
+    guidance to refresh, before anything else, and no account is created."""
+    for extra in ({}, {"country_code": None}, {"country_code": ""}):
+        email = unique_email("country-missing")
+        response = await _register(client, email, **extra)
+        assert response.status_code == 422, (extra, response.text)
+        assert "country or region" in response.text and "refresh" in response.text
+        async with SessionFactory() as db:
+            assert await db.scalar(select(User).where(User.email == email)) is None
+
+
+@pytest.mark.asyncio
+async def test_registration_country_check_reveals_nothing_about_existing_accounts(
+    client: AsyncClient,
+) -> None:
+    email = unique_email("country-enum")
+    assert (await _register(client, email, country_code="GB")).status_code == 202
+    existing = await _register(client, email)
+    new = await _register(client, unique_email("country-enum-new"))
+    assert existing.status_code == new.status_code == 422
+    assert existing.json() == new.json()
 
 
 @pytest.mark.asyncio
@@ -148,17 +163,16 @@ async def test_registering_again_never_changes_an_existing_accounts_country(
     assert await _stored(email) == "GB"
 
 
-# --- Profile: read, set, change, clear (C-1) ----------------------------------------
+# --- Profile: set and change; no clearing (D-24/D-28 as amended) ----------------------
 
 
 @pytest.mark.asyncio
-async def test_set_change_and_clear_through_the_profile(client: AsyncClient) -> None:
-    email = unique_email("country-profile")
-    await create_verified_user(client, email, "Profile Tester")
+async def test_set_and_change_through_the_profile_but_not_clear(client: AsyncClient) -> None:
+    email = await _legacy_user_without_country(client, "country-profile")
     me = await client.get("/api/v1/users/me")
     assert me.status_code == 200 and me.json()["country_code"] is None
 
-    for value, expected in (("gb", "GB"), ("FR", "FR"), (None, None)):
+    for value, expected in (("gb", "GB"), ("FR", "FR")):
         response = await unsafe(
             client, "PUT", "/api/v1/users/me/country", json={"country_code": value}
         )
@@ -166,6 +180,9 @@ async def test_set_change_and_clear_through_the_profile(client: AsyncClient) -> 
         assert response.json()["country_code"] == expected
         assert (await client.get("/api/v1/users/me")).json()["country_code"] == expected
         assert await _stored(email) == expected
+    cleared = await unsafe(client, "PUT", "/api/v1/users/me/country", json={"country_code": None})
+    assert cleared.status_code == 422
+    assert await _stored(email) == "FR"
 
 
 @pytest.mark.asyncio
@@ -179,12 +196,52 @@ async def test_invalid_updates_are_refused_and_change_nothing(client: AsyncClien
         {"country_code": "ZZ"},
         {"country_code": "IRL"},
         {"country_code": 1},
-        {},  # the field is required on this endpoint; use null to clear
+        {"country_code": None},
+        {},
         {"country_code": "IE", "user_id": str(uuid.uuid4())},  # no mass assignment
     ):
         response = await unsafe(client, "PUT", "/api/v1/users/me/country", json=body)
         assert response.status_code == 422, (body, response.text)
     assert await _stored(email) == "IE"
+
+
+# --- One-time reminder for existing accounts (D-28 as amended) ------------------------
+
+
+@pytest.mark.asyncio
+async def test_reminder_is_due_once_for_a_legacy_account_until_dismissed(
+    client: AsyncClient,
+) -> None:
+    await _legacy_user_without_country(client, "country-reminder")
+    assert (await client.get("/api/v1/users/me")).json()["country_reminder_due"] is True
+    dismissed = await unsafe(client, "POST", "/api/v1/users/me/country-reminder/dismiss")
+    assert dismissed.status_code == 200
+    assert dismissed.json()["country_reminder_due"] is False
+    # Idempotent, and stays dismissed (no country is set by dismissing).
+    again = await unsafe(client, "POST", "/api/v1/users/me/country-reminder/dismiss")
+    assert again.status_code == 200 and again.json()["country_code"] is None
+    assert (await client.get("/api/v1/users/me")).json()["country_reminder_due"] is False
+
+
+@pytest.mark.asyncio
+async def test_reminder_is_not_due_once_a_country_is_chosen(client: AsyncClient) -> None:
+    await _legacy_user_without_country(client, "country-reminder-set")
+    await unsafe(client, "PUT", "/api/v1/users/me/country", json={"country_code": "IE"})
+    assert (await client.get("/api/v1/users/me")).json()["country_reminder_due"] is False
+
+
+@pytest.mark.asyncio
+async def test_new_registrations_never_see_the_reminder(client: AsyncClient) -> None:
+    email = unique_email("country-new-reminder")
+    await create_verified_user(client, email, "New Tester")
+    me = (await client.get("/api/v1/users/me")).json()
+    assert me["country_code"] == "GB" and me["country_reminder_due"] is False
+
+
+@pytest.mark.asyncio
+async def test_reminder_dismissal_needs_a_signed_in_adult(client: AsyncClient) -> None:
+    response = await unsafe(client, "POST", "/api/v1/users/me/country-reminder/dismiss")
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -246,6 +303,11 @@ async def test_managed_child_sessions_are_refused_server_side(client: AsyncClien
         me = await child.get("/api/v1/users/me")
         assert me.json()["principal_type"] == "managed_child"
         assert me.json()["country_code"] is None
+        # The managed-child exemption: no country asked for, no reminder.
+        assert me.json()["country_reminder_due"] is False
+        assert (
+            await unsafe(child, "POST", "/api/v1/users/me/country-reminder/dismiss")
+        ).status_code == 403
         refused = await unsafe(
             child, "PUT", "/api/v1/users/me/country", json={"country_code": "GB"}
         )
@@ -412,6 +474,8 @@ def test_only_approved_modules_read_or_write_the_user_preference() -> None:
         "routers/users.py",
         "routers/platform.py",
         "routers/children.py",
+        # Location Services: the approved consumer (default search country).
+        "routers/locations.py",
     }
     users = {
         path.relative_to(root).as_posix()
@@ -419,3 +483,20 @@ def test_only_approved_modules_read_or_write_the_user_preference() -> None:
         if pattern.search(path.read_text(encoding="utf-8"))
     }
     assert users <= allowed, users - allowed
+
+
+@pytest.mark.asyncio
+async def test_existing_accounts_without_a_country_keep_working(client: AsyncClient) -> None:
+    """Existing users are unaffected (D-28 as amended): no country needed to
+    sign in or use the app; they only see the optional reminder."""
+    email = await _legacy_user_without_country(client, "country-legacy-login")
+    await unsafe(client, "POST", "/api/v1/auth/logout")
+    login = await unsafe(
+        client, "POST", "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
+    )
+    assert login.status_code == 200, login.text
+    assert (await client.get("/api/v1/groups")).status_code == 200
+    home = await unsafe(client, "POST", "/api/v1/groups", json={"name": "Legacy Home"})
+    assert home.status_code == 201
+    me = (await client.get("/api/v1/users/me")).json()
+    assert me["country_code"] is None and me["country_reminder_due"] is True

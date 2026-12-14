@@ -249,6 +249,8 @@ export type PublicSignupState = {
   // Present (true) only on APIs that accept the optional registration
   // country_code (Location Services §21.15); absent on older APIs.
   country_preference_supported?: boolean;
+  // Present (true) on APIs that require the country at registration (§21.17).
+  country_preference_required?: boolean;
 };
 
 export type BetaInvitationState = {
@@ -773,6 +775,8 @@ export class MyKhayaClient {
       method: "PUT",
       body: JSON.stringify(body),
     });
+  dismissCountryReminder = () =>
+    this.request<User>("/users/me/country-reminder/dismiss", { method: "POST", body: "{}" });
   updateMyBirthday = (
     body: import("@mykhaya/shared-types").UserBirthdayPayload,
   ) =>

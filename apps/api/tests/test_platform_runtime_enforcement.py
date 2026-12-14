@@ -105,7 +105,13 @@ async def register(client: AsyncClient, email: str, **extra: Any):
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Runtime Test", "password": PASSWORD, **extra},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Runtime Test",
+            "password": PASSWORD,
+            **extra,
+        },
     )
 
 
@@ -820,6 +826,7 @@ async def _apple_register(client: AsyncClient, transaction: str):
     return await client.post(
         "/api/v1/auth/apple/recovery/register",
         json={
+            "country_code": "GB",
             "transaction_id": transaction,
             "display_name": "Apple Test User",
             "legal_acceptances": await _current_adult_acceptances(client),

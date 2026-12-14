@@ -522,7 +522,12 @@ async def test_registration_email_uses_saved_override(client: AsyncClient) -> No
             client,
             "POST",
             "/api/v1/auth/register",
-            json={"email": email, "display_name": "Override Test", "password": PASSWORD},
+            json={
+                "country_code": "GB",
+                "email": email,
+                "display_name": "Override Test",
+                "password": PASSWORD,
+            },
         )
         assert response.status_code == 202
 
@@ -856,7 +861,12 @@ async def test_registration_still_succeeds_when_the_verification_email_template_
             client,
             "POST",
             "/api/v1/auth/register",
-            json={"email": email, "display_name": "Malformed Override Test", "password": PASSWORD},
+            json={
+                "country_code": "GB",
+                "email": email,
+                "display_name": "Malformed Override Test",
+                "password": PASSWORD,
+            },
         )
         assert response.status_code == 202
 
@@ -922,7 +932,12 @@ async def test_ordinary_household_user_cannot_reach_platform_notification_templa
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Ordinary User", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Ordinary User",
+            "password": PASSWORD,
+        },
     )
     assert response.status_code == 202
     async with SessionFactory() as db:
@@ -1403,7 +1418,12 @@ async def test_password_reset_test_send_does_not_perform_a_real_reset(
         admin_client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Reset Safety Test", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Reset Safety Test",
+            "password": PASSWORD,
+        },
     )
     assert register.status_code == 202
     async with SessionFactory() as db:

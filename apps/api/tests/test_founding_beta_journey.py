@@ -104,7 +104,13 @@ async def _register(http: AsyncClient, email: str, **extra: Any):
         http,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Megan Hales", "password": PASSWORD, **extra},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Megan Hales",
+            "password": PASSWORD,
+            **extra,
+        },
     )
 
 

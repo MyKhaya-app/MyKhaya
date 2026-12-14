@@ -35,6 +35,8 @@ export interface User {
   // not set. Always null for a managed Child. Optional so a response from an
   // API that predates it still types correctly.
   country_code?: string | null;
+  // One-time "add your country or region" reminder is due (§21.17).
+  country_reminder_due?: boolean;
   principal_type: PrincipalType;
 }
 // The user-facing product name for this is "Biometric sign-in" — see

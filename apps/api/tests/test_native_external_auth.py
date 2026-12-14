@@ -357,3 +357,52 @@ async def test_native_link_rejects_missing_or_malformed_intended_user_binding(
         json={"transaction_id": pending.transaction_id, "redemption_verifier": "v" * 64},
     )
     assert response.status_code in {400, 403}
+
+
+@pytest.mark.asyncio
+async def test_native_registration_requires_a_country_and_keeps_the_attempt(
+    client: AsyncClient, native_settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verifier = "w" * 64
+    subject = f"native-country-{uuid4().hex}"
+
+    async def verify(_settings, _token, _nonce, _audience=None):
+        return {"sub": subject, "email": f"new-{subject}@example.com", "email_verified": True}
+
+    monkeypatch.setattr(auth_router, "verify_identity_token", verify)
+    started = await client.post(
+        "/api/v1/auth/mobile/external/start",
+        json={
+            "provider": "apple",
+            "intent": "login",
+            "platform": "ios",
+            "redemption_verifier": verifier,
+        },
+    )
+    exchanged = await client.post(
+        "/api/v1/auth/mobile/external/exchange",
+        json={
+            "transaction_id": started.json()["transaction_id"],
+            "identity_token": "synthetic-identity-token-12345",
+            "redemption_verifier": verifier,
+        },
+    )
+    transaction = exchanged.json()["transaction_id"]
+    body = {
+        "transaction_id": transaction,
+        "display_name": "Native Person",
+        "legal_acceptances": [],
+        "platform": "ios",
+        "redemption_verifier": verifier,
+    }
+    refused = await client.post("/api/v1/auth/mobile/external/recovery/register", json=body)
+    assert refused.status_code == 422 and "country or region" in refused.text
+    async with SessionFactory() as db:
+        assert (
+            await db.scalar(select(User).where(User.email == f"new-{subject}@example.com")) is None
+        )
+    accepted = await client.post(
+        "/api/v1/auth/mobile/external/recovery/register", json={**body, "country_code": "AU"}
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["country_code"] == "AU"

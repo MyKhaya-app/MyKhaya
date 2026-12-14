@@ -138,7 +138,12 @@ async def test_register_enqueues_verification_email_via_notify(client: AsyncClie
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Verify Me", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Verify Me",
+            "password": PASSWORD,
+        },
     )
     assert response.status_code == 202
 
@@ -169,7 +174,12 @@ async def test_verification_email_bypasses_email_enabled_preference(client: Asyn
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Mandatory Test", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Mandatory Test",
+            "password": PASSWORD,
+        },
     )
     assert response.status_code == 202
     async with SessionFactory() as db:
@@ -191,7 +201,12 @@ async def test_forgot_password_enqueues_reset_email(client: AsyncClient) -> None
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Forgot Owner", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Forgot Owner",
+            "password": PASSWORD,
+        },
     )
     async with SessionFactory() as db:
         token = await db.scalar(
@@ -251,7 +266,12 @@ async def test_invitation_email_sent_with_no_account(client: AsyncClient) -> Non
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": owner_email, "display_name": "Home Owner", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": owner_email,
+            "display_name": "Home Owner",
+            "password": PASSWORD,
+        },
     )
     assert registered.status_code == 202
     async with SessionFactory() as db:
@@ -389,7 +409,12 @@ async def test_admin_resend_verification_routes_through_notify(
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Admin Resend Target", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Admin Resend Target",
+            "password": PASSWORD,
+        },
     )
     async with SessionFactory() as db:
         user = await db.scalar(select(User).where(User.email == email))
@@ -421,7 +446,12 @@ async def test_worker_delivers_queued_email(client: AsyncClient) -> None:
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Worker Delivered", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Worker Delivered",
+            "password": PASSWORD,
+        },
     )
     assert response.status_code == 202
     rows = await email_outbox_rows(email)

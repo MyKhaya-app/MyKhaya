@@ -12,6 +12,11 @@ import {
 } from "@mykhaya/api-client";
 import { FormStatus } from "@/components/form-status";
 import { CountryPicker } from "@/components/country-picker";
+import {
+  REGISTRATION_COUNTRY_HINT,
+  REGISTRATION_COUNTRY_MISSING,
+  registrationCountryMode,
+} from "@/components/registration-country";
 import { intervalName } from "@/components/billing-logic";
 import { parseIntentFromParams, saveOnboardingIntent } from "@/components/onboarding-intent";
 import { nativeRegister } from "@/components/native-auth";
@@ -72,7 +77,9 @@ export default function Register() {
   const [country, setCountry] = useState<string | null>(null);
   // Shown only when the API says it accepts the field (§21.15), so this
   // page stays compatible with an older API during deployment or rollback.
-  const countrySupported = signupState?.country_preference_supported === true;
+  const countryMode = registrationCountryMode(signupState);
+  const countrySupported = countryMode !== "hidden";
+  const [countryError, setCountryError] = useState("");
   useEffect(() => {
     api.authProviders().then((result) => {
       setSocialProviders({
@@ -129,6 +136,13 @@ export default function Register() {
     setBusy(true);
     setError("");
     const d = new FormData(e.currentTarget);
+    if (countryMode === "required" && !country) {
+      // Checked before anything is sent; the API enforces it too.
+      setCountryError(REGISTRATION_COUNTRY_MISSING);
+      setBusy(false);
+      document.getElementById("register-country")?.focus();
+      return;
+    }
     if (d.get("password") !== d.get("confirm")) {
       setError("The passwords do not match.");
       setBusy(false);
@@ -362,11 +376,15 @@ export default function Register() {
                   <div className="signup-field signup-country">
                     <CountryPicker
                       id="register-country"
-                      label="Country or region (optional)"
-                      hint="Helps place search show places in your country first. You can change it in your profile."
+                      label={countryMode === "required" ? "Country or region" : "Country or region (optional)"}
+                      hint={REGISTRATION_COUNTRY_HINT}
                       value={country}
-                      onChange={setCountry}
-                      noneLabel="Not now"
+                      error={countryError || undefined}
+                      onChange={(code) => {
+                        setCountry(code);
+                        setCountryError("");
+                      }}
+                      noneLabel={countryMode === "optional" ? "Not now" : undefined}
                     />
                   </div>
                   )}

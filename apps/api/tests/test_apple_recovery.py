@@ -233,7 +233,8 @@ async def test_new_apple_registration_requires_a_confirmed_name(
     )
     transaction = parse_qs(urlparse(callback.headers["location"]).query)["transaction"][0]
     rejected = await client.post(
-        "/api/v1/auth/apple/recovery/register", json={"transaction_id": transaction}
+        "/api/v1/auth/apple/recovery/register",
+        json={"country_code": "GB", "transaction_id": transaction},
     )
     assert rejected.status_code == 422
     assert rejected.json()["detail"] == "Your name is required."
@@ -262,7 +263,8 @@ async def test_exact_email_match_cannot_choose_new_apple_registration(
     options = await client.get(f"/api/v1/auth/apple/recovery/options?transaction_id={transaction}")
     assert options.json()["can_register"] is False
     rejected = await client.post(
-        "/api/v1/auth/apple/recovery/register", json={"transaction_id": transaction}
+        "/api/v1/auth/apple/recovery/register",
+        json={"country_code": "GB", "transaction_id": transaction},
     )
     assert rejected.status_code == 409
 
@@ -459,6 +461,7 @@ async def test_social_beta_rejects_disabled_beta_path(
     response = await client.post(
         endpoint,
         json={
+            "country_code": "GB",
             "transaction_id": transaction,
             "display_name": "Beta Registrant",
             "beta": True,
@@ -529,6 +532,7 @@ async def test_social_beta_rejects_invalid_invitation(
     response = await client.post(
         endpoint,
         json={
+            "country_code": "GB",
             "transaction_id": transaction,
             "display_name": "Beta Registrant",
             "beta": True,
@@ -608,6 +612,7 @@ async def test_social_beta_accepts_valid_invited_registration(
     response = await client.post(
         endpoint,
         json={
+            "country_code": "GB",
             "transaction_id": transaction,
             "display_name": "Beta Registrant",
             "beta": True,
@@ -631,3 +636,31 @@ async def test_social_beta_accepts_valid_invited_registration(
         assert user is not None
         assert pending_intent is not None
         assert identity is not None and identity.user_id == user.id
+
+
+@pytest.mark.asyncio
+async def test_new_apple_registration_requires_a_country_and_keeps_the_attempt(
+    client: AsyncClient, fake_apple_callback
+) -> None:
+    """Country or region is mandatory (§21.17): refused before the sign-in
+    attempt is used up, so the person can choose one and continue."""
+    pending, _subject = fake_apple_callback
+    callback = await client.get(
+        "/api/v1/auth/apple/callback?state=state&code=code", follow_redirects=False
+    )
+    transaction = parse_qs(urlparse(callback.headers["location"]).query)["transaction"][0]
+    provider_email = pending[transaction].provider_email
+    refused = await client.post(
+        "/api/v1/auth/apple/recovery/register",
+        json={"transaction_id": transaction, "display_name": "Apple Person"},
+    )
+    assert refused.status_code == 422 and "country or region" in refused.text
+    assert transaction in pending  # not consumed
+    async with SessionFactory() as db:
+        assert await db.scalar(select(User).where(User.email == provider_email)) is None
+    accepted = await client.post(
+        "/api/v1/auth/apple/recovery/register",
+        json={"transaction_id": transaction, "display_name": "Apple Person", "country_code": "IE"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["country_code"] == "IE"

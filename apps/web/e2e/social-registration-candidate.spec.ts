@@ -107,6 +107,14 @@ async function completePasswordMfaIfShown(page: Page, name: string, previous: Se
   }
 }
 
+// Country or region is required on every self-registration (Location
+// Services §21.17): chosen with the searchable picker, as a person would.
+async function chooseCountry(page: Page, name = "United Kingdom"): Promise<void> {
+  const picker = page.getByRole("combobox", { name: "Country or region" });
+  await picker.fill(name);
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
 async function fillProviderNameIfMissing(page: Page, provider: "Apple" | "Google"): Promise<void> {
   // The synthetic providers may not return a name; "Your name" is required.
   const name = page.getByLabel("Your name");
@@ -143,6 +151,7 @@ test("synthetic Google registration completes the browser security handoff", asy
   await expect(legal).toHaveCount(1);
   await legal.check();
   await fillProviderNameIfMissing(page, "Google");
+  await chooseCountry(page);
   const registerMessages = await readMailpitMessageIds(page);
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await page.waitForURL(/\/onboarding$|\/mfa\?transaction=/);
@@ -187,6 +196,7 @@ test("synthetic Apple registration completes the browser security handoff", asyn
     for (const box of boxes) await box.check();
   });
   await fillProviderNameIfMissing(page, "Apple");
+  await chooseCountry(page);
   const registerMessages = await readMailpitMessageIds(page);
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await page.waitForURL(/\/onboarding$|\/mfa\?transaction=/);
@@ -215,6 +225,7 @@ test("synthetic email registration completes verification and returning login", 
   await page.locator("#register-password").fill(password);
   await page.locator("#register-confirm").fill(password);
   for (const box of await page.locator(".register-form input[type=checkbox]").all()) await box.check();
+  await chooseCountry(page);
   await page.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL(/\/verify-email$/);
   const verificationBody = await latestMailpitBody(page, /\/verify-email\?token=/);
@@ -254,6 +265,7 @@ async function completeBetaSocial(page: Page, provider: "Apple" | "Google", invi
   await expect(page.getByRole("radio", { name: /I’m new to MyKhaya\s*Founding Beta/ })).toBeChecked();
   for (const box of await page.locator(".signup-consent input[type=checkbox]").all()) await box.check();
   await fillProviderNameIfMissing(page, provider);
+  await chooseCountry(page);
   const registerMessages = await readMailpitMessageIds(page);
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await page.waitForURL(/\/onboarding(?:\?beta=1[^/]*)?$|\/mfa\?transaction=/);
@@ -289,6 +301,7 @@ test("synthetic Beta email registration verifies and enrols", async ({ page }) =
   await page.locator("#register-password").fill(password);
   await page.locator("#register-confirm").fill(password);
   for (const box of await page.locator(".register-form input[type=checkbox]").all()) await box.check();
+  await chooseCountry(page, "Ireland");
   const betaVerificationMessages = await readMailpitMessageIds(page);
   await page.getByRole("button", { name: "Create account and continue" }).click();
   await page.waitForURL(/\/verify-email\?beta=1/);

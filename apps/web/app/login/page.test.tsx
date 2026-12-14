@@ -1001,3 +1001,34 @@ describe("Login — optional Country or region for a new provider account (§21.
     });
   });
 });
+
+describe("Login — mandatory country for a new provider account (§21.17)", () => {
+  it("does not create the account until a country is chosen", async () => {
+    (api.publicSignupState as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...signupState(false),
+      country_preference_supported: true,
+      country_preference_required: true,
+    });
+    searchParams = new URLSearchParams("google=choose&transaction=google-tx-required");
+    (api.googleRecoveryOptions as ReturnType<typeof vi.fn>).mockResolvedValue({
+      can_register: true,
+      provider_email: "person@gmail.com",
+      display_name: "Google User",
+    });
+    (api.publicLegalDocuments as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (api.googleRecoveryRegister as ReturnType<typeof vi.fn>).mockResolvedValue(user);
+    const typist = userEvent.setup();
+    render(<Login />);
+    const picker = await screen.findByRole("combobox", { name: "Country or region" });
+    await typist.click(screen.getByRole("button", { name: "Create account" }));
+    expect(api.googleRecoveryRegister).not.toHaveBeenCalled();
+    expect((await screen.findAllByText("Choose your country or region.")).length).toBeGreaterThan(0);
+    await typist.type(picker, "kenya");
+    await typist.click(screen.getByRole("option", { name: "Kenya" }));
+    await typist.click(screen.getByRole("button", { name: "Create account" }));
+    expect(api.googleRecoveryRegister).toHaveBeenCalledWith(
+      "google-tx-required",
+      expect.objectContaining({ country_code: "KE" }),
+    );
+  });
+});

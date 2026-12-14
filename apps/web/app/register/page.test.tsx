@@ -510,3 +510,46 @@ describe("optional Country or region (§21.15)", () => {
     await waitFor(() => expect(nativeRegister).toHaveBeenCalledWith(expect.objectContaining({ country_code: "US" })));
   });
 });
+
+describe("mandatory Country or region (§21.17)", () => {
+  beforeEach(() => {
+    publicSignupState.mockResolvedValue({
+      signup_mode: "normal",
+      registration_open: true,
+      invitation_required: false,
+      normal_signup_available: true,
+      beta_joining_available: false,
+      waitlist_available: false,
+      joinable_count: null,
+      country_preference_supported: true,
+      country_preference_required: true,
+    });
+  });
+
+  it("requires a country, with no preselection and no 'Not now'", async () => {
+    const user = userEvent.setup();
+    render(<Register />);
+    const picker = await screen.findByRole("combobox", { name: "Country or region" });
+    expect(picker).toHaveValue("");
+    expect(picker).toHaveAccessibleDescription(expect.stringContaining("personalise local information"));
+    await user.click(picker);
+    expect(screen.queryByRole("option", { name: "Not now" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.type(screen.getByLabelText("Your name"), "New User");
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.type(
+      screen.getByLabelText("Password", { exact: false, selector: 'input[name="password"]' }),
+      "correct horse battery staple",
+    );
+    await user.type(screen.getByLabelText("Confirm password"), "correct horse battery staple");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(post).not.toHaveBeenCalled();
+    expect(await screen.findByText("Choose your country or region.")).toBeInTheDocument();
+    await user.type(picker, "irel");
+    await user.click(screen.getByRole("option", { name: "Ireland" }));
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/auth/register", expect.objectContaining({ country_code: "IE" })),
+    );
+  });
+});

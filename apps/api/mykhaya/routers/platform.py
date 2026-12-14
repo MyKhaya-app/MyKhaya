@@ -3941,6 +3941,7 @@ async def _apply_user_anonymise(db: AsyncSession, user: User) -> tuple[str, int,
     user.birth_day = None
     user.birth_year = None
     user.country_code = None
+    user.country_reminder_dismissed_at = None
 
     # Lifecycle: anonymised implies archived implies disabled — never set
     # is_active=True with anonymised_at set.

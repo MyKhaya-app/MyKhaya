@@ -256,6 +256,7 @@ async def test_recovery_register_rejects_a_link_request(
     response = await client.post(
         "/api/v1/auth/mobile/external/recovery/register",
         json={
+            "country_code": "GB",
             "transaction_id": pending.transaction_id,
             "display_name": "Should Not Exist",
             "legal_acceptances": [],

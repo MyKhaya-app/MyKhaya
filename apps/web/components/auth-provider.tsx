@@ -402,3 +402,9 @@ export function useAuth() {
   if (!context) throw new Error("useAuth must be used inside AuthProvider");
   return context;
 }
+
+/** The auth context when inside AuthProvider, otherwise null (for optional,
+ *  presentation-only consumers such as the Home country reminder). */
+export function useOptionalAuth() {
+  return useContext(AuthContext);
+}

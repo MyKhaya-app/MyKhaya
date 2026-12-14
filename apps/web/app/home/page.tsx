@@ -49,6 +49,7 @@ import { Logo } from "@/components/logo";
 import { useAppTheme, useThemePresentation } from "@/components/themes/app-theme";
 import { useDaysUntil } from "@/components/themes/seasonal-countdown";
 import { SeasonalWelcome } from "@/components/themes/seasonal-welcome";
+import { CountryReminder } from "@/components/country-reminder";
 import {
   FALLBACK_TIMEZONE,
   calendarDateAfter,
@@ -545,6 +546,7 @@ export default function HomePage() {
       <SeasonalWelcome />
       <main className="home-page">
         {error && <p className="notice error">{error}</p>}
+        <CountryReminder />
 
         {(() => {
           if (!birthdaysLead) return null;

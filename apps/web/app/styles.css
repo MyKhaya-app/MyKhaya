@@ -6053,6 +6053,31 @@ body.sheet-open {
   justify-self: start;
   min-height: 44px;
 }
+/* One-time Home reminder to add a Country or region (§21.17). Base rules
+   only; wraps at every width. */
+.country-reminder {
+  display: grid;
+  gap: 0.75rem;
+}
+.country-reminder-copy h2 {
+  align-items: center;
+  display: flex;
+  gap: 0.45rem;
+  margin: 0 0 0.25rem;
+}
+.country-reminder-copy p {
+  margin: 0;
+}
+.country-reminder-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.country-reminder-actions .button,
+.country-reminder-actions button {
+  min-height: 44px;
+}
 /* Country or region picker (components/country-picker.tsx; Location Services
    §21.15). The field itself uses the shared .form-field rules; only the inline
    list is styled here. Base rules only, tokens only, no breakpoints. No text

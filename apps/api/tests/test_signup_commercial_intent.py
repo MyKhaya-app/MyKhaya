@@ -102,7 +102,12 @@ async def _register_and_login(client: AsyncClient, suffix: str) -> User:
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Signup Test", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Signup Test",
+            "password": PASSWORD,
+        },
     )
     assert register.status_code == 202
     async with SessionFactory() as db:
@@ -146,6 +151,7 @@ async def test_register_rejects_commercial_fields(client: AsyncClient) -> None:
         "POST",
         "/api/v1/auth/register",
         json={
+            "country_code": "GB",
             "email": f"inject-{suffix}@example.com",
             "display_name": "Injector",
             "password": PASSWORD,

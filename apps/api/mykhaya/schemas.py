@@ -305,6 +305,9 @@ class UserResponse(BaseModel):
     # Personal Country or region preference (ISO 3166-1 alpha-2), or None when
     # not set. Always None for a managed Child session.
     country_code: str | None = None
+    # True only for an adult account with no country that has not dismissed
+    # the one-time profile completion reminder (D-28 as amended, §21.17).
+    country_reminder_due: bool = False
     # "adult" or "managed_child" — set from the authenticating Session, never
     # inferred from the User row itself. The frontend uses this to hide adult-only
     # navigation/actions for a Child session; server-side capability checks are the
@@ -336,9 +339,17 @@ def _validate_birthday(birth_month: int | None, birth_day: int | None) -> None:
 
 
 class UserCountryUpdate(StrictModel):
-    """PUT /users/me/country: set, change (a code) or clear (null)."""
+    """PUT /users/me/country: set or change. Once chosen, the preference is
+    changed rather than cleared (D-24/D-28 as amended, §21.17); null is
+    refused. Anonymisation still clears it."""
 
     country_code: CountryCode
+
+    @model_validator(mode="after")
+    def chosen(self) -> "UserCountryUpdate":
+        if self.country_code is None:
+            raise ValueError("Choose a country or region from the list.")
+        return self
 
 
 class UserBirthdayUpdate(StrictModel):

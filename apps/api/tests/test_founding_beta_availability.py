@@ -372,7 +372,12 @@ async def _verified_signed_in_user(http: AsyncClient) -> None:
         http,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Jo Joiner", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Jo Joiner",
+            "password": PASSWORD,
+        },
     )
     assert registered.status_code == 202, registered.text
     async with SessionFactory() as db:
@@ -615,6 +620,7 @@ async def test_an_invited_person_registers_and_joins_past_a_non_empty_waitlist(
             "POST",
             "/api/v1/auth/register",
             json={
+                "country_code": "GB",
                 "email": _email("uninvited"),
                 "display_name": "No Invite",
                 "password": PASSWORD,

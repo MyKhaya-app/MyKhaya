@@ -171,15 +171,20 @@ export default function Profile() {
   }
 
   // Personal Country or region preference (docs/architecture/location-services.md
-  // §21.15): set, change or clear. It belongs to the person, not to a Home.
+  // §21.15, §21.17): set or change; once chosen it is changed, not cleared.
+  // It belongs to the person, not to a Home.
   async function saveCountry(code: string | null) {
+    if (!code) {
+      setCountryError("Choose a country or region.");
+      return;
+    }
     setMessage("");
     setCountryError("");
     setSaving(true);
     try {
       const updated = await api.updateMyCountry({ country_code: code });
       setUser(updated);
-      setMessage(code ? "Your country or region was saved." : "Your country or region was cleared.");
+      setMessage("Your country or region was saved.");
       setEditingCountry(false);
     } catch (cause) {
       setCountryError(
@@ -612,28 +617,20 @@ export default function Profile() {
               void saveCountry(countryDraft);
             }}
           >
-            {countryError && <p className="notice error" role="alert">{countryError}</p>}
             <CountryPicker
               label="Country or region"
-              hint="Used to show places in this country first when you search for a location. Only you can see it, and you can still search anywhere."
+              hint="Helps MyKhaya personalise local information, services and features, such as showing places in this country first. You can still search anywhere."
               value={countryDraft}
-              onChange={setCountryDraft}
-              noneLabel="Not set"
+              error={countryError || undefined}
+              onChange={(code) => {
+                setCountryDraft(code);
+                setCountryError("");
+              }}
             />
             <FormActions>
               <button type="submit" disabled={saving}>
                 {saving ? "Saving…" : "Save"}
               </button>
-              {user.country_code && (
-                <button
-                  type="button"
-                  className="tertiary"
-                  disabled={saving}
-                  onClick={() => void saveCountry(null)}
-                >
-                  Clear
-                </button>
-              )}
               <button
                 type="button"
                 className="tertiary"

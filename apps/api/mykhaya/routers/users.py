@@ -124,8 +124,9 @@ async def update_my_country(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> UserResponse:
-    """Set, change or clear the signed-in person's own Country or region
-    preference (docs/architecture/location-services.md §21.15).
+    """Set or change the signed-in person's own Country or region preference
+    (docs/architecture/location-services.md §21.15, §21.17). Once chosen it is
+    changed, not cleared (null is refused).
 
     Personal: it applies to this account in every Home and is independent of
     Home membership. Adult accounts only; a managed Child session is refused
@@ -138,6 +139,26 @@ async def update_my_country(
     auth.user.country_code = body.country_code
     db.add(auth.user)
     await db.commit()
+    return user_response(auth.user, auth.session)
+
+
+@router.post("/me/country-reminder/dismiss", response_model=UserResponse)
+async def dismiss_country_reminder(
+    request: Request,
+    auth: AuthContext = Depends(auth_context),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UserResponse:
+    """Dismiss the one-time profile completion reminder (D-28 as amended).
+    Idempotent; never blocks anything. Adult sessions only."""
+    require_adult_session(auth)
+    await enforce_rate_limit(
+        request, settings, f"user-country-reminder:{auth.user.id}", 30, 60, per_client=False
+    )
+    if auth.user.country_reminder_dismissed_at is None:
+        auth.user.country_reminder_dismissed_at = datetime.now(UTC)
+        db.add(auth.user)
+        await db.commit()
     return user_response(auth.user, auth.session)
 
 

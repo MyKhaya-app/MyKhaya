@@ -50,6 +50,7 @@ import { useAuth } from "@/components/auth-provider";
 import type { SignupStateValue } from "@/components/public-signup";
 import { socialRegistrationStartUrl } from "../register/registration-urls";
 import { SignInCard, signInCard } from "./signin-card";
+import { REGISTRATION_COUNTRY_MISSING, registrationCountryMode } from "@/components/registration-country";
 import "@/app/brand-fonts.css";
 import "./signin.css";
 
@@ -165,7 +166,17 @@ export default function Login() {
   // The optional Country or region (§21.15) is offered, and sent, only when
   // the API advertises that it accepts it, so this page stays compatible with
   // an older API during deployment or rollback.
-  const countrySupported = signupState?.country_preference_supported === true;
+  const countryMode = registrationCountryMode(signupState);
+  const countrySupported = countryMode !== "hidden";
+  // Shown under the field and checked before a provider account is created;
+  // the API enforces the requirement too.
+  const [countryError, setCountryError] = useState("");
+  function countryMissing(): boolean {
+    if (countryMode !== "required" || providerCountry) return false;
+    setCountryError(REGISTRATION_COUNTRY_MISSING);
+    setError(REGISTRATION_COUNTRY_MISSING);
+    return true;
+  }
 
   const hint = getBiometricHint();
   // While a native MFA challenge is open it is the only thing on the card:
@@ -470,6 +481,7 @@ export default function Login() {
 
   async function registerNativeProvider() {
     if (!nativeRecovery) return;
+    if (countryMissing()) return;
     if (!nativeDisplayName.trim()) {
       setError("Please enter your name before continuing.");
       return;
@@ -667,6 +679,7 @@ export default function Login() {
 
   async function registerWithApple() {
     if (!appleTransaction) return;
+    if (countryMissing()) return;
     if (!appleDisplayName.trim()) {
       setError("Please enter your name before continuing.");
       return;
@@ -713,6 +726,7 @@ export default function Login() {
 
   async function registerWithGoogle() {
     if (!googleTransaction) return;
+    if (countryMissing()) return;
     if (!googleDisplayName.trim()) {
       setError("Please enter your name before continuing.");
       return;
@@ -900,7 +914,16 @@ export default function Login() {
           displayName={appleDisplayName}
           onDisplayNameChange={setAppleDisplayName}
           country={providerCountry}
-          onCountryChange={countrySupported ? setProviderCountry : undefined}
+          onCountryChange={
+            countrySupported
+              ? (code) => {
+                  setProviderCountry(code);
+                  setCountryError("");
+                }
+              : undefined
+          }
+          countryRequired={countryMode === "required"}
+          countryError={countryError}
           busy={busy}
           error={error}
           linking={appleLinking}
@@ -928,7 +951,16 @@ export default function Login() {
           displayName={googleDisplayName}
           onDisplayNameChange={setGoogleDisplayName}
           country={providerCountry}
-          onCountryChange={countrySupported ? setProviderCountry : undefined}
+          onCountryChange={
+            countrySupported
+              ? (code) => {
+                  setProviderCountry(code);
+                  setCountryError("");
+                }
+              : undefined
+          }
+          countryRequired={countryMode === "required"}
+          countryError={countryError}
           busy={busy}
           error={error}
           linking={googleLinking}
@@ -959,7 +991,16 @@ export default function Login() {
           displayName={nativeDisplayName}
           onDisplayNameChange={setNativeDisplayName}
           country={providerCountry}
-          onCountryChange={countrySupported ? setProviderCountry : undefined}
+          onCountryChange={
+            countrySupported
+              ? (code) => {
+                  setProviderCountry(code);
+                  setCountryError("");
+                }
+              : undefined
+          }
+          countryRequired={countryMode === "required"}
+          countryError={countryError}
           busy={busy}
           error={error}
           linking={nativeLinking}
