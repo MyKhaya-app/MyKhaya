@@ -1,21 +1,37 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from "react";
-import { MapPin, Search, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent } from "react";
+import { Globe, History, MapPin, X } from "lucide-react";
 import { ApiError, api } from "@mykhaya/api-client";
-import type { LocationAttribution, LocationAvailability, LocationSearchResult } from "@mykhaya/shared-types";
+import type {
+  LocationAttribution,
+  LocationAvailability,
+  LocationCountry,
+  LocationSearchResult,
+  LocationSearchScope,
+  PreviousLocation,
+} from "@mykhaya/shared-types";
+import { countryByCode } from "@mykhaya/shared-types/countries";
+import { CountryPicker } from "@/components/country-picker";
 import { openExternalUrl } from "@/components/open-external-url";
 
 /**
- * The Calendar location field (docs/architecture/location-services.md §3).
+ * The Calendar location field (docs/architecture/location-services.md §3,
+ * §21.3–§21.7).
  *
- * Manual entry is the default and always available: typing a location never
- * contacts anything. Searching for a place is an explicit choice ("Search for a
- * place"), shows a short privacy note, and only then searches as the person
- * types (debounced, minimum length, one request at a time, superseded
- * requests cancelled and late answers ignored). Choosing a result never
- * saves the event; the form's own Save does that. A chosen place can be
- * renamed (the label is the text box), changed or removed.
+ * One text field. When location search is enabled for this Home and event:
+ * - Previously used locations (from Calendar events the person can see) are
+ *   offered on focus and while typing. They never contact a provider.
+ * - After a deliberate edit, MyKhaya's private place search (Photon) suggests
+ *   places as the person types: minimum length, debounce, one request at a
+ *   time, superseded requests cancelled and late answers ignored. Opening,
+ *   copying or reusing an event never searches. A privacy note is shown
+ *   before any automatic search, and "Type without suggestions" stops them.
+ * - The search country defaults to the person's own Country or region
+ *   (Worldwide when unset) and can be changed for this form only.
+ * - "Show more places" makes one explicit, bounded request.
+ * Typed text is always saveable as it is, and kept through any failure.
+ * Choosing never saves the event; the form's own Save does.
  */
 
 export type SelectedPlace = {
@@ -29,7 +45,7 @@ export type SelectedPlace = {
   attribution: LocationAttribution[];
 };
 
-type SearchStatus = "idle" | "short" | "loading" | "results" | "none" | "unavailable" | "busy";
+type PlacesStatus = "idle" | "short" | "loading" | "results" | "none" | "unavailable" | "busy";
 
 type Props = {
   control: InputHTMLAttributes<HTMLInputElement>;
@@ -46,16 +62,14 @@ type Props = {
   usingSeriesLocation?: boolean;
 };
 
-const DEFAULT_AVAILABILITY: LocationAvailability = {
-  available: true,
-  min_query_length: 3,
-  debounce_ms: 450,
-  max_results: 5,
-  coverage: "worldwide",
-  attribution: [
-    { text: "© OpenStreetMap contributors", url: "https://www.openstreetmap.org/copyright" },
-  ],
-};
+type Option =
+  | { type: "previous"; item: PreviousLocation }
+  | { type: "place"; item: LocationSearchResult };
+
+const OSM_ATTRIBUTION: LocationAttribution[] = [
+  { text: "© OpenStreetMap contributors", url: "https://www.openstreetmap.org/copyright" },
+];
+const PREVIOUS_MIN_LENGTH = 2;
 
 function AttributionLinks({ attribution }: { attribution: LocationAttribution[] }) {
   return (
@@ -91,150 +105,302 @@ export function LocationField({
 }: Props) {
   const listboxId = useId();
   const statusId = useId();
-  const [searching, setSearching] = useState(false);
+  const noteId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
   const [availability, setAvailability] = useState<LocationAvailability | null>(null);
-  const [status, setStatus] = useState<SearchStatus>("idle");
-  const [results, setResults] = useState<LocationSearchResult[]>([]);
+  const [open, setOpen] = useState(false);
+  // Only a deliberate edit (typing) starts searches; prefilled values never do.
+  const [edited, setEdited] = useState(false);
+  const [manualOnly, setManualOnly] = useState(false);
+  // "Change" on a chosen place: search for a replacement while keeping the
+  // current place until another is chosen or the change is cancelled.
+  const [changing, setChanging] = useState(false);
+  const [scope, setScope] = useState<{ scope: LocationSearchScope; country: LocationCountry | null } | null>(null);
+  const [pickingCountry, setPickingCountry] = useState(false);
+  const [previous, setPrevious] = useState<PreviousLocation[]>([]);
+  const [places, setPlaces] = useState<LocationSearchResult[]>([]);
+  const [placesStatus, setPlacesStatus] = useState<PlacesStatus>("idle");
+  const [moreAvailable, setMoreAvailable] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const sequence = useRef(0);
-  const inFlight = useRef<AbortController | null>(null);
+  const [problem, setProblem] = useState("");
 
-  const tunables = availability ?? DEFAULT_AVAILABILITY;
+  const placeSequence = useRef(0);
+  const previousSequence = useRef(0);
+  const placeRequest = useRef<AbortController | null>(null);
+  const previousRequest = useRef<AbortController | null>(null);
 
-  // Leaving search mode, or the field unmounting, cancels any request.
-  useEffect(() => () => inFlight.current?.abort(), []);
+  const placesAvailable = searchEnabled && availability?.available === true && !manualOnly;
+  const previousAvailable = searchEnabled && availability?.previous_locations === true;
+  // Search-country controls only on an API that reports a default country
+  // (older APIs would refuse the extra request fields).
+  const countryControls = availability !== null && "preferred_country" in availability;
+  const effectiveScope = scope ?? {
+    scope: "preferred" as LocationSearchScope,
+    country: availability?.preferred_country ?? null,
+  };
+  const minLength = availability?.min_query_length ?? 3;
+  const searching = !place || changing;
 
+  // Cancel anything in flight when the field goes away.
+  useEffect(
+    () => () => {
+      placeRequest.current?.abort();
+      previousRequest.current?.abort();
+    },
+    [],
+  );
+
+  async function loadAvailability() {
+    if (!homeId || !searchEnabled || availability) return;
+    try {
+      setAvailability(await api.locationAvailability(homeId));
+    } catch {
+      setAvailability({
+        available: false,
+        min_query_length: 3,
+        debounce_ms: 450,
+        max_results: 5,
+        coverage: "worldwide",
+        attribution: OSM_ATTRIBUTION,
+      });
+    }
+  }
+
+  // Previously used locations: recent on an empty field, matches while typing.
   useEffect(() => {
-    if (!searching || !homeId || availability?.available === false) return;
+    if (!open || !homeId || !previousAvailable || !searching) return;
     const query = value.trim();
-    if (query.length < tunables.min_query_length) {
-      inFlight.current?.abort();
-      sequence.current += 1;
-      setResults([]);
+    if (!edited && query) return; // a prefilled value is not a search
+    if (query && query.length < PREVIOUS_MIN_LENGTH) {
+      setPrevious([]);
+      return;
+    }
+    const timer = window.setTimeout(
+      () => {
+        previousRequest.current?.abort();
+        const controller = new AbortController();
+        previousRequest.current = controller;
+        const requestId = ++previousSequence.current;
+        api
+          .previousLocations(homeId, query, { signal: controller.signal })
+          .then((response) => {
+            if (requestId === previousSequence.current) setPrevious(response.items);
+          })
+          .catch(() => {
+            if (requestId === previousSequence.current && !controller.signal.aborted) setPrevious([]);
+          });
+      },
+      query ? (availability?.debounce_ms ?? 450) : 0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [availability, edited, homeId, open, previousAvailable, searching, value]);
+
+  // Places from the private search: only after a deliberate edit.
+  useEffect(() => {
+    if (!homeId || !placesAvailable || !edited || !searching) return;
+    const query = value.trim();
+    if (query.length < minLength) {
+      placeRequest.current?.abort();
+      placeSequence.current += 1;
+      setPlaces([]);
+      setMoreAvailable(false);
       setActiveIndex(-1);
-      setStatus(query ? "short" : "idle");
+      setPlacesStatus(query ? "short" : "idle");
       return;
     }
     const timer = window.setTimeout(() => {
-      inFlight.current?.abort();
+      placeRequest.current?.abort();
       const controller = new AbortController();
-      inFlight.current = controller;
-      const requestId = ++sequence.current;
-      setStatus("loading");
+      placeRequest.current = controller;
+      const requestId = ++placeSequence.current;
+      setPlacesStatus("loading");
       api
-        .searchLocations(homeId, query, { signal: controller.signal })
+        .searchLocations(homeId, query, {
+          signal: controller.signal,
+          ...(countryControls
+            ? { scope: effectiveScope.scope, countryCode: effectiveScope.country?.code ?? null }
+            : {}),
+          expanded,
+        })
         .then((response) => {
-          if (requestId !== sequence.current) return;
-          setResults(response.results);
+          if (requestId !== placeSequence.current) return;
+          setPlaces(response.results);
+          setMoreAvailable(Boolean(response.more_available));
           setActiveIndex(-1);
-          setStatus(response.results.length ? "results" : "none");
+          setPlacesStatus(response.results.length ? "results" : "none");
         })
         .catch((error: unknown) => {
-          if (requestId !== sequence.current || controller.signal.aborted) return;
-          setResults([]);
+          if (requestId !== placeSequence.current || controller.signal.aborted) return;
+          setPlaces([]);
+          setMoreAvailable(false);
           setActiveIndex(-1);
-          setStatus(error instanceof ApiError && error.status === 429 ? "busy" : "unavailable");
+          setPlacesStatus(error instanceof ApiError && error.status === 429 ? "busy" : "unavailable");
         });
-    }, tunables.debounce_ms);
+    }, availability?.debounce_ms ?? 450);
     return () => window.clearTimeout(timer);
-  }, [availability, homeId, searching, tunables.debounce_ms, tunables.min_query_length, value]);
+    // effectiveScope is derived from scope and availability, both listed.
+  }, [availability, countryControls, edited, expanded, homeId, minLength, placesAvailable, scope, searching, value]);
 
-  async function startSearch() {
-    if (!homeId) return;
-    setSearching(true);
-    setStatus("idle");
-    if (!availability) {
-      try {
-        const loaded = await api.locationAvailability(homeId);
-        setAvailability(loaded);
-        if (!loaded.available) setStatus("unavailable");
-      } catch {
-        setAvailability({ ...DEFAULT_AVAILABILITY, available: false });
-        setStatus("unavailable");
-      }
-    }
-  }
+  const options: Option[] = [
+    ...previous.map((item) => ({ type: "previous" as const, item })),
+    ...(placesStatus === "results" ? places.map((item) => ({ type: "place" as const, item })) : []),
+  ];
+  const listOpen = open && searching && !usingSeriesLocation && options.length > 0;
 
-  function stopSearch() {
-    inFlight.current?.abort();
-    sequence.current += 1;
-    setSearching(false);
-    setResults([]);
+  function closeList() {
+    setOpen(false);
     setActiveIndex(-1);
-    setStatus("idle");
+    setPickingCountry(false);
   }
 
-  function choose(result: LocationSearchResult) {
-    onValueChange(result.name);
-    onPlaceChange({
-      name: result.name,
-      address: result.address,
-      latitude: result.latitude,
-      longitude: result.longitude,
-      reference: result.reference,
-      attribution: tunables.attribution,
-    });
-    stopSearch();
+  function finishChoice() {
+    placeRequest.current?.abort();
+    placeSequence.current += 1;
+    setEdited(false);
+    setChanging(false);
+    setPlaces([]);
+    setPrevious([]);
+    setPlacesStatus("idle");
+    setMoreAvailable(false);
+    setExpanded(false);
+    closeList();
+  }
+
+  async function choose(option: Option) {
+    setProblem("");
+    if (option.type === "place") {
+      const result = option.item;
+      onValueChange(result.name);
+      onPlaceChange({
+        name: result.name,
+        address: result.address,
+        latitude: result.latitude,
+        longitude: result.longitude,
+        reference: result.reference,
+        attribution: availability?.attribution ?? OSM_ATTRIBUTION,
+      });
+      finishChoice();
+      return;
+    }
+    const item = option.item;
+    if (item.kind === "manual" || !homeId) {
+      // Manual text stays manual: no coordinates, never marked as a place.
+      onValueChange(item.label);
+      onPlaceChange(null);
+      finishChoice();
+      return;
+    }
+    try {
+      const chosen = await api.selectPreviousLocation(homeId, {
+        source_event_id: item.source_event_id,
+        source_exception_id: item.source_exception_id,
+      });
+      onValueChange(item.label);
+      onPlaceChange({
+        name: chosen.place.name,
+        address: chosen.place.address,
+        latitude: chosen.place.latitude,
+        longitude: chosen.place.longitude,
+        reference: chosen.reference,
+        attribution: chosen.place.attribution,
+      });
+      finishChoice();
+    } catch {
+      setProblem("That place is no longer available. Type the location, or choose another.");
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (!searching) return;
-    if (event.key === "ArrowDown" && results.length) {
+    if (event.key === "ArrowDown" && options.length) {
       event.preventDefault();
-      setActiveIndex((index) => (index + 1) % results.length);
-    } else if (event.key === "ArrowUp" && results.length) {
+      setOpen(true);
+      setActiveIndex((index) => (index + 1) % options.length);
+    } else if (event.key === "ArrowUp" && options.length) {
       event.preventDefault();
-      setActiveIndex((index) => (index <= 0 ? results.length - 1 : index - 1));
+      setOpen(true);
+      setActiveIndex((index) => (index <= 0 ? options.length - 1 : index - 1));
     } else if (event.key === "Enter") {
-      // Never submit the event while choosing a place.
-      event.preventDefault();
-      const chosen = results[activeIndex];
-      if (chosen) choose(chosen);
-    } else if (event.key === "Escape") {
+      if (listOpen && activeIndex >= 0) {
+        // Never submit the event while choosing a location.
+        event.preventDefault();
+        const option = options[activeIndex];
+        if (option) void choose(option);
+      } else if (listOpen) {
+        // Keep what was typed; just close the list.
+        event.preventDefault();
+        closeList();
+      }
+    } else if (event.key === "Escape" && (open || changing)) {
       event.preventDefault();
       event.stopPropagation();
-      stopSearch();
+      if (changing) setChanging(false);
+      closeList();
     }
   }
 
-  const listOpen = searching && status === "results" && results.length > 0;
-  const message: Record<SearchStatus, string> = {
-    idle: `Type at least ${tunables.min_query_length} characters to search for a place.`,
-    short: `Type at least ${tunables.min_query_length} characters to search for a place.`,
+  function onBlur(event: FocusEvent<HTMLDivElement>) {
+    const next = event.relatedTarget as Node | null;
+    if (next && containerRef.current?.contains(next)) return;
+    closeList();
+  }
+
+  const countryLabel = effectiveScope.country
+    ? `Searching in ${effectiveScope.country.name}`
+    : "Searching worldwide";
+  const placesMessage: Record<PlacesStatus, string> = {
+    idle: "",
+    short: `Type at least ${minLength} characters to see suggested places.`,
     loading: "Searching…",
-    results: `${results.length} place${results.length === 1 ? "" : "s"} found. Use the arrow keys or tap to choose.`,
-    none: "No matching places found. You can type the location yourself.",
-    unavailable: "Place search isn't available right now. You can type the location yourself.",
-    busy: "Too many searches at once. Wait a moment, or type the location yourself.",
+    results: `${places.length} suggested place${places.length === 1 ? "" : "s"}. Use the arrow keys or tap to choose.`,
+    none: effectiveScope.country
+      ? `No places found in ${effectiveScope.country.name}. Try searching worldwide, or keep what you typed.`
+      : "No matching places found. Your text will be saved as you typed it.",
+    unavailable: "Place search isn't available right now. Previously used locations still work, and your text is kept.",
+    busy: "Too many searches at once. Wait a moment, or keep what you typed.",
   };
+  // WebKit (iOS Safari, the native shells) does not focus a tapped button, so
+  // the field would blur with nowhere to go and close the list before the tap
+  // lands. Panel actions keep focus in the field, as the options do.
+  const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
+  const showPanel = open && searching && !usingSeriesLocation && (searchEnabled || previous.length > 0);
+  let optionIndex = -1;
 
   return (
-    <div className="location-field">
+    <div className="location-field" ref={containerRef} onBlur={onBlur}>
       <div className="location-field-input">
-        {searching ? (
-          <Search size={16} aria-hidden="true" className="location-field-icon" />
-        ) : (
-          <MapPin size={16} aria-hidden="true" className="location-field-icon" />
-        )}
+        <MapPin size={16} aria-hidden="true" className="location-field-icon" />
         <input
           {...control}
+          ref={inputRef}
           name="location"
-          placeholder={searching ? "Search for a place" : "Add a location"}
+          placeholder="Add a location"
           maxLength={200}
           autoComplete="off"
           value={value}
           disabled={usingSeriesLocation}
-          onChange={(event) => onValueChange(event.target.value)}
+          onFocus={() => {
+            setOpen(true);
+            void loadAvailability();
+          }}
+          onChange={(event) => {
+            setEdited(true);
+            setOpen(true);
+            setExpanded(false);
+            setProblem("");
+            onValueChange(event.target.value);
+          }}
           onKeyDown={onKeyDown}
-          {...(searching
+          {...(searchEnabled
             ? {
                 role: "combobox",
                 "aria-autocomplete": "list" as const,
                 "aria-expanded": listOpen,
                 "aria-controls": listboxId,
-                "aria-activedescendant":
-                  activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined,
-                "aria-describedby": [control["aria-describedby"], statusId]
+                "aria-activedescendant": listOpen && activeIndex >= 0 ? `${listboxId}-${activeIndex}` : undefined,
+                "aria-describedby": [control["aria-describedby"], placesAvailable ? noteId : null, statusId]
                   .filter(Boolean)
                   .join(" "),
               }
@@ -242,40 +408,146 @@ export function LocationField({
         />
       </div>
 
-      {searching && (
+      {showPanel && (
         <div className="location-field-search">
-          <p className="location-field-note">
-            Searches MyKhaya&apos;s private place search. Only what you type here is sent, never
-            your event or family details.
-          </p>
+          {placesAvailable && (
+            <p className="location-field-note" id={noteId}>
+              Suggestions appear as you type. What you type here is searched in MyKhaya&apos;s private place
+              search, never your event or family details.
+            </p>
+          )}
           <p className="location-field-status" id={statusId} role="status" aria-live="polite">
-            {message[status]}
+            {problem ||
+              (searchEnabled && availability && !availability.available && !manualOnly
+                ? placesMessage.unavailable
+                : placesMessage[placesStatus])}
           </p>
           {listOpen && (
-            <ul className="location-field-results" id={listboxId} role="listbox" aria-label="Places">
-              {results.map((result, index) => (
-                <li
-                  key={result.reference}
-                  id={`${listboxId}-option-${index}`}
-                  role="option"
-                  aria-selected={index === activeIndex}
-                  className={`location-field-result${index === activeIndex ? " active" : ""}`}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(result)}
-                >
-                  <strong>{result.name}</strong>
-                  {result.address && <span>{result.address}</span>}
-                  {result.precision === "approximate" && (
-                    <span className="location-field-approximate">Approximate area</span>
-                  )}
+            <ul className="location-field-results" id={listboxId} role="listbox" aria-label="Locations">
+              {previous.length > 0 && (
+                <li role="presentation" className="location-field-group">
+                  <History size={14} aria-hidden="true" /> Previously used
                 </li>
-              ))}
+              )}
+              {previous.map((item) => {
+                optionIndex += 1;
+                const index = optionIndex;
+                return (
+                  <li
+                    key={`p-${item.source_event_id}-${item.source_exception_id ?? ""}`}
+                    id={`${listboxId}-${index}`}
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    className={`location-field-result${index === activeIndex ? " active" : ""}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => void choose({ type: "previous", item })}
+                  >
+                    <strong>{item.label}</strong>
+                    {item.kind === "place" && item.name && item.name !== item.label && <span>{item.name}</span>}
+                    {item.kind === "place" && item.address && <span>{item.address}</span>}
+                    {item.kind === "manual" && <span className="location-field-manual">Typed location</span>}
+                  </li>
+                );
+              })}
+              {placesStatus === "results" && places.length > 0 && (
+                <li role="presentation" className="location-field-group">
+                  <MapPin size={14} aria-hidden="true" /> Suggested places
+                </li>
+              )}
+              {placesStatus === "results" &&
+                places.map((item) => {
+                  optionIndex += 1;
+                  const index = optionIndex;
+                  return (
+                    <li
+                      key={item.reference}
+                      id={`${listboxId}-${index}`}
+                      role="option"
+                      aria-selected={index === activeIndex}
+                      className={`location-field-result${index === activeIndex ? " active" : ""}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => void choose({ type: "place", item })}
+                    >
+                      <strong>{item.name}</strong>
+                      {item.address && <span>{item.address}</span>}
+                      {item.precision === "approximate" && (
+                        <span className="location-field-approximate">Approximate area</span>
+                      )}
+                    </li>
+                  );
+                })}
             </ul>
           )}
-          {(listOpen || status === "none") && <AttributionLinks attribution={tunables.attribution} />}
-          <button type="button" className="tertiary location-field-action" onClick={stopSearch}>
-            Type it myself instead
-          </button>
+          {placesStatus === "results" && <AttributionLinks attribution={availability?.attribution ?? OSM_ATTRIBUTION} />}
+          {placesAvailable && moreAvailable && !expanded && placesStatus === "results" && (
+            <button type="button" className="tertiary location-field-action" onMouseDown={keepFocus} onClick={() => setExpanded(true)}>
+              Show more places
+            </button>
+          )}
+          {placesAvailable && countryControls && (
+            <div className="location-field-country">
+              <span>
+                <Globe size={14} aria-hidden="true" /> {countryLabel}
+              </span>
+              {!pickingCountry && (
+                <button type="button" className="tertiary location-field-action" onMouseDown={keepFocus} onClick={() => setPickingCountry(true)}>
+                  {effectiveScope.country ? "Change" : "Choose a country"}
+                </button>
+              )}
+              {effectiveScope.country && placesStatus === "none" && (
+                <button
+                  type="button"
+                  className="tertiary location-field-action"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    setScope({ scope: "worldwide", country: null });
+                    setExpanded(false);
+                  }}
+                >
+                  Search worldwide
+                </button>
+              )}
+            </div>
+          )}
+          {pickingCountry && (
+            <CountryPicker
+              label="Search country for this event"
+              hint="Only for this search. Your saved country stays the same."
+              value={effectiveScope.country?.code ?? null}
+              noneLabel="Worldwide"
+              onChange={(code) => {
+                const country = countryByCode(code);
+                setScope(
+                  country
+                    ? { scope: "country", country: { code: country.code, name: country.name } }
+                    : { scope: "worldwide", country: null },
+                );
+                setExpanded(false);
+                setPickingCountry(false);
+                inputRef.current?.focus();
+              }}
+            />
+          )}
+          {placesAvailable && (
+            <button
+              type="button"
+              className="tertiary location-field-action"
+              onMouseDown={keepFocus}
+              onClick={() => {
+                setManualOnly(true);
+                placeRequest.current?.abort();
+                placeSequence.current += 1;
+                setPlaces([]);
+                setPlacesStatus("idle");
+                inputRef.current?.focus();
+              }}
+            >
+              Type without suggestions
+            </button>
+          )}
+          {searchEnabled && manualOnly && (
+            <p className="location-field-status">Place suggestions are off for this event. Your text is saved as typed.</p>
+          )}
         </div>
       )}
 
@@ -287,7 +559,17 @@ export function LocationField({
           </div>
           <div className="location-field-place-actions">
             {searchEnabled && (
-              <button type="button" className="tertiary location-field-action" onClick={() => void startSearch()}>
+              <button
+                type="button"
+                className="tertiary location-field-action"
+                onClick={() => {
+                  setChanging(true);
+                  setEdited(true);
+                  setOpen(true);
+                  void loadAvailability();
+                  inputRef.current?.focus();
+                }}
+              >
                 Change
               </button>
             )}
@@ -305,14 +587,7 @@ export function LocationField({
         </div>
       )}
 
-      {!searching && !place && searchEnabled && !usingSeriesLocation && (
-        <button type="button" className="tertiary location-field-action" onClick={() => void startSearch()}>
-          <Search size={14} aria-hidden="true" />
-          Search for a place
-        </button>
-      )}
-
-      {onUseSeriesLocation && !searching && (
+      {onUseSeriesLocation && !(open && searching && listOpen) && (
         <button
           type="button"
           className="tertiary location-field-action"

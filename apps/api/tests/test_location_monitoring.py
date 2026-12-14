@@ -191,3 +191,77 @@ async def test_public_status_reads_never_contact_the_provider(
     # Not yet live-validated: the row is not published at all.
     assert all(item.key != "location_services" for item in snapshot.external_services)
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_weekly_photon_switch_only_ever_affects_the_location_row() -> None:
+    """While Photon restarts for the Owner-run dataset refresh (§21.11), the
+    public page must change only the Location Services row, never core
+    services, and never report a platform-wide outage: without an override
+    (Partial Outage on the row, overall capped at Partial), with a published
+    maintenance override, and with a suppress override (no public change)."""
+    from monitoring_support import seed_healthy_monitoring
+    from sqlalchemy import update
+    from test_platform_control_centre import create_admin
+
+    from mykhaya.models import MonitorOverride
+
+    await clear_monitoring()
+    await seed_healthy_monitoring()
+    operator = await create_admin()
+    now = datetime.now(UTC)
+    try:
+        async with SessionFactory() as db:
+            await db.execute(
+                update(MonitorComponent)
+                .where(MonitorComponent.key == "location.lookup")
+                .values(state="unavailable", last_failure_category="connectivity")
+            )
+            await db.commit()
+
+        async def snapshot():  # type: ignore[no-untyped-def]
+            async with SessionFactory() as db:
+                return await compute_status_snapshot(db)
+
+        def check(result, location_state: str) -> None:  # type: ignore[no-untyped-def]
+            rows = {item.key: item.state for item in result.external_services}
+            assert rows["location_services"] == location_state
+            assert all(item.state == "operational" for item in result.services), [
+                (item.key, item.state) for item in result.services
+            ]
+            assert all(
+                state == "operational" for key, state in rows.items() if key != "location_services"
+            )
+            assert result.overall not in {ServiceState.major_outage.value}
+
+        unattended = await snapshot()
+        check(unattended, ServiceState.partial_outage.value)
+        assert unattended.overall == ServiceState.partial_outage.value  # capped
+
+        for forced, expected_row, expected_overall in (
+            ("maintenance", "maintenance", "maintenance"),
+            (None, "operational", "operational"),
+        ):
+            async with SessionFactory() as db:
+                await db.execute(delete(MonitorOverride))
+                db.add(
+                    MonitorOverride(
+                        service_key="location_services",
+                        forced_state=forced,
+                        reason="Weekly Photon dataset refresh",
+                        starts_at=now - timedelta(minutes=1),
+                        expires_at=now + timedelta(hours=1),
+                        created_by=operator.id,
+                    )
+                )
+                await db.commit()
+            result = await snapshot()
+            check(result, expected_row)
+            assert result.overall == expected_overall
+    finally:
+        async with SessionFactory() as db:
+            await db.execute(
+                delete(MonitorOverride).where(MonitorOverride.created_by == operator.id)
+            )
+            await db.commit()
+        await clear_monitoring()

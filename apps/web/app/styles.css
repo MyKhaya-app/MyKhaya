@@ -6020,8 +6020,34 @@ body.sheet-open {
 .location-field-result:hover {
   background: var(--colour-sage-soft);
 }
-.location-field-approximate {
+.location-field-approximate,
+.location-field-manual {
   font-style: italic;
+}
+/* Release B.1 (§21.7): group headings inside the one list, and the
+   search-country line. Base rules only; wraps at every width. */
+.location-field-group {
+  align-items: center;
+  color: var(--colour-muted);
+  display: flex;
+  font-size: var(--font-small);
+  font-weight: 700;
+  gap: 0.35rem;
+  padding: 0.45rem 0.75rem 0.2rem;
+}
+.location-field-country {
+  align-items: center;
+  color: var(--colour-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--font-small);
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+}
+.location-field-country > span {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
 }
 .location-field-place {
   background: var(--colour-sage-soft);

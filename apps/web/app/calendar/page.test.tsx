@@ -1212,13 +1212,11 @@ describe("Calendar — Add/Edit Event: Calendar vs Calendar Tag", () => {
       });
       const dialog = await openAddEventSheet();
       fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Swim" } });
-      await waitFor(() =>
-        expect(within(dialog).getByRole("button", { name: /Search for a place/ })).toBeInTheDocument(),
-      );
-      fireEvent.click(within(dialog).getByRole("button", { name: /Search for a place/ }));
+      // Release B.1: suggestions appear as the person types (no extra step).
       const combobox = await within(dialog).findByRole("combobox", { name: "Location" });
+      fireEvent.focus(combobox);
       fireEvent.change(combobox, { target: { value: "riverside" } });
-      const places = await within(dialog).findByRole("listbox", { name: "Places" }, { timeout: 2000 });
+      const places = await within(dialog).findByRole("listbox", { name: "Locations" }, { timeout: 2000 });
       const option = within(places).getByRole("option", { name: /Riverside Leisure Centre/ });
       fireEvent.click(option);
       expect(within(dialog).getByText("Place: Riverside Leisure Centre")).toBeInTheDocument();

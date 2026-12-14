@@ -1283,11 +1283,47 @@ export class MyKhayaClient {
     this.request<import("@mykhaya/shared-types").LocationAvailability>(
       `/homes/${encodeURIComponent(homeId)}/calendar/locations/availability`,
     );
-  searchLocations = (homeId: string, query: string, init: { signal?: AbortSignal } = {}) =>
+  searchLocations = (
+    homeId: string,
+    query: string,
+    init: {
+      signal?: AbortSignal;
+      // Release B.1: sent only when not the defaults, so an older API that
+      // does not know these fields still accepts the request.
+      scope?: import("@mykhaya/shared-types").LocationSearchScope;
+      countryCode?: string | null;
+      expanded?: boolean;
+    } = {},
+  ) =>
     this.request<import("@mykhaya/shared-types").LocationSearchResponse>(
       `/homes/${encodeURIComponent(homeId)}/calendar/locations/search`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          query,
+          ...(init.scope && init.scope !== "preferred" ? { scope: init.scope } : {}),
+          ...(init.scope === "country" && init.countryCode ? { country_code: init.countryCode } : {}),
+          ...(init.expanded ? { expanded: true } : {}),
+        }),
+        signal: init.signal,
+      },
+    );
+  previousLocations = (homeId: string, query: string, init: { signal?: AbortSignal } = {}) =>
+    this.request<{ items: import("@mykhaya/shared-types").PreviousLocation[] }>(
+      `/homes/${encodeURIComponent(homeId)}/calendar/locations/previous`,
       { method: "POST", body: JSON.stringify({ query }), signal: init.signal },
     );
+  selectPreviousLocation = (
+    homeId: string,
+    body: { source_event_id: string; source_exception_id: string | null },
+  ) =>
+    this.request<{
+      reference: string;
+      place: import("@mykhaya/shared-types").LocationSnapshot;
+    }>(`/homes/${encodeURIComponent(homeId)}/calendar/locations/previous/select`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   createEvent = (
     homeId: string,
     body: import("@mykhaya/shared-types").EventPayload,

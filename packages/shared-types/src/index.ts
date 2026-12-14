@@ -129,13 +129,34 @@ export interface LocationSnapshot {
 export type LocationIntent = "unchanged" | "manual" | "select" | "clear" | "reset";
 export type LocationMode = "inherit" | "replace" | "clear";
 
+export interface LocationCountry {
+  code: string;
+  name: string;
+}
+
 export interface LocationAvailability {
   available: boolean;
   min_query_length: number;
   debounce_ms: number;
   max_results: number;
+  // Release B.1 (absent on older APIs).
+  max_results_expanded?: number;
+  // The person's own Country or region, or null for Worldwide.
+  preferred_country?: LocationCountry | null;
+  previous_locations?: boolean;
   coverage: string;
   attribution: LocationAttribution[];
+}
+
+export type LocationSearchScope = "preferred" | "country" | "worldwide";
+
+export interface PreviousLocation {
+  kind: "place" | "manual";
+  label: string;
+  name: string | null;
+  address: string | null;
+  source_event_id: string;
+  source_exception_id: string | null;
 }
 
 export interface LocationSearchResult {
@@ -155,6 +176,9 @@ export interface LocationSearchResponse {
   results: LocationSearchResult[];
   attribution: LocationAttribution[];
   retry_after: number | null;
+  // Release B.1 (absent on older APIs).
+  more_available?: boolean;
+  country?: LocationCountry | null;
 }
 
 export interface EventOccurrence {

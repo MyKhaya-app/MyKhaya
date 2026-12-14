@@ -97,6 +97,31 @@ async function inspect(page, profile, extra = {}) {
 // assertions about the interactive state itself.
 const SCENARIOS = [
   {
+    // Location Services B.1 (§21.7): the open list with long previous
+    // locations and places, the search-country line and the actions.
+    fixture: "location-suggestions",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const input = sheet.getByRole("combobox", { name: "Location" });
+      await input.click();
+      await input.fill("rive");
+      const checks = [];
+      await sheet.getByText("Suggested places", { exact: true }).waitFor({ timeout: 5000 }).catch(() => checks.push("Suggested places not shown"));
+      if (!(await sheet.getByText("Previously used", { exact: true }).isVisible())) checks.push("Previously used group not shown");
+      const options = sheet.getByRole("option");
+      for (let index = 0; index < (await options.count()); index += 1) {
+        const box = await options.nth(index).boundingBox();
+        if (!box || box.height < 44) checks.push(`Option ${index + 1} is not a 44px target`);
+      }
+      for (const name of ["Show more places", "Change", "Type without suggestions"]) {
+        const box = await sheet.getByRole("button", { name, exact: true }).boundingBox();
+        if (!box || box.height < 44) checks.push(`${name} is not a 44px target`);
+      }
+      if (!(await sheet.getByText(/Searching in Saint Helena/).isVisible())) checks.push("Search country not shown");
+      await measure("suggestions-open", checks, { scrollToEnd: true });
+    },
+  },
+  {
     // Personal Country or region (Location Services §21.15): the longest
     // country name chosen, then the searchable list open.
     fixture: "country-picker",

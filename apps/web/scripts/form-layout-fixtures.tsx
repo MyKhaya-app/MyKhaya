@@ -122,6 +122,82 @@ function LocationFieldFixture() {
   );
 }
 
+// Location Services B.1 (§21.7): the open suggestion list (previously used
+// locations, suggested places, attribution, Show more, the search-country line
+// and manual-only), with this fixture's API calls answered in the page.
+function stubLocationApi() {
+  const json = (body: unknown) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/calendar/locations/availability")) {
+      return json({
+        available: true,
+        min_query_length: 3,
+        debounce_ms: 50,
+        max_results: 5,
+        max_results_expanded: 15,
+        preferred_country: { code: "SH", name: "Saint Helena, Ascension and Tristan da Cunha" },
+        previous_locations: true,
+        coverage: "worldwide",
+        attribution: OSM,
+      });
+    }
+    if (url.includes("/calendar/locations/previous")) {
+      return json({
+        items: [
+          { kind: "manual", label: "Grandma's house at the end of the very long lane by the river", name: null, address: null, source_event_id: "e1", source_exception_id: null },
+          { kind: "place", label: "Swimming", name: "Riverside Leisure Centre and Community Swimming Pool", address: "1 River Road, Riverside, Leeds LS1 1AA, United Kingdom", source_event_id: "e2", source_exception_id: null },
+        ],
+      });
+    }
+    if (url.includes("/calendar/locations/search")) {
+      return json({
+        state: "ok",
+        results: [1, 2, 3, 4, 5].map((index) => ({
+          reference: `ref-${index}`,
+          name: `Riverside Place ${index} with a deliberately long venue name`,
+          address: `${index} Long Street Name, Riverside District, Leeds LS${index} 1AA, United Kingdom`,
+          country: "United Kingdom",
+          precision: index === 2 ? "approximate" : "exact",
+          latitude: 53.8,
+          longitude: -1.55,
+        })),
+        attribution: OSM,
+        retry_after: null,
+        more_available: true,
+        country: null,
+      });
+    }
+    return realFetch(input, init);
+  };
+}
+
+function LocationSuggestionsFixture() {
+  const [value, setValue] = useState("");
+  const [place, setPlace] = useState<SelectedPlace | null>(null);
+  return (
+    <FormSheet title="Add event" onDismiss={noop} primaryAction={<button type="button">Save event</button>}>
+      <FormLayout>
+        <FormField label="Location">
+          {(control) => (
+            <LocationField
+              control={control}
+              homeId="fixture-home"
+              value={value}
+              onValueChange={setValue}
+              place={place}
+              onPlaceChange={setPlace}
+              searchEnabled
+            />
+          )}
+        </FormField>
+      </FormLayout>
+    </FormSheet>
+  );
+}
+
 // Personal Country or region (§21.15): the longest name in the dataset, in
 // a sheet, as on Profile and registration.
 function CountryPickerFixture() {
@@ -186,6 +262,10 @@ const fixtures: Record<string, () => React.ReactNode> = {
   "location-field": () => <LocationFieldFixture />,
   "event-map-place": () => <EventMapPlaceFixture />,
   "country-picker": () => <CountryPickerFixture />,
+  "location-suggestions": () => {
+    stubLocationApi();
+    return <LocationSuggestionsFixture />;
+  },
 };
 
 declare global {

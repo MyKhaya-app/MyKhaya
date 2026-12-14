@@ -27,6 +27,11 @@ from mykhaya.config import Settings
 from mykhaya.models import PlatformSetting
 
 SETTING_KEY = "location_services"
+# Release B.1 settings live in their own row so the original row keeps exactly
+# the Release B shape: an older API (which forbids unknown fields) can then be
+# rolled back to with every existing Photon setting intact (§21.17).
+EXTENSIONS_KEY = "location_services_extensions"
+EXTENSION_FIELDS = ("max_results_expanded", "previous_locations_enabled")
 # Changing any of these changes where customer searches are sent: Owner only.
 ENDPOINT_FIELDS = ("photon_scheme", "photon_host", "photon_port")
 
@@ -46,6 +51,11 @@ class LocationServicesSettings(BaseModel):
     min_query_length: int = Field(default=3, ge=3, le=10)
     debounce_ms: int = Field(default=450, ge=250, le=1500)
     max_results: int = Field(default=5, ge=1, le=5)
+    # One explicit "Show more places" request (D-17): bounded here and by the
+    # deployment ceiling MYKHAYA_LOCATION_MAX_EXPANDED_RESULTS.
+    max_results_expanded: int = Field(default=15, ge=5, le=20)
+    # Previously used locations in the Calendar location field (D-21).
+    previous_locations_enabled: bool = True
     photon_timeout_ms: int = Field(default=1500, ge=500, le=5000)
     per_actor_per_minute: int = Field(default=20, ge=1, le=600)
     per_home_per_minute: int = Field(default=60, ge=1, le=2000)
@@ -107,6 +117,11 @@ def ceiling_errors(value: LocationServicesSettings, settings: Settings) -> list[
         ),
         ("per_home_per_minute", value.per_home_per_minute, settings.location_max_home_per_minute),
         ("photon_per_second", value.photon_per_second, settings.location_max_photon_per_second),
+        (
+            "max_results_expanded",
+            value.max_results_expanded,
+            settings.location_max_expanded_results,
+        ),
     )
     for name, requested, ceiling in checks:
         if requested > ceiling:
@@ -131,6 +146,10 @@ def effective(value: LocationServicesSettings, settings: Settings) -> LocationSe
             "photon_per_second": min(
                 value.photon_per_second, settings.location_max_photon_per_second
             ),
+            "max_results_expanded": max(
+                value.max_results,
+                min(value.max_results_expanded, settings.location_max_expanded_results),
+            ),
         }
     )
 
@@ -148,6 +167,42 @@ def parse_stored(value: Any) -> LocationServicesSettings:
         return LocationServicesSettings(photon_enabled=False)
 
 
+def _unwrap(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict) and "value" in value:
+        value = value["value"]
+    return dict(value) if isinstance(value, dict) else {}
+
+
+async def load_stored(db: AsyncSession) -> LocationServicesSettings:
+    """The stored values (both rows), before deployment ceilings."""
+    rows = {
+        row.key: row.value
+        for row in (
+            await db.scalars(
+                select(PlatformSetting).where(
+                    PlatformSetting.key.in_((SETTING_KEY, EXTENSIONS_KEY))
+                )
+            )
+        ).all()
+    }
+    if SETTING_KEY not in rows and EXTENSIONS_KEY not in rows:
+        return LocationServicesSettings()
+    extensions = {
+        key: value
+        for key, value in _unwrap(rows.get(EXTENSIONS_KEY)).items()
+        if key in EXTENSION_FIELDS
+    }
+    return parse_stored({**_unwrap(rows.get(SETTING_KEY)), **extensions})
+
+
+def split_for_storage(value: LocationServicesSettings) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(original row, extensions row) values. The original row carries only
+    the Release B fields, so older API versions still load it."""
+    dumped = value.model_dump()
+    original = {key: item for key, item in dumped.items() if key not in EXTENSION_FIELDS}
+    extensions = {key: dumped[key] for key in EXTENSION_FIELDS}
+    return {"value": original}, {"value": extensions}
+
+
 async def load(db: AsyncSession, settings: Settings) -> LocationServicesSettings:
-    row = await db.scalar(select(PlatformSetting).where(PlatformSetting.key == SETTING_KEY))
-    return effective(parse_stored(row.value if row else None), settings)
+    return effective(await load_stored(db), settings)

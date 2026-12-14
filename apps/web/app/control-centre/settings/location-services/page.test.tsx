@@ -199,3 +199,49 @@ describe("Location Services (PCC)", () => {
     expect(screen.getByText(/stays off until it is/)).toBeInTheDocument();
   });
 });
+
+describe("Location Services (PCC) — Release B.1", () => {
+  it("shows dataset freshness from the stored record and the new settings", async () => {
+    get.mockImplementation((path: string) => {
+      if (path === "/location-services") {
+        return Promise.resolve({
+          ...overview,
+          settings: { ...overview.settings, max_results_expanded: 15, previous_locations_enabled: true },
+          ceilings: { ...overview.ceilings, max_results_expanded: 15 },
+          dataset: {
+            data_date: "2026-11-20",
+            age_days: 24,
+            status: "aging",
+            last_success_at: "2026-12-14T06:00:00Z",
+            last_attempt_at: "2026-12-14T06:00:00Z",
+            last_failure_category: null,
+            unconfirmed: false,
+          },
+        });
+      }
+      return Promise.resolve({
+        administrator: { id: "a1", email: "o@example.com", display_name: "Owner", role, mfa_enabled: true },
+        session_status: "full",
+      });
+    });
+    render(<LocationServicesPage />);
+    expect(await screen.findByText("Aging")).toBeInTheDocument();
+    expect(screen.getByText(/Data from 2026-11-20 \(24 days old\)/)).toBeInTheDocument();
+    expect(screen.getByText(/opening this page does not contact/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Results after “Show more places”/)).toHaveValue(15);
+    expect(screen.getByRole("checkbox", { name: /Offer previously used locations/ })).toBeChecked();
+  });
+
+  it("says Unknown when the API reports no dataset date", async () => {
+    get.mockImplementation((path: string) =>
+      path === "/location-services"
+        ? Promise.resolve(overview)
+        : Promise.resolve({
+            administrator: { id: "a1", email: "o@example.com", display_name: "Owner", role, mfa_enabled: true },
+            session_status: "full",
+          }),
+    );
+    render(<LocationServicesPage />);
+    expect(await screen.findByText(/does not report dataset freshness/)).toBeInTheDocument();
+  });
+});

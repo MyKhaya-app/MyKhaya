@@ -28,7 +28,10 @@ def far(n: int) -> list[dict[str, Any]]:
 
 
 TARGET = feature(51.5, -0.12, name="Target place")
-POSTCODE_ONLY = feature(51.5, -0.12, postcode="SW1A 1AA")  # no name/street/city/county
+# A point with nothing MyKhaya can name (only a country): still dropped.
+UNNAMED = feature(51.5, -0.12, country="United Kingdom")
+# Postcode-only results are kept since the F-3 fallback (§21.17).
+POSTCODE_ONLY = feature(51.5, -0.12, postcode="SW1A 1AA")
 
 
 def evidence(variants: dict[str, list[dict[str, Any]] | str], expected: list | None = None) -> dict:
@@ -82,8 +85,12 @@ def test_language_only_improvement_is_language() -> None:
     assert cause(data) == "language"
 
 
+def test_postcode_only_results_are_now_kept() -> None:
+    assert cause(evidence({report.BASELINE: [POSTCODE_ONLY, *far(2)]})) == "ok"
+
+
 def test_returned_but_dropped_by_mykhaya_is_parsing() -> None:
-    data = evidence({report.BASELINE: [POSTCODE_ONLY, *far(2)]})
+    data = evidence({report.BASELINE: [UNNAMED, *far(2)]})
     assert cause(data) == "mykhaya_parsing"
     finding = report.analyse(data)["fixtures"][0]["variants"][report.BASELINE]
     assert finding["raw_rank"] == 1 and finding["kept_rank"] is None
