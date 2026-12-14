@@ -67,6 +67,19 @@ roll-forward or a fresh-database restore. The 0134 → 0132 downgrade (it remove
 only the three theme tables and the flag row) is an emergency contingency that
 needs separate Owner approval.
 
+Migrations `0143_user_country_code` and `0144_user_country_reminder` (Location
+Services Batch 1A and B.1) are additive. As with any schema change, the
+previous images cannot start once `0144` is applied, so recovery is
+roll-forward or a fresh-database restore. If the Owner approves the emergency
+downgrade, run `alembic downgrade 0143_user_country_code` from the **B.1**
+image before deploying the `3fb4522f` images: it drops only the reminder
+dismissal timestamps. Never go below `0143` without the explicit
+`-x allow_country_preference_loss=true` authorisation, because that removes
+people's country preferences. Location Services settings need no action: the
+B.1 additions live in a separate `location_services_extensions` row
+(rehearsal recorded in the
+[Location Services spec, §21.17](../architecture/location-services.md)).
+
 Current release evidence must distinguish repository/CI results from operator
 evidence. Production provider settings, branch protection, deployed SHAs,
 backup restore results and live monitoring remain unverified until an

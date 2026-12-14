@@ -788,7 +788,7 @@ Read in full this session: AGENTS.md, CLAUDE.md, Engineering Charter v1.2, this 
 | F-6 | No Home or user country preference exists. Existing country data: Founding Beta waitlist `country` (free-text 2 letters, waitlist only), Driveway's curated list of about 85 countries (`apps/web/app/driveway/countries.ts`, Driveway only), vehicle and holiday-source country codes. There is no canonical full ISO 3166-1 list and no searchable select component | **Revised (Owner direction, 14 Dec 2026):** a new personal Country or region preference on the user (§21.15). Holiday subscriptions, time zones and addresses are **not** used to infer country |
 | F-7 | Browser geolocation is denied by `Permissions-Policy: geolocation=()` in every Caddyfile and in `middleware.ts`. No native geolocation plugin, iOS usage description or Android location permission exists. LOC-013 forbids obtaining device location | Device "nearby" search is a **specification conflict**: it needs a security-header change, native changes, a LOC-013 amendment and a DPIA update (§21.6) |
 | F-8 | The Photon check sends one fixed public search every 120 s and persists only state, latency, category and detail. `MonitorComponent` and `MonitorObservation` have no structured metadata column | Dataset freshness needs a small record of its own (§21.8) |
-| F-9 | `LocationServicesSettings` uses `extra="forbid"`; a malformed stored row parses as `photon_enabled=False` | Adding fields is safe forward. Rolling back to an older API after a B.1 save disables Photon (fail closed) until the setting is saved again. Rollback note required |
+| F-9 | `LocationServicesSettings` uses `extra="forbid"`; a malformed stored row parses as `photon_enabled=False` | Adding fields is safe forward. Rolling back to an older API after a B.1 save would disable Photon (fail closed). **Resolved in build (§21.17):** the B.1 fields are stored in a separate row, so older APIs read an unchanged `location_services` row |
 | F-10 | The PCC Location Services page has changed only in `43b2f973` (repository history and working tree) | The "recently improved layout" the brief mentions is not visible here. **Owner to confirm** whether it exists elsewhere (uncommitted, another machine) before PCC work |
 | F-11 | `CalendarEventException.calendar_id` exists, but visibility filters test only the series' `calendar_id` | Whether one occurrence can move to another calendar is **unverified**. Previous-location queries apply the Personal Calendar rule to both the series and the exception calendar |
 
@@ -929,7 +929,7 @@ Verification: layout harness fixtures for each new state across all profiles; Cl
 | `previous_locations_enabled` | on | bool | Previous endpoints return 404 when off; field shows no previous items | effective |
 | `max_results_expanded` | 15 | 5–20, ≤ deployment ceiling | Expanded request `limit` and server truncation | effective |
 
-Owner or Administrator, with recent authentication, a reason, confirmation and audit (existing). Rollback note (F-9): after rolling back to the Release B API, re-save Location Services in PCC to re-enable Photon.
+Owner or Administrator, with recent authentication, a reason, confirmation and audit (existing). As built (§21.17), these fields are stored in a separate `location_services_extensions` row, so an older API keeps reading `location_services` unchanged (resolves F-9).
 
 #### 21.10 API, database, performance and request volume
 
@@ -981,7 +981,7 @@ The Owner reviews, installs and runs them. Agents never touch the Photon host.
 
 **Scheduling:** a systemd timer, weekly (for example Monday 03:30 with `RandomizedDelaySec=30m`, `Persistent=true`), with resource limits (`Nice`, `IOSchedulingClass=idle`).
 
-**Monitoring during the swap:** a restart longer than three check intervals (about 6 minutes) opens an automated incident. Either create a planned maintenance window in PCC for the timer slot (existing feature), or accept and resolve it. The runbook states both options (D-22).
+**Monitoring during the swap:** a restart longer than three check intervals (about 6 minutes) opens an automated incident. PCC overrides are one-off (no recurring window exists; R-7 in §21.17). The runbook gives the options (D-22).
 
 **Tests:** shellcheck in CI, plus script tests with a fake Photon and fake downloads (lock, up-to-date exit, md5 mismatch, low disk, bad archive paths, validation failure → rollback) in the existing infrastructure test suite.
 
@@ -991,21 +991,22 @@ The Owner reviews, installs and runs them. Agents never touch the Photon host.
 
 | ID | Decision | Status and approved outcome |
 |---|---|---|
-| D-14 | Automatic Photon autocomplete (§21.4) | **Approved.** Applies to Photon only; child accounts are treated like adults |
+| D-14 | Automatic Photon autocomplete (§21.4) | **Approved; implemented (§21.17).** Photon only, after a deliberate edit; privacy note shown before any automatic query; "Type without suggestions"; child accounts are treated like adults |
 | D-15 | Manual-only control | **Approved.** Per field (sheet session) only for B.1; no persistent setting |
 | D-16 | Default search country | **Approved (revised).** The person's Country or region preference (§21.15), else Worldwide; a per-sheet country or Worldwide never alters the profile; no holiday-subscription inference |
-| D-17 | Result limits | **Approved.** Request 6, show 5; one explicit "Show more places" request up to 15 (PCC 5–20, deployment ceiling default 15) |
+| D-17 | Result limits | **Approved; implemented (§21.17).** Initial display `max_results` (default 5) with one extra result requested only to detect more; one explicit "Show more places" request up to `max_results_expanded` (default 15, PCC 5–20, deployment ceiling `MYKHAYA_LOCATION_MAX_EXPANDED_RESULTS`, default 15) |
 | D-18 | Result language | **Approved.** `lang=en` as a fixed constant |
 | D-19 | Device-location nearby search | **Approved: deferred.** Not in B.1; a separate proposal if wanted |
 | D-20 | Photon dataset freshness | **Approved.** Separate `PlatformSetting` record written by the Photon check at most every 6 h; Stale is a PCC diagnostic only |
 | D-21 | Previously used locations | **Approved.** Gated by `location_search` plus a PCC switch (default on); 5 recent, 3 while typing; references issued on selection only |
 | D-22 | Photon refresh switch | **Approved.** Swap with rollback, plus a recurring PCC maintenance window |
 | D-23 | Script location | **Approved.** `infrastructure/photon/`, generic, no private values |
-| D-24 | Country at registration | **Approved.** Shown on every new-account path, optional, nothing preselected; the server always treats it as optional |
+| D-24 | Country at registration | **Amended by the Owner (14 Dec 2026, §21.17): mandatory** for every new self-registering account (email/password, Home invitation, Founding Beta, Apple and Google on web and native), enforced server-side; nothing preselected or inferred. Managed children are exempt |
 | D-25 | Canonical ISO dataset | **Approved with condition C-5.** One authoritative dataset with automated consistency checks (see O-2 for where it lives) |
 | D-26 | Managed child accounts | **Approved with condition C-7.** No preference for managed child sessions; enforced server-side |
 | D-27 | Migration `0143` downgrade | **Amended by condition C-2.** Ordinary rollback is code-only and keeps the column and its values. The downgrade **refuses** while any user has a preference, unless run with the explicit authorisation argument `alembic -x allow_country_preference_loss=true downgrade …`, which needs the Owner's documented approval |
-| D-28 | No prompt for existing users | **Approved** |
+| D-28 | Existing users without a country | **Amended by the Owner (14 Dec 2026, §21.17):** a one-time, dismissible Home reminder; never blocks sign-in or any feature; not shown again after dismissal; Worldwide search until a country is chosen |
+| D-29 | PCC visibility of the preference | **Owner decision (14 Dec 2026, §21.17):** limited, read-only visibility on the PCC user detail under the existing role checks; amends §21.15's self-only visibility. Never editable by administrators; never shown to household members or on public endpoints |
 
 **Conditions attached to D-24 to D-28 (Owner, 14 Dec 2026) and how each is met:**
 
@@ -1097,7 +1098,7 @@ A reusable, user-level platform preference. Location Services is its **only** co
 - `users.country_code`: `String(2)`, nullable, no server default, with `CHECK (country_code IS NULL OR country_code ~ '^[A-Z]{2}$')`.
 - Membership in the canonical list is enforced by the API, not the database, so a future ISO change never breaks stored rows. A stored code that later leaves the list is treated as unset for search and shown as "Not set" until changed.
 - Independent of Home membership: one value per person, the same in every Home.
-- Migration `0143_user_country_code`: additive and nullable, **no backfill**, so no existing account is assigned a country (in particular not GB). Ordinary rollback is code-only: older API code ignores the extra column, so saved preferences survive. The downgrade refuses while any preference exists unless run with `-x allow_country_preference_loss=true`, which needs the Owner's documented approval (D-27 as amended by C-2).
+- Migration `0143_user_country_code`: additive and nullable, **no backfill**, so no existing account is assigned a country (in particular not GB). Older API code ignores the extra column, so saved preferences survive any rollback; as for every schema-changing release, returning to older images also needs the database at their revision (§21.17, Application rollback). The downgrade refuses while any preference exists unless run with `-x allow_country_preference_loss=true`, which needs the Owner's documented approval (D-27 as amended by C-2).
 
 **Canonical list (D-25):**
 
@@ -1136,7 +1137,7 @@ A reusable, user-level platform preference. Location Services is its **only** co
 **Privacy and data lifecycle:**
 
 - **Purpose and lawful use:** an optional preference to rank place search, stated where it is collected. It is never inferred from IP address, GPS or device location, nationality, private addresses, holiday subscriptions or Home data. No device location permission is introduced (`Permissions-Policy` unchanged).
-- **Visibility:** the person only. Not shown to other Home members, in member lists or in PCC user views. It is sent to the private Photon only as the `countrycode` filter of a search the person makes.
+- **Visibility:** the person, and (D-29, amended 14 Dec 2026) authorised PCC operators read-only on the user detail. Not shown to other Home members, in member lists, or on any public endpoint. It is sent to the private Photon only as the `countrycode` filter of a search the person makes.
 - **Anonymisation:** user anonymisation (`_apply_user_anonymise`, and its audit `fields_anonymised` list) and managed-child anonymisation set it to NULL. `docs/security/data-retention.md` lists it.
 - **Home Migration:** add `country_code` to `_safe_user`'s allowlist. Imported new users keep it. Matched existing users are untouched (existing behaviour). `docs/operations/home-migration.md` notes the field.
 - **Account export (not yet implemented):** `docs/security/data-subject-rights.md` records that a future export must include it. Correction is self-service on Profile.
@@ -1209,3 +1210,141 @@ Fixes made during validation:
 Disposable-stack notes: the e2e seed lacks legal purpose assignments (a known harness gap), so they were added to the throwaway database only, without changing the seed's own settings. `run-e2e.ps1` needs PowerShell 7, so its steps were run as an equivalent shell script.
 
 **Not yet done for Batch 1A:** physical iPhone and Android review (DoD; browser emulation is not device evidence), CI on a pushed SHA, and live DEV acceptance. All need Owner authorisation (commit, push, deploy).
+
+#### 21.17 Release B.1 remaining application and operational improvements (14 December 2026)
+
+**Owner direction, 14 December 2026.** Implemented locally on `dev` on base `3fb4522f` (Batch 1A was deployed to DEV by the Owner, with Profile confirmed on a physical iPhone). **Not committed, pushed or deployed.**
+
+**CP0 rebaseline.**
+
+- `dev` = `origin/dev` = `3fb4522f`, with a clean tree.
+- The authoritative documents were read in full earlier in this session and are unchanged since, apart from this release's own edits.
+
+**Conflicts introduced by the revised requirements, and their resolution:**
+
+| # | Conflict | Resolution |
+|---|---|---|
+| R-1 | D-24 (optional) and C-1 (clear) contradicted the new mandatory, non-clearable preference | D-24 and D-28 amended in the register. `PUT /users/me/country` now refuses `null`. Anonymisation and Home Migration still clear or carry it. The column stays nullable for legacy, child, anonymised and migrated accounts |
+| R-2 | Server-side enforcement against "no registration failures on supported older clients" | MyKhaya has no independently released clients. The native shells load the live web (ADR 0012/0014), so web and API ship together. The only "older client" is a registration page opened before a deployment: it receives a clear 422 ("…If you can't see that option, refresh this page"), recoverable by refreshing. The matrix below covers every pairing |
+| R-3 | §21.15 self-only visibility against the PCC requirement | D-29 records the Owner's amendment |
+| R-4 | "Existing application language preference" | None exists (no per-person language; the UI is English). `lang=en` is a fixed code constant (D-18) |
+| R-5 | §11.2 checks are "read-only" against storing the dataset date | The check never changes provider state. It writes one MyKhaya diagnostic row (`PlatformSetting` `location_photon_dataset`), following the `record_provider_health` precedent (D-20) |
+| R-6 | Recheck access when a selection reference is resolved | Places reused from a stored event (previously used locations, and previous-event reuse) now carry their source in the server-held reference; saving refuses it if the source event is no longer visible |
+| R-7 | D-22 assumes a recurring PCC maintenance window. PCC overrides are one-off (5 minutes to 7 days) and have no recurrence | **Owner decision.** Not built (outside B.1 scope). The runbook uses what exists: no override by default (most restarts open no incident), or a short one-off Suppress for a watched run. A recurring window would be a separate Status & Incidents change |
+
+**What was built:**
+
+- **Mandatory country (Batch 1):**
+  - All four account-creation handlers call `require_registration_country` first, for every path alike. It cannot become an account-discovery signal.
+  - `GET /public/signup-state` adds `country_preference_required: true`.
+  - The web shows the field as required (no "Not now"), with the Owner's wording, and checks it before sending, on `/register` and the provider account-choice screen.
+  - Profile: change only; no Clear and no "Not set" option.
+- **Existing-user reminder (Batch 1):**
+  - Migration `0144_user_country_reminder` adds nullable `users.country_reminder_dismissed_at`.
+  - `UserResponse.country_reminder_due` is true for an adult with no country and no dismissal. `POST /users/me/country-reminder/dismiss` is idempotent and adult-only.
+  - The Home card (`CountryReminder`) offers "Choose country" (to Profile) and "Not now".
+  - Anonymisation clears the dismissal too.
+- **PCC visibility (Batch 2):** the user detail (Support roles and above) returns `country_code`, and Account Details shows "Country or region" by name, or "Not set". There is no write route.
+- **Country-aware search (Batch 3):**
+  - `search` takes `scope` (`preferred` | `country` | `worldwide`) and `country_code`. `preferred` uses the adult's own valid country, otherwise Worldwide.
+  - The Photon adapter sends `countrycode` and `lang=en`. Searching never writes the profile.
+  - `availability` reports `preferred_country`.
+  - The field shows "Searching in {country} · Change" or "Searching worldwide · Choose a country". The search country can be changed (or set to Worldwide) for this event only. "Search worldwide" is offered when a country returns nothing.
+- **Automatic autocomplete (Batch 4):**
+  - "Search for a place" is gone. Suggestions follow a deliberate edit only, never a prefilled, copied or reused value.
+  - It keeps the PCC minimum length and debounce, cancels superseded requests and ignores late answers.
+  - The privacy note is shown on focus, before any automatic query.
+  - "Type without suggestions" turns them off. Typed text is kept through any failure.
+  - A chosen place stays until replaced. Change and Escape cancel the change.
+- **Previously used locations (Batch 5):**
+  - `POST …/locations/previous` and `…/previous/select` (§21.5) live in `mykhaya.location.previous`.
+  - They use the Calendar visibility helper (`visible_event_filters`) shared with previous-event reuse, plus the exception-calendar privacy rule (F-11).
+  - Results are bounded (500 + 500 candidates), deduplicated (place `ref`, or the folded manual label) and ranked, with LIKE wildcards escaped and declined events honoured.
+  - Manual locations are text only. Places are reused by reference, with no provider call.
+  - The PCC switch `previous_locations_enabled` defaults to on.
+- **Expanded results (Batch 6):** `max_results + 1` is requested to detect more, and `expanded` makes one request at `max_results_expanded`. Both count against the same rate limits.
+- **Relevance:** the postcode/locality display-name fallback (F-3) keeps results that were silently dropped. Relevance improvements are **not** declared accepted until the Owner's live Batch 0 evidence is available.
+- **Dataset freshness (CP2):** `mykhaya.location.dataset`.
+  - The `location.photon` scheduled check reads `/status` at most every 6 hours (bounded 4 KiB, no redirects, never raises).
+  - PCC shows a Dataset card: Current up to 14 days, Aging 15–30, Stale over 30, Unknown without a reliable date, plus "not confirmed in the last day".
+  - Opening PCC sends no request. The public status page is unaffected.
+- **Photon refresh (CP2):** `infrastructure/photon/photon-refresh.sh` with its systemd units and example config; runbook in [photon-dataset-refresh.md](../operations/photon-dataset-refresh.md).
+
+**Deployment, rollback and version compatibility:**
+
+| Pairing | Behaviour |
+|---|---|
+| New web + new API | Country required on registration; all B.1 features |
+| New web + Batch 1A API (rollback of the API only) | signup-state has `supported` but not `required`: the field is optional, as in Batch 1A. Profile works. The B.1 search fields are not sent (the web sends `scope` and `country_code` only when `availability` reports `preferred_country`; `expanded` only after "Show more places", which needs `more_available`). Previously used locations are not offered (`previous_locations` absent) |
+| New web + Release B API | No country field (`supported` absent) and no Profile row (`country_code` absent). Search sends `{query}` only. No reminder (`country_reminder_due` absent) |
+| Older web (open tab) + new API | Registration without a country gets the clear 422 above; refreshing loads the new page. Everything else is unchanged |
+| Database | Migrations `0143` and `0144` are additive. As with every schema-changing release, a code-only rollback is not possible after `0144` (the previous image cannot locate the revision and readiness requires the exact head; [Release process](../operations/release-process.md)). See "Application rollback" below |
+| Configuration | New optional `MYKHAYA_LOCATION_MAX_EXPANDED_RESULTS` (API only, default 15; in the service contract). The B.1 settings fields are stored in a separate `location_services_extensions` row; `location_services` keeps exactly the Release B shape, so a Batch 1A or Release B API keeps Photon configured with no re-save (resolves F-9) |
+
+**Application rollback (final check 1):**
+
+- Recovery follows the established policy: roll forward, or recover the verified pre-upgrade backup into a fresh database. A downgrade against live data is an emergency contingency that needs separate Owner approval, the confirmed revision, a verified backup and quiesced writers.
+- If that approval is given, the path is non-destructive for everything except reminder dismissals:
+  1. Turn on maintenance mode, stop the worker and scheduler, and take and verify a backup.
+  2. Using the **B.1** image's `migrate` service (the previous image does not know `0144`), run `alembic downgrade 0143_user_country_code`. This drops only `users.country_reminder_dismissed_at`. Do not go below `0143`: its guard protects country preferences.
+  3. Deploy the previous (`3fb4522f`) images. Their head is `0143`, so `migrate` is a no-op and readiness passes.
+- Settings are preserved: `location_services` holds only Release B fields, so the previous API reads it unchanged. `location_services_extensions` and `location_photon_dataset` are ignored by older code and become active again after re-upgrading.
+- Rehearsed on a disposable database (14 December 2026):
+  - B.1 settings saved at `0144`.
+  - Downgrade to `0143` with the B.1 code.
+  - The `3fb4522f` `LocationServicesSettings` (taken from Git) parsed the stored row: Photon on, the same synthetic host and debounce.
+  - A user's country survived. The dismissal column was gone.
+  - Re-upgrading to `0144` restored the extension settings.
+- Tests: `test_saved_settings_stay_loadable_by_the_previous_release` validates the stored row against a frozen copy of the Release B model (`extra="forbid"`). `test_a_save_without_the_new_fields_keeps_them` covers a save that omits the extension fields.
+
+**Acceptance criteria added (AC-75 to AC-86):**
+
+| ID | Scenario |
+|---|---|
+| AC-75 | Every self-registration path refuses a missing, null or blank country (422, nothing created, identical for new and existing emails) and stores a valid one; managed children are never asked |
+| AC-76 | Registration screens require the field only when the API says so; against an older API they fall back to optional or hidden, and never send unknown fields |
+| AC-77 | Profile changes but never clears a chosen country; the API refuses `null` |
+| AC-78 | The reminder shows once to adults without a country, never to new registrations, children or older APIs; dismissal persists across devices; nothing is blocked |
+| AC-79 | PCC shows the country read-only to authorised roles (Support and above); a read-only operator and consumer sessions are refused; no PCC write route exists; household and public responses never contain it |
+| AC-80 | Search defaults to the person's country (Worldwide when unset); a per-search country or Worldwide never changes the profile; invalid codes are refused |
+| AC-81 | Suggestions start only after a deliberate edit, after the privacy note; prefilled, copied or reused values never search; manual-only stops them; typed text survives failures |
+| AC-82 | Previously used locations: recent and matching; manual and place; occurrence replacements; dedupe and ranking; Home-scoped; Personal Calendar and exception-calendar privacy; deleted events excluded; place reuse by reference with no provider call; a source deleted before save is refused |
+| AC-83 | Five shown with "more" detected by one extra result; one explicit expanded request at or below both the PCC value and the deployment ceiling |
+| AC-84 | Dataset freshness boundaries, Unknown on missing or garbled `/status`, at most one `/status` request per 6 h, never raising, and no provider request from PCC |
+| AC-85 | Refresh script: lock, up-to-date, MD5 mismatch, unsafe or foreign archive entries, low disk, version mismatch, HTTP upstream, interrupted download (resumed next run), corrupt archive, disk full while extracting, a release that will not start, validation failure with rollback, rollback that stays unhealthy, and recovery on the next run; history has no search text |
+| AC-86 | Recurrence location inheritance, replacement and clearing, copy and previous-event reuse are unchanged (existing location suites) |
+
+**CP3 local validation (14 December 2026, before the final checks below):**
+
+| Check | Result |
+|---|---|
+| API gate in the isolated test stack (ruff, format, mypy, full pytest) and the CI migration smoke (base ⇄ head `0144`) | Pass: 3,583 passed, 1 skipped, 0 failed; ruff, format and mypy clean; migration smoke down to base and back up to `0144`. An earlier run needed one Batch 0 report test updated, because F-3 now keeps postcode-only results |
+| Web: full vitest, typecheck, ESLint, production build | 3,170 passed, 14 skipped, 0 failed; clean |
+| Layout harness (16 profiles) | 224 states, 0 failing, including a new open-suggestions state with the longest names |
+| Infrastructure tests | 414, OK (60 skipped on Windows), including 11 refresh-script tests run under bash with stand-in commands |
+| Signed-in acceptance (disposable stack, synthetic Photon on the internal network inside a synthetic allowlist; scratch override, removed): Chromium and iPhone 13 WebKit | 2 of 2 passed. Covers: required country on registration; Profile change with no Clear; automatic suggestions scoped to GB in English; five shown, then one expanded request; Worldwide for one event; place saved by reference with no coordinates; previously used place reused with no provider request; the synthetic Photon received only `q`, `limit`, `lang` and `countrycode`, with no cookie or authorisation headers |
+| Existing `social-registration-candidate.spec.ts` (updated to choose a country at each step), Chromium | 6 of 6 passed: Google, Apple and email registration; Founding Beta with Google, Apple and email |
+
+Fixes found by validation:
+
+- **iOS WebKit:** tapping a panel button did not focus it, so the list closed before the tap landed. Panel actions now keep focus in the field.
+- **Refresh script:** an unexpected failure is recorded in the history (ERR trap), and kept releases are compared by file identity.
+- The repository e2e specs `social-registration-candidate.spec.ts` and `onboarding.spec.ts` now choose a country, as the mandatory field requires.
+
+**Final checks before commit (14 December 2026, Owner's conditions 1–7):**
+
+| Check | Result |
+|---|---|
+| 1. Application rollback | Settings split into `location_services` (Release B shape) and `location_services_extensions`, so older APIs keep Photon configured with no re-save (F-9 resolved). Procedure and rehearsal under "Application rollback" above; [Release process](../operations/release-process.md) updated. The earlier "code-only rollback" wording was wrong for `0144` and is corrected |
+| 2. Refresh script on Linux | Debian 13 container (bash 5.2, GNU tar 1.35, bzip2), no network, read-only root and repository: 18 of 18 tests, as root and as an unprivileged user. Plus a real disk-full extraction on a 2 MB filesystem: fails at `extract`, removes the partial release, never touches Photon. shellcheck 0.10.0 (`-S style`): clean. Fixed: an interrupted download now resumes on the next run and stale staging files are removed (previously each run left a partial dump behind) |
+| 3. Maintenance scope | Tested (`test_the_weekly_photon_switch_only_ever_affects_the_location_row`): only the Location Services row changes, core services stay Operational, and the overall banner is at most "Partial service disruption" (never Major Outage). A Maintenance override shows the generic "Scheduled maintenance in progress" banner; Suppress shows nothing. No recurring window exists (R-7) |
+| 4. PCC layout | Rendered from a production build with synthetic data at 1440, 1280 and 834 px: no horizontal overflow, no page errors; uses `CcPage`, `CcPageHeader`, `CcSection`, `CcCard`, `CcBadge`, `CcField` and `CcTable`. Fixed: the two switches used an unstyled `cc-checkbox` class (inherited from Release B) and rendered as oversized boxes; they now use the existing `CcToggle` (given an optional controlled `checked`) |
+| 5. Diff review | Every changed file accounted for; no generated files staged; removed test assertions are either replaced by the new behaviour (mandatory, non-clearable country; automatic search) or restored (minimum-length status, combobox ARIA, the Profile field error) |
+| 6. Registration journeys | Missing country refused (422, nothing created) on email registration, Apple and Google recovery registration and native external registration; legacy users without a country still sign in; managed children are never asked and are refused the endpoints |
+| 7. Boundaries | No new network exposure, no Photon host access from MyKhaya, no Geoapify, no device location; DEV/PROD configuration unchanged apart from the optional `MYKHAYA_LOCATION_MAX_EXPANDED_RESULTS` |
+| Final gates | API (isolated stack): 3,590 passed, 1 skipped, 0 failed; ruff, format and mypy clean; CI migration smoke down to base and back to `0144`. Web: 3,170 passed, 14 skipped; ESLint, typecheck and build clean. Layout harness: 224 states, 0 failing. Infrastructure: 421 OK (60 skipped on Windows) |
+
+Pre-existing PCC layout findings, not changed: the Usage table wraps its date and "Failed" headings at 1280 px, and the "Private Photon server" fieldset has the browser's default border (as on the Incidents pages).
+
+**Still open:** the Owner's decision on R-7 (recurring maintenance window); adding shellcheck to CI (run locally only); the Owner's live Batch 0 comparison (relevance acceptance); confirmation of the installed Photon `/status` field (the reader accepts `import_date`, `data_date` or `date`, and is otherwise Unknown); physical iPhone and Android checks; DEV acceptance; the one-time Photon layout step and timer installation on the Photon host.
+
