@@ -131,7 +131,7 @@ const SCENARIOS = [
 
       const openChecks = [];
       await input.fill("rive");
-      await panel.getByText("Suggested places", { exact: true }).waitFor({ state: "attached", timeout: 5000 }).catch(() => openChecks.push("Suggested places not shown"));
+      await panel.getByRole("group", { name: "Suggested places" }).waitFor({ state: "attached", timeout: 5000 }).catch(() => openChecks.push("Suggested places not shown"));
       if ((await seen()) < 1) openChecks.push("No suggestion can be seen and tapped");
       if (profile.keyboard && (await panel.getAttribute("data-placement")) !== "above") openChecks.push("Did not open upwards with the keyboard open");
       if (Math.abs((await summaryTop()) - restingTop) > 1) openChecks.push("The panel moved the rest of the form");
@@ -187,8 +187,8 @@ const SCENARIOS = [
       await input.click();
       await input.fill("rive");
       const checks = [];
-      await sheet.getByText("Suggested places", { exact: true }).waitFor({ timeout: 5000 }).catch(() => checks.push("Suggested places not shown"));
-      if (!(await sheet.getByText("Previously used", { exact: true }).isVisible())) checks.push("Previously used group not shown");
+      await sheet.getByRole("group", { name: "Suggested places" }).waitFor({ timeout: 5000 }).catch(() => checks.push("Suggested places not shown"));
+      if (!(await sheet.getByText(/^Previously used/).first().isVisible())) checks.push("Previously used group not shown");
       const options = sheet.getByRole("option");
       for (let index = 0; index < (await options.count()); index += 1) {
         const box = await options.nth(index).boundingBox();

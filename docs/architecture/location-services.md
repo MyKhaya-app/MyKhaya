@@ -27,6 +27,7 @@
 | 1.5 (B.1.1) | 15 Dec 2026 | Owner direction: the location suggestions become a floating panel attached to the input, replacing the inline list. Amends §21.7; adds §21.18 and AC-87 to AC-96, including the approved landscape exception (D-30). Frontend only |
 | 1.5 (B.1.1 correction) | 15 Dec 2026 | Release B.1.1 **failed Owner physical-device acceptance** on a standard iPhone and the iPhone Duo. Adds §21.19 and AC-97 to AC-102; amends the placement rule in §21.18. Frontend only |
 | 1.5 (B.1.1 second correction) | 15 Dec 2026 | Release B.1.1 **failed Owner physical-device acceptance a second time**, on both devices. Adds §21.20 and AC-103 to AC-106: on mobile layouts the suggestions open upwards by default, without depending on keyboard detection. Frontend only |
+| 1.5 (B.1.1 compact rows) | 15 Dec 2026 | Owner direction: compact suggestion rows. Adds §21.21 and AC-108 to AC-112; amends the group headings in §21.7. Frontend only |
 
 This document is the single canonical specification (D-1). The v1.3 text is preserved; where it differs from the sections marked **[v1.4]**, the [v1.4] text applies, and superseded v1.3 passages are marked as such in place. All thirteen Owner decisions are approved (§15).
 
@@ -893,7 +894,7 @@ Each miss is attributed to one cause: OSM coverage (place absent), dataset fresh
 
 1. Open the editor. A saved location shows as today, with no request.
 2. Focus an **empty** field: up to 5 recent previous locations (database only, no provider call).
-3. Type: matching previous locations ("Previously used", up to 3) appear first, then Photon places ("Places", up to 5, with the OpenStreetMap credit), then the search-country line ("Searching in … · Change") and "Show more places" when more exist.
+3. **[Amended, §21.21: the groups are marked on each row, with no headings]** Type: matching previous locations ("Previously used", up to 3) appear first, then Photon places ("Places", up to 5, with the OpenStreetMap credit), then the search-country line ("Searching in … · Change") and "Show more places" when more exist.
 4. Choose a previous place, a Photon place or a manual previous label, or keep the typed text. Text that matches nothing is saved as typed.
 
 Focusing a prefilled field shows nothing until the text is edited.
@@ -1488,7 +1489,7 @@ The first reproduces what the Owner saw. With a longer form and an unreported ke
 
 #### 21.20 Second physical-device acceptance failure: upwards first on mobile (15 December 2026)
 
-**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction below is implemented and validated locally on base `162d64ca`. The Owner approved committing it and pushing it to `dev` on 15 December 2026. It is not deployed. Passing browser tests is not acceptance. The DEV keyboard readings stay until physical-device acceptance is complete.
+**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction below was pushed to `dev` as `64c7b750` on 15 December 2026, with the Quality and Security workflows passing. The Owner reports that the suggestions now open upwards on physical devices, and asked for more compact suggestions (§21.21). Passing browser tests is not acceptance. The DEV keyboard readings stay until physical-device acceptance is complete.
 
 **Observed by the Owner, after `162d64ca` was deployed to DEV:** on the standard iPhone and the Duo, the floating panel and the Hide button appeared, but the panel opened downwards with considerable visible space above the field.
 
@@ -1537,3 +1538,61 @@ AC-97 and AC-98 now hold without "with the keyboard open".
 | Unit tests, ESLint, typecheck, production build | 3,206 passed, 14 skipped, 0 failed; clean |
 
 **Outstanding: physical-device acceptance** on a standard iPhone and both Duo screens, in Add event and Edit event, portrait and landscape, after confirming in About that the device is running the corrected web commit.
+
+#### 21.21 Compact suggestion rows (Owner direction, 15 December 2026)
+
+**Status:** implemented and validated locally on base `64c7b750`. The Owner approved committing it and pushing it to `dev` on 15 December 2026. Not deployed. Physical-device acceptance of Release B.1.1 is outstanding.
+
+**Classification:** a shared component (`LocationField`), used only in the Calendar event editor. The same rows on mobile, tablet and desktop; no breakpoints.
+
+**Why:** two group headings, row padding and wrapped addresses used up the panel. With the keyboard open the Duo's inner screen has about 194 px for it, and an iPad in landscape about 174 px.
+
+**Behaviour:**
+
+- Rows are at least 44 px tall, with less padding and a thin line between them. They grow with their text. Text sizes are unchanged (name `--font-body`, details `--font-small`) and follow the person's own text size.
+- Addresses are always shown in full and wrap where needed. "Approximate area" is unchanged.
+- There are no headings. Previously used locations have the history icon and "Previously used · …" in their second line, the wording the event title suggestions already use. New places have the map pin.
+- Each group is a real labelled group for screen readers ("Previously used", "Suggested places"). The earlier headings were not linked to their options. Arrow keys still run through both groups in order.
+- Unchanged: placement and keyboard behaviour (§21.20), search, limits, the privacy note, the OpenStreetMap credit, Show more places, the search country, Type without suggestions, global typography, shared form styles and the native web views.
+
+**Complete suggestions visible with the keyboard open (simulated; one previous location and five places with long addresses):**
+
+| Screen | Before | After |
+|---|---|---|
+| iPhone 320 × 568 | 1 | 1 |
+| iPhone 375 × 667 | 2 | 3 |
+| iPhone 393 × 852 | 4 | 5 |
+| iPhone 430 × 932, Android 412 × 915 | 5 | 6 |
+| Duo outer 512 × 740 | 3 | 4 |
+| Duo inner 900 × 740 | 2 | 4 |
+| iPad landscape 1180 × 820 | 2 | 3 |
+| iPad portrait 820 × 1180, Android tablet 800 × 1280 | 6 | 6 |
+
+**Known limit, accepted by the Owner for now:** on a 320 px phone with text at 150% and the keyboard open, the sheet's header and wrapped footer leave the panel no usable room. It was the same before. Hiding the header and footer there would extend D-30 to portrait, which needs its own approval.
+
+| ID | Scenario |
+|---|---|
+| AC-108 | Every suggestion is at least 44 px tall and shows its whole name and address, at the normal text size and at 150% |
+| AC-109 | Previously used locations and new places can be told apart by sight, by text and by screen-reader group |
+| AC-110 | Text sizes are the shared ones and grow with the person's text size |
+| AC-111 | With the keyboard open, at least the number of suggestions in the table above is visible |
+| AC-112 | Show more places, changing the search country and Type without suggestions can be reached and tapped with the keyboard open, except in the known limit above |
+
+**Validation (local, 15 December 2026). Simulated devices; not device evidence.**
+
+| Check | Result |
+|---|---|
+| `e2e/location-suggestions-panel.spec.ts`, in Chromium, desktop WebKit and iPhone 13 WebKit, Classic and Christmas | 602 passed, 1 skipped (a mouse test on a touch profile), 0 failed; includes 60 new row tests |
+| The AC-107 scroll test failed intermittently: its form could already be at the end, with nothing left to drag. A test fault, not a product one; the form now has room | 240 of 240 repeats passed after the fix |
+| Layout harness | 314 states, 0 failing; 18 inspector self-tests, 0 failing |
+| Unit tests, ESLint, typecheck, production build | 3,207 passed, 14 skipped, 0 failed; clean |
+
+**Separate and open: text that looks too large on the Duo's inner screen and iPad.** In simulated browsers the event form has the same CSS sizes on every phone, Duo and tablet profile. That does not rule out native rendering, viewport scaling or text autosizing, which those browsers do not reproduce. No page sets `text-size-adjust`. It is not part of this change.
+
+**Proposed, not implemented: extend the DEV keyboard readings (§21.19) to show text scaling.** Today they show the layout, visual viewport and screen sizes and the page zoom, so they can already reveal a wrong viewport or a zoomed page. They cannot show enlarged text. The proposal adds three lines, in `keyboard-readings.ts` only:
+
+- the device pixel ratio;
+- the computed text size, and the line height as drawn, of the field, a suggestion's name and its address;
+- an enlargement factor: the same fixed sample text laid out twice out of sight, once normally and once with `text-size-adjust: none`. A ratio above 1 shows that the web view is enlarging text.
+
+The same limits apply: development builds only, off by default, sizes only, no typed text or results, nothing stored or sent. It cannot measure physical size on the glass.

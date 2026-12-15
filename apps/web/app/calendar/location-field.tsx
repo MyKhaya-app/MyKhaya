@@ -533,55 +533,62 @@ export function LocationField({
             {listOpen && (
               <ul className="location-field-results" id={listboxId} role="listbox" aria-label="Locations">
                 {previous.length > 0 && (
-                  <li role="presentation" className="location-field-group">
-                    <History size={14} aria-hidden="true" /> Previously used
+                  <li role="group" aria-label="Previously used">
+                    <ul role="presentation">
+                      {previous.map((item) => {
+                        optionIndex += 1;
+                        const index = optionIndex;
+                        const detail = item.kind === "manual" ? "Typed location" : item.address;
+                        return (
+                          <li
+                            key={`p-${item.source_event_id}-${item.source_exception_id ?? ""}`}
+                            id={`${listboxId}-${index}`}
+                            role="option"
+                            aria-selected={index === activeIndex}
+                            className={`location-field-result${index === activeIndex ? " active" : ""}`}
+                            onClick={() => void choose({ type: "previous", item })}
+                          >
+                            <History size={16} aria-hidden="true" />
+                            <div>
+                              <strong>{item.label}</strong>
+                              {item.kind === "place" && item.name && item.name !== item.label && <span>{item.name}</span>}
+                              <span>Previously used{detail && ` · ${detail}`}</span>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </li>
                 )}
-                {previous.map((item) => {
-                  optionIndex += 1;
-                  const index = optionIndex;
-                  return (
-                    <li
-                      key={`p-${item.source_event_id}-${item.source_exception_id ?? ""}`}
-                      id={`${listboxId}-${index}`}
-                      role="option"
-                      aria-selected={index === activeIndex}
-                      className={`location-field-result${index === activeIndex ? " active" : ""}`}
-                      onClick={() => void choose({ type: "previous", item })}
-                    >
-                      <strong>{item.label}</strong>
-                      {item.kind === "place" && item.name && item.name !== item.label && <span>{item.name}</span>}
-                      {item.kind === "place" && item.address && <span>{item.address}</span>}
-                      {item.kind === "manual" && <span className="location-field-manual">Typed location</span>}
-                    </li>
-                  );
-                })}
                 {placesStatus === "results" && places.length > 0 && (
-                  <li role="presentation" className="location-field-group">
-                    <MapPin size={14} aria-hidden="true" /> Suggested places
+                  <li role="group" aria-label="Suggested places">
+                    <ul role="presentation">
+                      {places.map((item) => {
+                        optionIndex += 1;
+                        const index = optionIndex;
+                        return (
+                          <li
+                            key={item.reference}
+                            id={`${listboxId}-${index}`}
+                            role="option"
+                            aria-selected={index === activeIndex}
+                            className={`location-field-result${index === activeIndex ? " active" : ""}`}
+                            onClick={() => void choose({ type: "place", item })}
+                          >
+                            <MapPin size={16} aria-hidden="true" />
+                            <div>
+                              <strong>{item.name}</strong>
+                              {item.address && <span>{item.address}</span>}
+                              {item.precision === "approximate" && (
+                                <span className="location-field-approximate">Approximate area</span>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </li>
                 )}
-                {placesStatus === "results" &&
-                  places.map((item) => {
-                    optionIndex += 1;
-                    const index = optionIndex;
-                    return (
-                      <li
-                        key={item.reference}
-                        id={`${listboxId}-${index}`}
-                        role="option"
-                        aria-selected={index === activeIndex}
-                        className={`location-field-result${index === activeIndex ? " active" : ""}`}
-                          onClick={() => void choose({ type: "place", item })}
-                      >
-                        <strong>{item.name}</strong>
-                        {item.address && <span>{item.address}</span>}
-                        {item.precision === "approximate" && (
-                          <span className="location-field-approximate">Approximate area</span>
-                        )}
-                      </li>
-                    );
-                  })}
               </ul>
             )}
             {placesStatus === "results" && <AttributionLinks attribution={availability?.attribution ?? OSM_ATTRIBUTION} />}

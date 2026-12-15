@@ -28,7 +28,7 @@ function place(index: number) {
     reference: `ref-${index}`,
     name: `Riverside Community Leisure Centre ${index}`,
     address: `${index} Long Meadow Lane, Little Hadham, Hertfordshire SG11 2AB, United Kingdom`,
-    country: "United Kingdom", precision: "exact", latitude: 53.8, longitude: -1.55,
+    country: "United Kingdom", precision: index === 5 ? "approximate" : "exact", latitude: 53.8, longitude: -1.55,
   };
 }
 
@@ -627,6 +627,8 @@ test.describe("with an iOS keyboard and accessory bar, suggestions open upwards 
         const input = sheet.getByRole("combobox", { name: "Location" });
         const body = page.locator(".sheet-content");
         await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+        // Room to drag into, however far down the form starts.
+        await body.evaluate((element) => { (element.firstElementChild as HTMLElement).style.marginBottom = "600px"; });
         await input.tap();
         await iosKeyboard(page, screen.keys, reported);
         await input.evaluate((field) => {
@@ -761,6 +763,84 @@ test.describe("with an iOS keyboard and accessory bar, suggestions open upwards 
     await sheet.getByRole("button", { name: "Hide suggestions" }).tap();
     await expect(readings).toHaveCount(0);
   });
+});
+
+// Compact rows (§21.21): more suggestions in the same room, by spacing alone.
+test.describe("compact suggestion rows", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  const ROOMS = [
+    { name: "iphone-320x568", width: 320, height: 568, keys: 253, whole: 1 },
+    { name: "iphone-375x667", width: 375, height: 667, keys: 260, whole: 3 },
+    { name: "iphone-393x852", width: 393, height: 852, keys: 336, whole: 5 },
+    { name: "android-412x915", width: 412, height: 915, keys: 320, whole: 6 },
+    { name: "iphone-430x932", width: 430, height: 932, keys: 346, whole: 6 },
+    { name: "duo-outer-512x740", width: 512, height: 740, keys: 300, whole: 4 },
+    { name: "duo-inner-900x740", width: 900, height: 740, keys: 330, whole: 4 },
+    { name: "android-tablet-800x1280", width: 800, height: 1280, keys: 400, whole: 6 },
+    { name: "ipad-820x1180", width: 820, height: 1180, keys: 380, whole: 6 },
+    { name: "ipad-1180x820", width: 1180, height: 820, keys: 430, whole: 3 },
+  ];
+  const rows = (page: Page) => panelOf(page).evaluate((panel) => {
+    const view = panel.getBoundingClientRect();
+    const size = (element: Element) => Number.parseFloat(getComputedStyle(element).fontSize);
+    const options = [...panel.querySelectorAll("[role=option]")];
+    const boxes = options.map((option) => option.getBoundingClientRect());
+    return {
+      whole: boxes.filter((box) => box.top >= view.top - 1 && box.bottom <= view.bottom + 1).length,
+      shortest: Math.min(...boxes.map((box) => box.height)),
+      name: size(options[1]!.querySelector("strong")!),
+      detail: size(options[1]!.querySelector("span")!),
+      root: size(document.documentElement),
+      // Nothing is cut short, sideways or downwards.
+      cut: options.some((option) => [option, ...option.querySelectorAll("*:not(svg, svg *)")].some((element) =>
+        element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1)),
+    };
+  });
+
+  for (const room of ROOMS) {
+    for (const enlarged of [false, true]) {
+      test(`${room.name}${enlarged ? ", text enlarged to 150%" : ""}`, async ({ page }) => {
+        await page.setViewportSize({ width: room.width, height: room.height });
+        await mock(page);
+        const sheet = await openAdd(page);
+        if (enlarged) await page.addStyleTag({ content: "html { font-size: 22.5px }" });
+        const input = sheet.getByRole("combobox", { name: "Location" });
+        await input.tap();
+        // Known limit, older than these rows (§21.21): at 320px with text at
+        // 150%, the sheet's header and footer leave the panel no room above a
+        // keyboard. There, only the state without one is checked.
+        await keyboard(page, enlarged && room.width === 320 ? 0 : room.keys);
+        await input.pressSequentially("river");
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        await expect(panelOf(page)).toHaveAttribute("data-placement", "above");
+        const found = await rows(page);
+        expect(found.shortest).toBeGreaterThanOrEqual(44);
+        expect(found.cut).toBe(false);
+        // The shared text sizes, which follow the person's own.
+        expect(found.name).toBeCloseTo(found.root, 1);
+        expect(found.detail).toBeCloseTo(found.root * 0.8125, 1);
+        expect(found.whole).toBeGreaterThanOrEqual(enlarged ? 1 : room.whole);
+        await page.screenshot({ path: `test-results/location-panel/rows-${room.name}${enlarged ? "-enlarged" : ""}-${test.info().project.name}.png` });
+
+        const panel = panelOf(page);
+        await expect(panel.getByRole("group", { name: "Previously used" }).getByRole("option")).toHaveText(/Previously used · Typed location/);
+        await expect(panel.getByRole("group", { name: "Suggested places" }).getByText("Approximate area")).toHaveCount(1);
+        // Everything after the results can be scrolled to and tapped.
+        for (const name of ["Show more places", "Change", "Type without suggestions"]) {
+          const button = panel.getByRole("button", { name, exact: true });
+          await button.evaluate((element) => {
+            const view = element.closest("[data-anchored-panel]")!;
+            view.scrollTop += element.getBoundingClientRect().top - view.getBoundingClientRect().top - 8;
+          });
+          expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          await button.tap({ trial: true });
+        }
+        await panel.getByRole("button", { name: "Show more places" }).tap();
+        await expect(panel.getByRole("option")).toHaveCount(16);
+        await expect(input).toBeFocused();
+      });
+    }
+  }
 });
 
 test("with a mouse and no keyboard, suggestions still open below when there is room", async ({ page }, info) => {

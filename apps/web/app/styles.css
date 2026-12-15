@@ -6029,6 +6029,10 @@ body.sheet-open {
 .location-field-search > :not(ul, button) {
   margin-inline: 0.5rem;
 }
+/* Reached by Tab, a button and its focus outline stop clear of the edge. */
+.location-field-search .location-field-action {
+  scroll-margin-block: 0.35rem;
+}
 /* The panel is the only thing that scrolls, and the country list follows its
    input directly, so a choice shows even in a short panel. */
 .location-field-search .country-picker-options {
@@ -6054,24 +6058,37 @@ body.sheet-open {
   line-height: 1.45;
   margin: 0;
 }
-.location-field-results {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+/* Compact rows (§21.21): the icon and the second line say where a suggestion
+   comes from, so no room goes on headings. Spacing only: text keeps the
+   shared sizes, a row is never under 44px, and it grows with its text. */
+.location-field-results,
+.location-field-results ul {
   list-style: none;
   margin: 0;
   min-width: 0;
   padding: 0;
 }
 .location-field-result {
-  border-radius: 10px;
+  align-items: start;
+  border-top: 1px solid var(--colour-line);
   cursor: pointer;
   display: grid;
-  gap: 0.1rem;
-  line-height: 1.3;
+  gap: 0.5rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  line-height: 1.25;
   min-height: 44px;
-  min-width: 0;
   overflow-wrap: anywhere;
-  padding: 0.4rem 0.5rem;
+  padding: 0.25rem 0.5rem;
+}
+.location-field-results > :first-child .location-field-result:first-child {
+  border-top: 0;
+}
+.location-field-result svg {
+  color: var(--colour-muted);
+  margin-top: 0.1rem;
+}
+.location-field-result :is(strong, span) {
+  display: block;
 }
 .location-field-result span {
   color: var(--colour-muted);
@@ -6081,20 +6098,8 @@ body.sheet-open {
 .location-field-result:hover {
   background: var(--colour-sage-soft);
 }
-.location-field-approximate,
-.location-field-manual {
+.location-field-approximate {
   font-style: italic;
-}
-/* Release B.1 (§21.7): group headings inside the one list, and the
-   search-country line. Base rules only; wraps at every width. */
-.location-field-group {
-  align-items: center;
-  color: var(--colour-muted);
-  display: flex;
-  font-size: var(--font-small);
-  font-weight: 700;
-  gap: 0.35rem;
-  padding: 0.3rem 0.5rem 0.1rem;
 }
 .location-field-country {
   align-items: center;

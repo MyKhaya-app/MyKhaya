@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import type { LocationAvailability, LocationSearchResponse, PreviousLocation } from "@mykhaya/shared-types";
 import { LocationField, type SelectedPlace } from "./location-field";
@@ -206,7 +206,7 @@ describe("LocationField (Release B.1)", () => {
     render(<Harness />);
     await focusField();
     expect(previousLocations).toHaveBeenCalledWith("home-1", "", expect.anything());
-    expect(screen.getByText("Previously used")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Previously used" })).toBeInTheDocument();
     fireEvent.change(input(), { target: { value: "swim" } });
     await flush();
     expect(previousLocations).toHaveBeenLastCalledWith("home-1", "swim", expect.anything());
@@ -214,6 +214,28 @@ describe("LocationField (Release B.1)", () => {
     expect(options[0]).toHaveTextContent("Grandma's house");
     expect(options[1]).toHaveTextContent("Swimming");
     expect(options[2]).toHaveTextContent("Swimming Pool Hill");
+  });
+
+  it("tells previous locations from new places, in labelled groups and on each row, with full details", async () => {
+    previousLocations.mockResolvedValue({ items: PREVIOUS });
+    const found = response(["Swimming Pool Hill"]);
+    const address = "14 Long Meadow Lane, Little Hadham, Hertfordshire SG11 2AB, United Kingdom";
+    searchLocations.mockResolvedValue({ ...found, results: [{ ...found.results[0]!, address, precision: "approximate" }] });
+    render(<Harness />);
+    await focusField();
+    fireEvent.change(input(), { target: { value: "swim" } });
+    await flush();
+    const used = within(screen.getByRole("group", { name: "Previously used" })).getAllByRole("option");
+    const fresh = within(screen.getByRole("group", { name: "Suggested places" })).getAllByRole("option");
+    expect(used).toHaveLength(PREVIOUS.length);
+    for (const option of used) expect(option).toHaveTextContent(/Previously used/);
+    expect(used[0]).toHaveTextContent("Previously used · Typed location");
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toHaveTextContent(`Swimming Pool Hill${address}Approximate area`);
+    expect(fresh[0]).not.toHaveTextContent(/Previously used/);
+    // The arrow keys still run through both groups in order.
+    for (let step = 0; step <= used.length; step += 1) fireEvent.keyDown(input(), { key: "ArrowDown" });
+    expect(input()).toHaveAttribute("aria-activedescendant", fresh[0]!.id);
   });
 
   it("reuses a manual previous location as text, never as a place", async () => {
@@ -535,7 +557,7 @@ describe("LocationField when place search is off", () => {
     render(<Harness />);
     await focusField();
     expect(screen.getByRole("status")).toHaveTextContent(/isn't available right now/);
-    expect(screen.getByText("Previously used")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Previously used" })).toBeInTheDocument();
     fireEvent.change(input(), { target: { value: "anything" } });
     await flush(2000);
     expect(searchLocations).not.toHaveBeenCalled();
