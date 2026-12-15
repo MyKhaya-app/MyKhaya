@@ -36,5 +36,65 @@ describe("keyboard readings", () => {
     expect(shown()?.textContent).not.toMatch(/Typed|Suggested/);
     readings.stop();
     expect(shown()).toBeNull();
+    expect(document.querySelector("[data-text-samples]")).toBeNull();
+  });
+
+  describe("text sizes", () => {
+    const widths = (asIs: number, refused: number) =>
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        const adjust = this.parentElement?.style.getPropertyValue("-webkit-text-size-adjust");
+        return new DOMRect(0, 0, adjust === "none" ? refused : asIs, 20);
+      });
+    const read = () => {
+      vi.stubEnv("MYKHAYA_WEB_COMMIT", "abc1234");
+      setKeyboardReadings(true);
+      const readings = startKeyboardReadings(parts())!;
+      readings.update();
+      const text = shown()!.textContent!;
+      readings.stop();
+      return text;
+    };
+    beforeEach(() => {
+      vi.stubGlobal("DOMRect", class { constructor(public x: number, public y: number, public width: number, public height: number) {} });
+      vi.stubGlobal("CSS", { supports: () => true, escape: (value: string) => value });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("keeps what is measured apart from what is inferred", () => {
+      widths(80, 80);
+      const [measured, inferred] = read().split("INFERRED");
+      expect(measured).toMatch(/^MEASURED/);
+      expect(measured).toMatch(/pixel ratio \d/);
+      expect(measured).toMatch(/field css/);
+      expect(measured).not.toMatch(/enlarge/);
+      expect(inferred).toMatch(/panel x1\.00 page x1\.00\nno enlargement seen/);
+    });
+
+    it("says so when the web view draws text larger than asked", () => {
+      widths(100, 80);
+      expect(read()).toMatch(/panel x1\.25 page x1\.25\nweb view seems to enlarge text/);
+    });
+
+    it("draws no conclusion where the adjustment cannot be refused", () => {
+      vi.stubGlobal("CSS", { supports: () => false, escape: (value: string) => value });
+      widths(100, 80);
+      expect(read()).toMatch(/cannot tell here/);
+    });
+  });
+
+  it("stores nothing but its own switch and sends nothing", () => {
+    vi.stubEnv("MYKHAYA_WEB_COMMIT", "abc1234");
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    setKeyboardReadings(true);
+    const readings = startKeyboardReadings(parts())!;
+    readings.update();
+    readings.stop();
+    expect(send).not.toHaveBeenCalled();
+    expect(Object.keys(window.localStorage)).toEqual(["mykhaya.dev.keyboard-readings"]);
+    vi.unstubAllGlobals();
   });
 });

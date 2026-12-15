@@ -57,6 +57,25 @@ Each of these is a device check in the list below.
      afterwards.
 4. Delete every disposable record when you finish.
 
+## Text size readings (development builds)
+
+For text that looks too large or too small on a device. They need a
+development build and stay off until switched on. They show sizes only, and
+nothing is stored or sent. What each line means:
+[Location Services §21.22](../architecture/location-services.md).
+
+1. Fully close and reopen the app, and check **Web build** as above.
+2. In About, turn **Keyboard readings** on.
+3. In Calendar, add an event and type a made-up place in Location until
+   suggestions appear. The readings cover part of the screen.
+4. Take a screenshot, or copy down every line from `layout` to the end. Use
+   made-up text: a screenshot also shows the form behind the readings.
+5. Repeat on each screen being compared, with the same text: for the Duo the
+   outer and the inner screen, for an iPad portrait and landscape, and a
+   standard iPhone.
+6. Note the device's Text Size and Display Zoom settings with the result.
+7. Turn **Keyboard readings** off.
+
 ## Presentations to cover
 
 | Presentation | iOS | Android |

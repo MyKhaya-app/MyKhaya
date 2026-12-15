@@ -28,6 +28,7 @@
 | 1.5 (B.1.1 correction) | 15 Dec 2026 | Release B.1.1 **failed Owner physical-device acceptance** on a standard iPhone and the iPhone Duo. Adds §21.19 and AC-97 to AC-102; amends the placement rule in §21.18. Frontend only |
 | 1.5 (B.1.1 second correction) | 15 Dec 2026 | Release B.1.1 **failed Owner physical-device acceptance a second time**, on both devices. Adds §21.20 and AC-103 to AC-106: on mobile layouts the suggestions open upwards by default, without depending on keyboard detection. Frontend only |
 | 1.5 (B.1.1 compact rows) | 15 Dec 2026 | Owner direction: compact suggestion rows. Adds §21.21 and AC-108 to AC-112; amends the group headings in §21.7. Frontend only |
+| 1.5 (DEV readings) | 15 Dec 2026 | Owner direction: the DEV keyboard readings also show text sizes and scaling. Adds §21.22 and AC-113 to AC-116. Development builds only |
 
 This document is the single canonical specification (D-1). The v1.3 text is preserved; where it differs from the sections marked **[v1.4]**, the [v1.4] text applies, and superseded v1.3 passages are marked as such in place. All thirteen Owner decisions are approved (§15).
 
@@ -1589,10 +1590,41 @@ AC-97 and AC-98 now hold without "with the keyboard open".
 
 **Separate and open: text that looks too large on the Duo's inner screen and iPad.** In simulated browsers the event form has the same CSS sizes on every phone, Duo and tablet profile. That does not rule out native rendering, viewport scaling or text autosizing, which those browsers do not reproduce. No page sets `text-size-adjust`. It is not part of this change.
 
-**Proposed, not implemented: extend the DEV keyboard readings (§21.19) to show text scaling.** Today they show the layout, visual viewport and screen sizes and the page zoom, so they can already reveal a wrong viewport or a zoomed page. They cannot show enlarged text. The proposal adds three lines, in `keyboard-readings.ts` only:
+The DEV readings in §21.22 are for collecting that evidence.
 
-- the device pixel ratio;
-- the computed text size, and the line height as drawn, of the field, a suggestion's name and its address;
-- an enlargement factor: the same fixed sample text laid out twice out of sight, once normally and once with `text-size-adjust: none`. A ratio above 1 shows that the web view is enlarging text.
+#### 21.22 DEV readings: text size and scaling (Owner approved, 15 December 2026)
 
-The same limits apply: development builds only, off by default, sizes only, no typed text or results, nothing stored or sent. It cannot measure physical size on the glass.
+**Status:** implemented and validated locally. The Owner approved pushing it to `dev` on 15 December 2026, as its own commit. Not deployed. No physical device has been read yet, so the cause of the large text on the Duo and iPad is still unknown.
+
+**Purpose:** evidence for the separate text-size investigation (§21.21). This adds measurements only. It changes no typography and fixes nothing.
+
+The "Keyboard readings" switch (§21.19) now also shows the lines below, in two parts so that a measurement is never mistaken for a conclusion.
+
+| Part | Line | Meaning |
+|---|---|---|
+| MEASURED | `pixel ratio`, `root` | Device pixel ratio, and the page's root text size |
+| MEASURED | `label`, `field`, `name`, `detail` | The field's label, the field, and a suggestion's name and second line. `css` is the computed text size and line height, `drawn` the height of the first line of text as drawn, `box` the element's height. A field's own text cannot be measured, so its `drawn` is `-` |
+| INFERRED | `panel x…`, `page x…` | How much larger a hidden sample is drawn with the page's own setting than with `-webkit-text-size-adjust: none`, at the panel's width and at the page's |
+| INFERRED | the last line | "web view seems to enlarge text" from x1.03, "no enlargement seen", or "cannot tell here" where the web view cannot refuse the adjustment |
+
+**Reading it:** the inference is about a sample, not the app's own text. "No enlargement seen" is not proof: compare `drawn` for the same line between two screens as well. Neither shows physical size on the glass, or a device setting such as Display Zoom, except as a smaller `screen` size.
+
+**Limits kept from §21.19:** development builds only, off by default, sizes only, no typed text or results, nothing stored but the switch, nothing sent. The samples are invisible, outside the app's own content and hidden from screen readers, and are removed when the suggestions close. Only the readings' own sample and text set `text-size-adjust`; the app and the person's text size settings are untouched. The readings are temporary and stay until physical-device acceptance is complete.
+
+| ID | Scenario |
+|---|---|
+| AC-113 | Measured values and the inference are shown apart and labelled |
+| AC-114 | Enlarged text is reported when the browser really enlarges it, and no conclusion is drawn where it cannot be tested |
+| AC-115 | With the readings on, every text size, line height, position and size in the event sheet is the same as with them off |
+| AC-116 | AC-101 holds for the new readings |
+
+**Validation (local, 15 December 2026). Simulated devices; not device evidence.**
+
+| Check | Result |
+|---|---|
+| `e2e/location-suggestions-panel.spec.ts`, in Chromium, desktop WebKit and iPhone 13 WebKit | 606 passed, 3 skipped (tests for another input type or engine), 0 failed. The readout was then moved clear of the status bar, and the readings tests run again: 7 passed, 2 skipped |
+| Text enlargement forced to 125% in Chromium | Reported as x1.25; x1.00 without it. Desktop WebKit cannot refuse the adjustment and says "cannot tell here", so the iOS result can only come from a device |
+| Stable (production channel) build with the switch already stored as on | No switch, readout or samples in any of the three browsers, and no commit in the bundle |
+| Unit tests, ESLint, typecheck, production build | 3,211 passed, 14 skipped, 0 failed; clean. Layout harness: 314 states, 0 failing |
+
+How to collect them: [Native UI acceptance checklist](../engineering/native-ui-acceptance.md#text-size-readings-development-builds).

@@ -757,8 +757,18 @@ test.describe("with an iOS keyboard and accessory bar, suggestions open upwards 
     await expect(panelOf(page).getByRole("option")).toHaveCount(6);
     const readings = page.locator("[data-keyboard-readings]");
     await expect(readings).toContainText(/visual 516 top 0/);
+    // Clear of the status bar, so a screenshot shows every line.
+    await page.addStyleTag({ content: ":root { --safe-top: 59px }" });
+    expect((await readings.boundingBox())!.y).toBe(63);
+    await page.addStyleTag({ content: ":root { --safe-top: 0px }" });
     await expect(readings).toContainText(/panel \d+-\d+ above/);
     await expect(readings).not.toContainText(/river|Grandma|Leisure|megan/i);
+    // The text sizes follow the results in, and are kept apart from the inference.
+    await expect(readings).toContainText(/name css 15\.0\/18\.8 drawn [\d.]+ box [\d.]+/);
+    await expect(readings).toContainText(/detail css 12\.2\/15\.2 drawn [\d.]+ box [\d.]+/);
+    await expect(readings).toContainText(/field css 16\.0/);
+    await expect(readings).toContainText(/label css 13\.2/);
+    await expect(readings).toContainText(/INFERRED[^]*(no enlargement seen|cannot tell here)/);
     await page.screenshot({ path: `test-results/location-panel/readings-${test.info().project.name}.png` });
     await sheet.getByRole("button", { name: "Hide suggestions" }).tap();
     await expect(readings).toHaveCount(0);
@@ -841,6 +851,49 @@ test.describe("compact suggestion rows", () => {
       });
     }
   }
+});
+
+test.describe("a web view that enlarges text", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("is reported by the development readings", async ({ page }, info) => {
+    test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
+    await page.addInitScript(() => localStorage.setItem("mykhaya.dev.keyboard-readings", "1"));
+    await mock(page);
+    const sheet = await openAdd(page);
+    await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 125% }" });
+    await sheet.getByRole("combobox", { name: "Location" }).tap();
+    await expect(page.locator("[data-keyboard-readings]")).toContainText(/panel x1\.25 page x1\.25\s*web view seems to enlarge text/);
+  });
+});
+
+// Looking must not change what is looked at.
+test("the development readings leave the app's own text and layout as they were", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 740 });
+  await mock(page);
+  const look = async (on: boolean) => {
+    const sheet = await openAdd(page);
+    await page.evaluate((value) => {
+      if (value) localStorage.setItem("mykhaya.dev.keyboard-readings", "1");
+      else localStorage.removeItem("mykhaya.dev.keyboard-readings");
+    }, on);
+    const input = sheet.getByRole("combobox", { name: "Location" });
+    await input.click();
+    await keyboard(page, 330);
+    await input.pressSequentially("river");
+    await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+    await expect(page.locator("[data-keyboard-readings]")).toHaveCount(on ? 1 : 0);
+    return page.evaluate(() => ({
+      page: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
+      text: [document.documentElement, ...document.querySelectorAll(".bottom-sheet, .bottom-sheet *")].map((element) => {
+        const style = getComputedStyle(element);
+        const box = element.getBoundingClientRect();
+        const adjust = style.getPropertyValue("-webkit-text-size-adjust");
+        return [element.tagName, style.fontSize, style.lineHeight, adjust, box.top, box.width, box.height].join(" ");
+      }),
+    }));
+  };
+  const without = await look(false);
+  expect(await look(true)).toEqual(without);
 });
 
 test("with a mouse and no keyboard, suggestions still open below when there is room", async ({ page }, info) => {
