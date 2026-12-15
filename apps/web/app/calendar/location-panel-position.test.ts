@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { choosePlacement, COMFORTABLE_HEIGHT, isCramped, MAX_PANEL_HEIGHT, roomAround, scrollForRoom, scrollForRoomAbove } from "./location-panel-position";
+import { Capacitor } from "@capacitor/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { choosePlacement, COMFORTABLE_HEIGHT, isCramped, isMobileLayout, MAX_PANEL_HEIGHT, roomAround, scrollForRoom, scrollForRoomAbove, trustedRegion } from "./location-panel-position";
 
 // Where the Calendar location suggestions open (location-services.md §21.18).
 const input = (top: number) => ({ top, bottom: top + 48 });
@@ -87,30 +88,75 @@ describe("scrollForRoom", () => {
   });
 });
 
-// The physical iPhone Duo failure (§21.19): the keyboard was open and the
-// page measured plenty of room below the input, behind the keyboard.
-describe("with a keyboard open", () => {
-  const unreported = { top: 137, bottom: 671 };
+// Both physical-device failures (§21.19, §21.20): the panel opened downwards,
+// behind the keyboard, with room above the field.
+describe("upwards first, on a mobile layout", () => {
+  const sheetBody = { top: 137, bottom: 771 };
 
   it("opens above although below measures as larger or comfortable", () => {
-    expect(choosePlacement(unreported, input(290)).placement).toBe("below");
-    expect(choosePlacement(unreported, input(290), true)).toEqual({ placement: "above", maxHeight: 141 });
+    expect(choosePlacement(sheetBody, input(290)).placement).toBe("below");
+    expect(choosePlacement(sheetBody, input(290), true)).toEqual({ placement: "above", maxHeight: 141 });
   });
 
   it("opens below only when no suggestion fits above", () => {
-    expect(choosePlacement(unreported, input(150), true).placement).toBe("below");
+    expect(choosePlacement(sheetBody, input(150), true).placement).toBe("below");
   });
 
-  it("moves an input near the top down far enough to open above it", () => {
+  it("prefers above when neither side has room for a suggestion", () => {
+    expect(choosePlacement({ top: 100, bottom: 290 }, input(180), true).placement).toBe("above");
+  });
+
+  it("counts nothing in the lower half of the screen as usable while no keyboard is reported", () => {
+    expect(trustedRegion(sheetBody, sheetBody, input(290), false, 852)).toEqual({ top: 137, bottom: 426 });
+    expect(trustedRegion({ top: 137, bottom: 420 }, sheetBody, input(290), true, 852).bottom).toBe(420);
+  });
+
+  it("ignores a page offset that contradicts the visible input", () => {
+    const seen = { top: 279, bottom: 771 };
+    expect(choosePlacement(seen, input(340), true).placement).toBe("below");
+    const region = trustedRegion(seen, sheetBody, input(340), false, 852);
+    expect(choosePlacement(region, input(340), true)).toEqual({ placement: "above", maxHeight: 191 });
+  });
+
+  it("keeps a page offset that leaves room for a suggestion", () => {
+    expect(trustedRegion({ top: 200, bottom: 771 }, sheetBody, input(340), false, 852).top).toBe(200);
+  });
+
+  it("scrolls for as much room above as the keyboard leaves", () => {
     const region = { top: 80, bottom: 380 };
-    const delta = scrollForRoomAbove(region, input(90), 300, 600, true);
-    expect(roomAround(region, input(90 - delta)).above).toBeGreaterThanOrEqual(200);
+    const delta = scrollForRoomAbove(region, input(90), 300, 600);
+    expect(roomAround(region, input(90 - delta)).above).toBe(234);
     expect(input(90 - delta).bottom).toBeLessThanOrEqual(region.bottom);
   });
 
-  it("moves it no further than one suggestion needs when the keyboard is not reported", () => {
-    expect(scrollForRoomAbove(unreported, input(290), 300, 600, false)).toBe(0);
-    const delta = scrollForRoomAbove(unreported, input(150), 300, 600, false);
-    expect(roomAround(unreported, input(150 - delta)).above).toBe(96);
+  it("does not move the input into the half of the screen a keyboard might cover", () => {
+    const region = { top: 137, bottom: 426 };
+    const delta = scrollForRoomAbove(region, input(150), 300, 600, sheetBody.bottom);
+    expect(input(150 - delta).bottom).toBe(420);
+    // Already lower, because the device put it there: left alone.
+    expect(scrollForRoomAbove(region, input(480), 300, 600, sheetBody.bottom)).toBe(0);
+  });
+});
+
+describe("isMobileLayout", () => {
+  const given = (width: number, coarse: boolean, native = false) => {
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("matchMedia", () => ({ matches: coarse }));
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(native);
+    return isMobileLayout();
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("needs only one of: a phone-width page, a touch screen, the native app", () => {
+    expect(given(393, false)).toBe(true);
+    expect(given(900, true)).toBe(true);
+    expect(given(900, false, true)).toBe(true);
+  });
+
+  it("is not a desktop window", () => {
+    expect(given(1440, false)).toBe(false);
   });
 });

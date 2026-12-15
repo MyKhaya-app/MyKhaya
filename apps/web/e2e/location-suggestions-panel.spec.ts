@@ -509,6 +509,25 @@ const TOUCH_SCREENS = [
   { name: "duo-inner-900x740", width: 900, height: 740, keys: 290 },
 ];
 
+const WRONG = [
+  "no touch screen is detected and the keyboard is not reported",
+  "no touch screen is detected and only a small part of the keyboard is reported",
+  "a wrong page offset is reported, without a keyboard",
+  "the device scrolls the field to the top of the sheet",
+] as const;
+
+/** `matchMedia` denies a touch screen. A screen too wide to count as a phone
+ *  then has only the native app to go by. */
+async function hideTouchScreen(page: Page, native: boolean) {
+  await page.evaluate((isNative) => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (query) => real(query.includes("coarse") ? "not all" : query);
+    if (!isNative) return;
+    const runtime = (window as unknown as { Capacitor: { isNativePlatform: () => boolean } }).Capacitor;
+    runtime.isNativePlatform = () => true;
+  }, native);
+}
+
 test.describe("with an iOS keyboard and accessory bar, suggestions open upwards and stay clear", () => {
   test.use({ hasTouch: true, isMobile: true });
   for (const screen of TOUCH_SCREENS) {
@@ -551,8 +570,132 @@ test.describe("with an iOS keyboard and accessory bar, suggestions open upwards 
     }
   }
 
-  // A touch screen counts as having a keyboard open. These are the times it
-  // does not: a tablet with a physical keyboard, and one put away by itself.
+  // The second physical failure (§21.20): opening upwards still depended on
+  // one of two detections being right. Here they are wrong or missing, on a
+  // form long enough to open downwards.
+  for (const screen of TOUCH_SCREENS) {
+    for (const editor of ["Add", "Edit"] as const) {
+      for (const wrong of WRONG) {
+        test(`${editor} event, ${screen.name}, opens upwards although ${wrong}`, async ({ page }) => {
+          await page.setViewportSize({ width: screen.width, height: screen.height });
+          await mock(page);
+          const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+          const input = sheet.getByRole("combobox", { name: "Location" });
+          await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+          if (wrong.includes("no touch screen")) await hideTouchScreen(page, screen.width > 800);
+          await input.tap();
+          await iosKeyboard(page, screen.keys, wrong.includes("the device scrolls") ? "exactly" : "not at all");
+          await page.evaluate((how) => {
+            const viewport = window.visualViewport!;
+            const define = (name: string, value: number) => Object.defineProperty(viewport, name, { configurable: true, get: () => value });
+            const field = document.activeElement!;
+            const body = field.closest(".sheet-content")!;
+            if (how.includes("only a small")) define("height", window.innerHeight - 90);
+            if (how.includes("offset")) define("offsetTop", field.getBoundingClientRect().top - 40);
+            viewport.dispatchEvent(new Event("resize"));
+            viewport.dispatchEvent(new Event("scroll"));
+            if (how.includes("the device scrolls")) {
+              body.scrollTop += field.getBoundingClientRect().top - body.getBoundingClientRect().top - 10;
+            }
+          }, wrong);
+          // Before anything is typed, as well as with results.
+          await expect(panelOf(page)).toHaveAttribute("data-placement", "above");
+          await input.pressSequentially("river");
+          await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+          await expectClearOfKeyboard(page);
+          await expect(input).toBeFocused();
+          const scrolled = await panelOf(page).evaluate((element) => {
+            const body = element.closest(".sheet-content")!;
+            const before = body.scrollTop;
+            element.scrollTop = element.scrollHeight;
+            return { results: element.scrollTop > 0, sheet: body.scrollTop - before };
+          });
+          expect(scrolled).toEqual({ results: true, sheet: 0 });
+        });
+      }
+    }
+  }
+
+  // Making room scrolls the form. It must settle at once, never take focus and
+  // never fight the person's own scroll.
+  for (const screen of TOUCH_SCREENS) {
+    for (const reported of ["exactly", "not at all"] as const) {
+      test(`the form settles and leaves a person's scroll alone, ${screen.name}, viewport reported ${reported}`, async ({ page }, info) => {
+        await page.setViewportSize({ width: screen.width, height: screen.height });
+        await mock(page);
+        const sheet = await openAdd(page);
+        const input = sheet.getByRole("combobox", { name: "Location" });
+        const body = page.locator(".sheet-content");
+        await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+        await input.tap();
+        await iosKeyboard(page, screen.keys, reported);
+        await input.evaluate((field) => {
+          const content = field.closest(".sheet-content")!;
+          const log = { blurs: 0, positions: [content.scrollTop] };
+          (window as unknown as { scrollLog: typeof log }).scrollLog = log;
+          field.addEventListener("blur", () => { log.blurs += 1; });
+          const watch = () => {
+            if (content.scrollTop !== log.positions.at(-1)) log.positions.push(content.scrollTop);
+            requestAnimationFrame(watch);
+          };
+          watch();
+        });
+        const log = () => page.evaluate(() => (window as unknown as { scrollLog: { blurs: number; positions: number[] } }).scrollLog);
+        const opened = (await log()).positions.length;
+
+        // Typing, searching and results arriving: at most one move, then still.
+        await input.pressSequentially("r");
+        await page.waitForTimeout(100);
+        const first = (await log()).positions.length;
+        expect(first - opened).toBeLessThanOrEqual(1);
+        await input.pressSequentially("iverside", { delay: 60 });
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        await page.waitForTimeout(300);
+        expect((await log()).positions).toHaveLength(first);
+
+        // The person drags the form until the field is near the top.
+        const distance = await body.evaluate((element) =>
+          element.querySelector(".location-field-input")!.getBoundingClientRect().top - element.getBoundingClientRect().top - 20);
+        const before = await body.evaluate((element) => element.scrollTop);
+        if (info.project.name === "chromium") {
+          const at = await body.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            // Beside the panel, in the form's own margin.
+            return { x: box.left + 5, y: box.bottom - 20 };
+          });
+          const session = await page.context().newCDPSession(page);
+          await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+          for (let moved = 10; moved <= distance; moved += 10) {
+            await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - moved }] });
+          }
+          await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } else {
+          await body.evaluate((element, by) => {
+            element.dispatchEvent(new Event("touchmove", { bubbles: true }));
+            element.scrollTop += by;
+          }, distance);
+        }
+        await page.waitForTimeout(400);
+        const dragged = await body.evaluate((element) => element.scrollTop);
+        expect(dragged - before).toBeGreaterThan(40);
+        await page.waitForTimeout(400);
+        expect(await body.evaluate((element) => element.scrollTop)).toBe(dragged);
+
+        // Typing again brings the room back, once.
+        const settled = (await log()).positions.length;
+        await input.pressSequentially(" ce", { delay: 60 });
+        await expect(panelOf(page)).toHaveAttribute("data-placement", "above");
+        await page.waitForTimeout(400);
+        expect((await log()).positions.length - settled).toBeLessThanOrEqual(1);
+        expect((await log()).blurs).toBe(0);
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue("riverside ce");
+      });
+    }
+  }
+
+  // A mobile layout opens upwards with or without a keyboard. These are the
+  // times there is none: a tablet with a physical keyboard, and one put away by itself.
   for (const tablet of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
     for (const editor of ["Add", "Edit"] as const) {
       test(`${editor} event on a ${tablet.width}x${tablet.height} tablet with a physical keyboard`, async ({ page }) => {

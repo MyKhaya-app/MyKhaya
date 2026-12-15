@@ -26,6 +26,7 @@
 | 1.4 (D-13) | 11 Dec 2026 | Owner decision D-13: the private Photon destination (scheme, private IP address, port) moves from deployment configuration into PCC Settings → Location Services, Owner-only, bounded by a shared deployment-controlled private service network allowlist (`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`) that also bounds the central syslog/Graylog destination. `MYKHAYA_LOCATION_PHOTON_URL` is removed. Amends §5.2, adds §5.3, and amends §11, §11.1, §12, §13, AC-48, AC-50, §15 and §20. |
 | 1.5 (B.1.1) | 15 Dec 2026 | Owner direction: the location suggestions become a floating panel attached to the input, replacing the inline list. Amends §21.7; adds §21.18 and AC-87 to AC-96, including the approved landscape exception (D-30). Frontend only |
 | 1.5 (B.1.1 correction) | 15 Dec 2026 | Release B.1.1 **failed Owner physical-device acceptance** on a standard iPhone and the iPhone Duo. Adds §21.19 and AC-97 to AC-102; amends the placement rule in §21.18. Frontend only |
+| 1.5 (B.1.1 second correction) | 15 Dec 2026 | Release B.1.1 **failed Owner physical-device acceptance a second time**, on both devices. Adds §21.20 and AC-103 to AC-106: on mobile layouts the suggestions open upwards by default, without depending on keyboard detection. Frontend only |
 
 This document is the single canonical specification (D-1). The v1.3 text is preserved; where it differs from the sections marked **[v1.4]**, the [v1.4] text applies, and superseded v1.3 passages are marked as such in place. All thirteen Owner decisions are approved (§15).
 
@@ -1363,7 +1364,7 @@ Pre-existing PCC layout findings, not changed: the Usage table wraps its date an
 
 - The panel is an absolutely positioned child of the input's wrapper, inside the sheet. It is always as wide as the input, scrolls with it, and stays in the dialog's focus order. There is no portal.
 - `location-panel-position.ts` measures the visible part of the sheet's body (between header and footer, within the visual viewport) and sets the direction and maximum height:
-  - below when there are at least 240 px there, otherwise whichever side has more. **[Amended, §21.19]** With an on-screen keyboard open, above whenever a suggestion fits there;
+  - below when there are at least 240 px there, otherwise whichever side has more. **[Amended, §21.19 and §21.20]** On a mobile layout, above whenever a suggestion fits there, whether or not a keyboard is detected;
   - at most 360 px tall, and never past the visible body, so the sheet cannot clip it.
 - It measures again when the sheet scrolls, the keyboard opens or closes, or the screen rotates. It writes to the DOM and holds no React state, so moving the panel cannot send a request.
 - On opening, and when the keyboard or screen size changes, the sheet's own body scrolls just far enough to give the input a usable side. It never does so while the person is scrolling.
@@ -1423,7 +1424,7 @@ Pre-existing PCC layout findings, not changed: the Usage table wraps its date an
 
 #### 21.19 Release B.1.1 physical-device acceptance failure and correction (15 December 2026)
 
-**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction is implemented and validated locally on base `d31f9375`, and the Owner approved committing it and pushing it to `dev` on 15 December 2026. It is not deployed. Acceptance needs the Owner's successful tests on physical iPhones and the Duo.
+**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction was pushed to `dev` as `162d64ca` and deployed to DEV on 15 December 2026. **It failed physical-device acceptance again; §21.20 replaces its placement rule.** Acceptance needs the Owner's successful tests on physical iPhones and the Duo.
 
 **Observed by the Owner:**
 
@@ -1484,3 +1485,55 @@ The first reproduces what the Owner saw. With a longer form and an unreported ke
 | Unit tests, ESLint, typecheck, production build | 3,200 passed, 14 skipped, 0 failed; clean |
 
 **Outstanding: physical-device acceptance** on a standard iPhone and both Duo screens, in Add event and Edit event, portrait and landscape, with a reading from the Duo to confirm or correct the inferred cause. If the Duo does not report its keyboard, the footer of every form in `BottomSheet` would also sit behind it there; that would need its own decision.
+
+#### 21.20 Second physical-device acceptance failure: upwards first on mobile (15 December 2026)
+
+**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction below is implemented and validated locally on base `162d64ca`. The Owner approved committing it and pushing it to `dev` on 15 December 2026. It is not deployed. Passing browser tests is not acceptance. The DEV keyboard readings stay until physical-device acceptance is complete.
+
+**Observed by the Owner, after `162d64ca` was deployed to DEV:** on the standard iPhone and the Duo, the floating panel and the Hide button appeared, but the panel opened downwards with considerable visible space above the field.
+
+**Why the previous correction did not work.** The real `162d64ca` code was run in 180 combinations of screen, editor, form length and keyboard report, and then against the new tests below. It had three ways to open downwards with room above:
+
+1. **Opening upwards still depended on detection.** It needed the visual viewport to report a keyboard or `(pointer: coarse)` to match. With neither, it behaved exactly as before. All 27 downward openings in the sweep were this case.
+2. **The device's own scroll was not corrected.** Room was made only when the panel opened or the viewport changed size. When the device scrolls the focused field near the top of the sheet's body after that, less than 96 px is left there and the panel turned downwards and stayed. This needs no failed detection at all. The sheet's header is above that point, so the screen still shows space above the field.
+3. **A wrong page offset was believed.** A visual viewport offset that did not match the sheet's position removed the room above.
+
+**Not established:** which of these happened on the two devices. Both screens could also have been running the previous build, `d31f9375`, which has the same panel and Hide button and opens downwards: DEV was confirmed to serve `162d64ca`, but nothing reloads an app that is already open. Only the web commit in About, or a keyboard reading, can tell. The correction does not depend on the answer, except that the device must be running it.
+
+**CSS, stacking and sheet boundaries** were checked and are not a cause. `data-placement="above"` is the only selector that overrides the default position and nothing else overrides it, the panel is inside the sheet's scrolling body, and it is limited to that body's height.
+
+**Correction (`location-panel-position.ts` only):**
+
+- **Mobile layouts open upwards by default**, whenever 96 px (a group heading and one suggestion) is there. Keyboard detection has no part in the decision.
+- A mobile layout is any one of: the native app (`isNativeShell()`), a page at most 800 px wide (the shared phone form width), or a touch screen. No single wrong answer turns it off.
+- The sheet scrolls to give the panel as much room above as it can use, up to 360 px, with the input in view. It does so again when the person types, and when the device rather than the person scrolls the sheet. A person's own scroll is left alone until they type.
+- The panel opens below only if a suggestion does not fit above and does fit below in space known to be usable. While no keyboard is reported, the lower half of the screen never counts as usable.
+- If a suggestion fits on neither side, the larger side is used, upwards when equal, inside the sheet's body, and the panel scrolls. On a phone in landscape the D-30 exception still applies. No new sheet behaviour.
+- A page offset that would leave no room above the input being typed in is ignored in favour of the sheet's own top.
+- While no keyboard is reported, the panel and the input together fit in half the screen, so the panel stays on screen if the device moves the page. This replaces the 240 px limit.
+- Desktop (a mouse, wider than 800 px, not the app) is unchanged. A desktop browser window at most 800 px wide shows the mobile layout and opens upwards.
+- `LocationField`, styles, `BottomSheet`, global keyboard handling, other forms, the API, Photon, PCC, dependencies and native code are unchanged.
+
+**Why the previous tests passed:** they varied what the keyboard reported, but always with a working touch screen, and always with the device scrolling the field down to just above the keyboard, never up to the top of the sheet.
+
+| ID | Scenario |
+|---|---|
+| AC-103 | On a mobile layout the suggestions open above the input whenever one fits there, with no touch screen detected, the keyboard unreported or partly reported, or a wrong page offset |
+| AC-104 | If the device scrolls the field to the top of the sheet, the suggestions still open above it, before and after typing |
+| AC-105 | The results scroll on their own, without moving the sheet, the field's focus or its text |
+| AC-106 | On desktop the direction still follows the room there is |
+| AC-107 | Making room moves the form at most once when typing starts, then not again while typing or as results arrive. It never takes focus, and a person's own drag stays where they left it until they type |
+
+AC-97 and AC-98 now hold without "with the keyboard open".
+
+**Validation (local, 15 December 2026). Simulated devices; not device evidence.**
+
+| Check | Result |
+|---|---|
+| 32 new tests (four iPhone and Duo screens, Add and Edit, four kinds of wrong detection or device scroll) on unchanged `162d64ca`, iPhone 13 WebKit | 31 of 32 failed |
+| `e2e/location-suggestions-panel.spec.ts` with the correction, in Chromium, desktop WebKit and iPhone 13 WebKit | 518 passed, 1 skipped (a mouse test on a touch profile), 0 failed; includes the 32 new tests in each browser |
+| AC-107, added afterwards: four screens, keyboard reported and unreported, in the same three browsers. The drag uses real touch events in Chromium and is simulated in WebKit | 24 passed, 0 failed |
+| Layout harness | 314 states, 0 failing; 18 inspector self-tests, 0 failing |
+| Unit tests, ESLint, typecheck, production build | 3,206 passed, 14 skipped, 0 failed; clean |
+
+**Outstanding: physical-device acceptance** on a standard iPhone and both Duo screens, in Add event and Edit event, portrait and landscape, after confirming in About that the device is running the corrected web commit.

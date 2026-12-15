@@ -151,6 +151,8 @@ const SCENARIOS = [
       await page.waitForTimeout(60);
       if ((await panel.getAttribute("data-placement")) !== "above") moveChecks.push("Did not open upwards with the input at the bottom");
       await measure("opens-up", moveChecks);
+      // As the person's own scroll: otherwise a mobile layout makes room above again.
+      await body.dispatchEvent("wheel");
       await inputTo("top");
       await page.waitForTimeout(60);
       const downChecks = [];
