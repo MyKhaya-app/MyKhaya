@@ -632,6 +632,11 @@ its own design decision and is not part of this standard yet.
     the password form, the password shown, and the remembered account.
     The remembered account uses a mocked local hint and a virtual WebAuthn
     authenticator, never a real passkey.
+- A suggestion panel that floats over neighbouring fields, such as Calendar's
+  Location suggestions, is marked `data-anchored-panel` and sits directly
+  beside its combobox. The inspector then allows it to cover other fields
+  and checks that it is attached to its input, as wide as it, not over it,
+  and not cut off by the sheet, the footer or the keyboard.
 - Some controls sit inside their input by design, such as the sign-in
   "Show password" button. Mark such a button with `data-input-adornment`
   and name its input with `aria-controls`. The inspector then allows its

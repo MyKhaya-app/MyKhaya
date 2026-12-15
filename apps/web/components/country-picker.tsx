@@ -143,6 +143,8 @@ export function CountryPicker({
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
       event.stopPropagation();
+      // A surrounding sheet listens on `document`, where Next mounts React too.
+      event.nativeEvent.stopImmediatePropagation();
       close();
     }
   }

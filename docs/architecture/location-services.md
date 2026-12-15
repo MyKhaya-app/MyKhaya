@@ -24,6 +24,7 @@
 | 1.4 | 10 Dec 2026 | Incorporates the proposed v1.4 amendment (PCC settings, monitoring, public status, health policy, credential boundary, Owner Photon deployment evidence, NetBird, AC-31–38) and CP0 repository findings (§18, AC-39–46). Revised the same day with Owner decisions D-7 (reuse the existing private NetBird connectivity already used for Graylog/syslog; §5.2, AC-47–52) and D-12 (shared Photon instance approved). Every v1.3 requirement, limit, gate and recurrence rule is retained unless a change is explicitly marked **[v1.4]**. Changes marked **[v1.4 – Owner decision]** are proposals pending approval (§15). Owner decisions D-2, D-4, D-6, D-7, D-8 and D-12 recorded on 10 Dec 2026. Remaining decisions D-1, D-3, D-5, D-9, D-10 and D-11 approved the same day; CP0 closed; consolidated into `docs/architecture/location-services.md`. |
 | 1.5 (B.1 proposal) | 14 Dec 2026 | **Proposed, not approved.** Release B.1 (location search relevance and usability) CP0 findings and CP1 design in §21: automatic Photon autocomplete (amends LOC-002), previously used locations, country-aware search, result expansion, Photon dataset freshness in PCC and a weekly Photon refresh procedure. Requirements listed in §21.3 are amended in place only after Owner approval of the decisions in §21.12. Revised the same day at the Owner's direction: the holiday-subscription country inference is withdrawn and replaced by a personal, user-level Country or region preference (§21.15, D-24 to D-28). |
 | 1.4 (D-13) | 11 Dec 2026 | Owner decision D-13: the private Photon destination (scheme, private IP address, port) moves from deployment configuration into PCC Settings → Location Services, Owner-only, bounded by a shared deployment-controlled private service network allowlist (`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`) that also bounds the central syslog/Graylog destination. `MYKHAYA_LOCATION_PHOTON_URL` is removed. Amends §5.2, adds §5.3, and amends §11, §11.1, §12, §13, AC-48, AC-50, §15 and §20. |
+| 1.5 (B.1.1) | 15 Dec 2026 | Owner direction: the location suggestions become a floating panel attached to the input, replacing the inline list. Amends §21.7; adds §21.18 and AC-87 to AC-96, including the approved landscape exception (D-30). Frontend only |
 
 This document is the single canonical specification (D-1). The v1.3 text is preserved; where it differs from the sections marked **[v1.4]**, the [v1.4] text applies, and superseded v1.3 passages are marked as such in place. All thirteen Owner decisions are approved (§15).
 
@@ -895,7 +896,7 @@ Each miss is attributed to one cause: OSM coverage (place absent), dataset fresh
 
 Focusing a prefilled field shows nothing until the text is edited.
 
-The listbox stays inline below the input, as in Release B, not as a floating popover. That keeps the FormSheet scroll, keyboard clearance and footer behaviour, which are already covered by the layout harness.
+**[Amended 15 December 2026, §21.18]** The suggestions are a floating panel attached to the input, opening below or above it by the room available. (As first built, the listbox was inline below the input.)
 
 **States, each with plain-language text:**
 
@@ -1007,6 +1008,7 @@ The Owner reviews, installs and runs them. Agents never touch the Photon host.
 | D-27 | Migration `0143` downgrade | **Amended by condition C-2.** Ordinary rollback is code-only and keeps the column and its values. The downgrade **refuses** while any user has a preference, unless run with the explicit authorisation argument `alembic -x allow_country_preference_loss=true downgrade …`, which needs the Owner's documented approval |
 | D-28 | Existing users without a country | **Amended by the Owner (14 Dec 2026, §21.17):** a one-time, dismissible Home reminder; never blocks sign-in or any feature; not shown again after dismissal; Worldwide search until a country is chosen |
 | D-29 | PCC visibility of the preference | **Owner decision (14 Dec 2026, §21.17):** limited, read-only visibility on the PCC user detail under the existing role checks; amends §21.15's self-only visibility. Never editable by administrators; never shown to household members or on public endpoints |
+| D-30 | Landscape exception for the location suggestions | **Owner decision (15 Dec 2026, §21.18):** the event sheet's header and Save/Cancel footer may be hidden while location suggestions are open on a landscape screen without room for them. Calendar location suggestions only; no global sheet change. Other forms' landscape layout is recorded for future consideration |
 
 **Conditions attached to D-24 to D-28 (Owner, 14 Dec 2026) and how each is met:**
 
@@ -1348,3 +1350,72 @@ Pre-existing PCC layout findings, not changed: the Usage table wraps its date an
 
 **Still open:** adding shellcheck to CI (run locally only); the Owner's live Batch 0 comparison (relevance acceptance); confirmation of the installed Photon `/status` field (the reader accepts `import_date`, `data_date` or `date`, and is otherwise Unknown); physical iPhone and Android checks; DEV acceptance; the one-time Photon layout step and timer installation on the Photon host.
 
+#### 21.18 Release B.1.1: suggestion panel position (Owner direction, 15 December 2026)
+
+**Status:** implemented and validated locally on base `51e99b65`. The Owner approved committing it and pushing it to `dev` on 15 December 2026. **Not deployed to DEV or PROD**; DEV deployment and physical-device acceptance are the Owner's. No native application version change.
+
+**Root cause.** The note, status, results and actions were ordinary rows of the form, under the input, inside the sheet's scrolling body. Nothing compared their height (about 750 to 1,100 px with long names) with the room left above the footer and the keyboard. Measured in the event editor before the change, with a simulated keyboard on phones and Duo, no suggestion was fully visible at 10 of 11 sizes, in Chromium and WebKit, including tablet and desktop.
+
+**Classification:** a shared component (`LocationField`), used only in the Calendar event editor. No breakpoints, API, request, setting, dependency or shared sheet change.
+
+**Behaviour:**
+
+- The panel is an absolutely positioned child of the input's wrapper, inside the sheet. It is always as wide as the input, scrolls with it, and stays in the dialog's focus order. There is no portal.
+- `location-panel-position.ts` measures the visible part of the sheet's body (between header and footer, within the visual viewport) and sets the direction and maximum height:
+  - below when there are at least 240 px there, otherwise whichever side has more;
+  - at most 360 px tall, and never past the visible body, so the sheet cannot clip it.
+- It measures again when the sheet scrolls, the keyboard opens or closes, or the screen rotates. It writes to the DOM and holds no React state, so moving the panel cannot send a request.
+- On opening, and when the keyboard or screen size changes, the sheet's own body scrolls just far enough to give the input a usable side. It never does so while the person is scrolling.
+- The panel scrolls on its own, with soft edges where there is more. New text shows its results from the top, and the arrow keys keep the current option in view.
+- **Privacy note:** the approved wording is unchanged. It leads the panel until something has been searched, then follows the results.
+- The result count is announced to screen readers, not shown beside the results.
+- **Putting suggestions away without choosing.** The typed text, any place already chosen and the event draft are always kept:
+  - "Hide", a 44 px button inside the input's right edge, always in view while suggestions are open;
+  - Escape, from the field or any control in the panel;
+  - moving focus elsewhere. Android's Back does this while the field has focus (`useNativeBackButton` blurs an editable field before it closes a sheet);
+  - pressing the dimmed area outside the sheet. That press only puts the suggestions away; the next one closes the sheet, as everywhere else.
+- **Compliance:** the panel uses existing tokens only, and the border and raised shadow of the app's existing anchored menu (`.account-menu`). No Capacitor or user-agent checks, native code, plugin, safe-area or native-layout-class change (ADRs 0012 to 0014; iOS Engineering Standards §1 and §4).
+
+**Landscape exception (D-30, Owner approved 15 December 2026).** On a phone in landscape with the keyboard open, the shared sheet leaves its body about 35 px, less than the input. The event sheet's header and Save/Cancel footer are then hidden while suggestions are open.
+
+- **Scope.** All of these must hold:
+  - the Calendar location suggestions are open;
+  - the screen is wider than it is tall;
+  - less than 140 px would be left beside the header and footer.
+
+  A pinch-zoom is not counted as a keyboard. It is one CSS rule behind an attribute that only `location-panel-position.ts` sets. `BottomSheet` is unchanged, and `styles-location-panel-scope.test.ts` pins this.
+- **Return.** The header and footer come back when a location is selected, the suggestions are put away in any of the ways above, the keyboard closes, focus leaves the field, or the device rotates to a layout with room.
+
+**Existing defects fixed, because they affected the panel:**
+
+- Escape in the suggestions closed the whole event sheet and lost the draft. React and the sheet both listen on `document` in Next, so stopping React's propagation was not enough. The same fix is in `CountryPicker`.
+- After choosing a search country, focus was lost, which closes a phone's keyboard. It now returns to the location field.
+
+**Recorded for future consideration, not changed (Owner, 15 December 2026).** With the keyboard open on a phone in landscape, every other form in the shared `BottomSheet`, and the event editor's other fields, has the same lack of room: the header and footer leave about 35 px. Measured with the layout harness on Copy Event, the country picker and the shared form primitives. It needs its own decision on the shared sheet, and is outside Location Services.
+
+| ID | Scenario |
+|---|---|
+| AC-87 | With the keyboard open, at least one suggestion and the whole input are visible on every supported size; nothing is behind the keyboard or the footer |
+| AC-88 | The panel opens below with enough room, otherwise on the larger side, and is placed again on keyboard, scroll, rotation and resize |
+| AC-89 | Moving, scrolling or resizing the panel sends no request, chooses nothing and does not scroll the sheet |
+| AC-90 | The privacy note is visible before the first automatic search |
+| AC-91 | Escape closes the country list, then the suggestions, and never the sheet |
+| AC-92 | The header and footer are hidden only under all three D-30 conditions. Never in portrait, in landscape with room, under pinch-zoom, for another field of the event editor, or for another sheet |
+| AC-93 | The header and footer return on selection, Hide, Escape, keyboard closing, focus leaving the field, rotation to a layout with room, and an outside press. The event draft is kept each time |
+| AC-94 | Suggestions can always be put away by touch, by keyboard and with Android's Back, without choosing a location or losing the draft |
+| AC-95 | Typed text saves as typed, with no place attached, when suggestions were shown, none were found or the provider is unavailable, including with one press of Save while suggestions are open |
+| AC-96 | `CountryPicker` behaves as before in registration (email, Apple, Google and Founding Beta) and Profile. It keeps only the Escape that closes its own open list |
+
+**Validation (local, 15 December 2026).** Simulated keyboards and safe areas; this is not device evidence.
+
+| Check | Result |
+|---|---|
+| Unit tests, ESLint, typecheck, production build | 3,193 passed, 14 skipped, 0 failed (23 new); clean |
+| Layout harness (19 profiles) | 314 states, 0 failing; 18 inspector self-tests, 0 failing (5 new) |
+| `e2e/location-suggestions-panel.spec.ts`: the real Calendar page with mocked API, in Chromium, desktop WebKit and iPhone 13 WebKit | 102 of 102 passed. Nine sizes from 320 px to desktop, Classic and Christmas; add and edit; rotation; keyboard opening and closing; no results; unavailable; Show more places; country change; Escape; each D-30 return path; outside press; typed text saved in each state |
+| `CountryPicker` consumers (email, Apple, Google and Founding Beta registration, Profile) | Unit suites: 229 passed. `social-registration-candidate.spec.ts` on a disposable stack, Chromium: 6 of 6 (email, Google and Apple, each also as Founding Beta). The stack's seed assigns no legal documents (known gap), so they were assigned for the run; no repository change |
+| Signed-in responsive audit, full, 11 viewports, disposable stack with a synthetic account | 1,177 rows: 1,026 pass, 90 fail, 61 not tested. The unchanged baseline `51e99b65` on the same stack gave the same result for **every row**: no new failures. The audit does not open the suggestions; the harness and the spec above cover those |
+
+**Audit failures and untested states that already existed, not changed:** recorded as separate technical debt in [Known test debt](../engineering/test-debt.md#signed-in-responsive-audit-existing-failures-and-untested-states-recorded-2026-12-15). None is in Location Services.
+
+**Still open:** physical iPhone (small and large, portrait and landscape), iPhone Duo (outer and inner), Android phone, and both native shells, with the real keyboard, VoiceOver and TalkBack.

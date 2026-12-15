@@ -5972,7 +5972,7 @@ body.sheet-open {
   pointer-events: none;
   position: absolute;
 }
-.location-field-input input {
+.location-field-input > input {
   /* Same weight as every other shared form field (.form-field > input).
      Deliberately no text size here: the mobile 16px anti-zoom rule must keep
      applying (styles-location-input-zoom.test.ts). */
@@ -5981,10 +5981,71 @@ body.sheet-open {
   padding-left: 2.4rem;
   width: 100%;
 }
+/* "Hide" sits inside the input's right edge while suggestions are open. */
+.location-field-hide {
+  font-size: var(--font-small);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.75rem;
+  position: absolute;
+  right: 2px;
+}
+.location-field-input:has(> .location-field-hide) > input {
+  padding-right: 4.5rem;
+}
+/* The suggestions float beside the input, attached to it and as wide as it
+   (§21.18). location-panel-position.ts sets data-placement and max-height
+   from the room left above the footer and the on-screen keyboard. */
 .location-field-search {
+  --location-panel-gap: 6px;
+  /* A soft edge wherever there is more to scroll to (phones hide the
+     scrollbar): the first two layers move with the content and cover the
+     fixed shadows at the very top and bottom. */
+  background:
+    linear-gradient(var(--colour-white) 40%, transparent) top / 100% 2rem no-repeat local,
+    linear-gradient(transparent, var(--colour-white) 60%) bottom / 100% 2rem no-repeat local,
+    linear-gradient(rgb(35 48 40 / 14%), transparent) top / 100% 0.7rem no-repeat scroll,
+    linear-gradient(transparent, rgb(35 48 40 / 14%)) bottom / 100% 0.7rem no-repeat scroll,
+    var(--colour-white);
+  border: 1px solid var(--colour-line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-raised);
   display: grid;
-  gap: 0.4rem;
-  min-width: 0;
+  gap: 0.25rem;
+  grid-template-columns: minmax(0, 1fr);
+  left: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem;
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--location-panel-gap));
+  z-index: 5;
+}
+.location-field-search[data-placement="above"] {
+  bottom: calc(100% + var(--location-panel-gap));
+  top: auto;
+}
+.location-field-search > :not(ul, button) {
+  margin-inline: 0.5rem;
+}
+/* The panel is the only thing that scrolls, and the country list follows its
+   input directly, so a choice shows even in a short panel. */
+.location-field-search .country-picker-options {
+  box-shadow: none;
+  max-height: none;
+}
+.location-field-search .country-picker .form-field-hint {
+  order: 1;
+}
+/* Owner-approved exception for the Calendar location suggestions only
+   (location-services.md §21.18). On a phone in landscape with its keyboard
+   open, the sheet's body is shorter than one field, so the header and footer
+   give way while the panel is open and return when it closes or there is
+   room. Set only by location-panel-position.ts; no other sheet can match
+   (styles-location-panel-scope.test.ts). */
+.bottom-sheet[data-location-panel="cramped"] > :is(.sheet-handle, header, .sheet-footer) {
+  display: none;
 }
 .location-field-note,
 .location-field-status {
@@ -5994,23 +6055,23 @@ body.sheet-open {
   margin: 0;
 }
 .location-field-results {
-  border-radius: 14px;
-  box-shadow: 0 6px 18px rgb(31 41 51 / 10%);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   list-style: none;
   margin: 0;
   min-width: 0;
-  padding: 0.25rem;
+  padding: 0;
 }
 .location-field-result {
   border-radius: 10px;
   cursor: pointer;
   display: grid;
-  gap: 0.15rem;
+  gap: 0.1rem;
+  line-height: 1.3;
   min-height: 44px;
   min-width: 0;
   overflow-wrap: anywhere;
-  padding: 0.55rem 0.75rem;
+  padding: 0.4rem 0.5rem;
 }
 .location-field-result span {
   color: var(--colour-muted);
@@ -6033,7 +6094,7 @@ body.sheet-open {
   font-size: var(--font-small);
   font-weight: 700;
   gap: 0.35rem;
-  padding: 0.45rem 0.75rem 0.2rem;
+  padding: 0.3rem 0.5rem 0.1rem;
 }
 .location-field-country {
   align-items: center;

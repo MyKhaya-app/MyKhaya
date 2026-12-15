@@ -284,6 +284,7 @@ describe("LocationField (Release B.1)", () => {
     await flush();
     expect(searchLocations.mock.calls.at(-1)![2]).toMatchObject({ scope: "country", countryCode: "FR" });
     expect(screen.getByText("Searching in France")).toBeInTheDocument();
+    expect(input()).toHaveFocus(); // typing continues in the field
   });
 
   it("stops suggestions on request and keeps the typed text", async () => {
@@ -360,6 +361,166 @@ describe("LocationField (Release B.1)", () => {
     expect(searchLocations.mock.calls[0]![2]).not.toHaveProperty("scope");
     expect(screen.queryByText(/Searching in/)).not.toBeInTheDocument();
     expect(previousLocations).not.toHaveBeenCalled();
+  });
+});
+
+// The floating panel (§21.18). jsdom has no layout, so the sheet, input and
+// keyboard geometry is supplied; the rendered result is covered by the layout
+// harness (scripts/form-layout-harness.mjs).
+describe("LocationField suggestion panel position", () => {
+  let inputTop = 0;
+  let bodyBottom = 0;
+  let keyboard: EventTarget & { height: number; offsetTop: number };
+
+  const rect = (top: number, bottom: number) =>
+    ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top }) as DOMRect;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    for (const mock of [searchLocations, locationAvailability, previousLocations]) mock.mockReset();
+    locationAvailability.mockResolvedValue(AVAILABLE);
+    previousLocations.mockResolvedValue({ items: PREVIOUS });
+    searchLocations.mockResolvedValue(response(["Leeds Arena", "Leeds"]));
+    keyboard = Object.assign(new EventTarget(), { height: 800, offsetTop: 0 });
+    vi.stubGlobal("visualViewport", keyboard);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.matches("input")) return rect(inputTop, inputTop + 48);
+      if (this.matches(".sheet-content")) return rect(80, bodyBottom);
+      return rect(0, 0);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function renderInSheet() {
+    return render(
+      <div className="bottom-sheet">
+        <div className="sheet-content" data-testid="body">
+          <Harness />
+        </div>
+      </div>,
+    );
+  }
+  const panel = () => document.querySelector<HTMLElement>(".location-field-search");
+
+  it("opens below the input when there is room", async () => {
+    inputTop = 120;
+    bodyBottom = 700;
+    renderInSheet();
+    await type("leeds");
+    await flush();
+    expect(panel()).toHaveAttribute("data-placement", "below");
+    expect(panel()!.style.maxHeight).toBe("360px");
+  });
+
+  it("opens above when the keyboard leaves too little room below, and back again, without another search", async () => {
+    inputTop = 380;
+    bodyBottom = 700;
+    renderInSheet();
+    await type("leeds");
+    await flush();
+    expect(panel()).toHaveAttribute("data-placement", "below");
+    const searches = searchLocations.mock.calls.length;
+    const recents = previousLocations.mock.calls.length;
+
+    keyboard.height = 470; // the keyboard opens
+    act(() => void keyboard.dispatchEvent(new Event("resize")));
+    expect(panel()).toHaveAttribute("data-placement", "above");
+    expect(panel()!.style.maxHeight).toBe("288px"); // 380 - 80 - both gaps
+
+    keyboard.height = 800; // and closes
+    act(() => void keyboard.dispatchEvent(new Event("resize")));
+    expect(panel()).toHaveAttribute("data-placement", "below");
+
+    inputTop = 600; // the person scrolls the sheet
+    fireEvent.scroll(screen.getByTestId("body"));
+    expect(panel()).toHaveAttribute("data-placement", "above");
+
+    await flush(2000);
+    expect(searchLocations).toHaveBeenCalledTimes(searches);
+    expect(previousLocations).toHaveBeenCalledTimes(recents);
+  });
+
+  it("keeps focus in the field when the panel is pressed or scrolled, choosing only on a tap", async () => {
+    inputTop = 120;
+    bodyBottom = 700;
+    renderInSheet();
+    await type("leeds");
+    await flush();
+    const option = screen.getByRole("option", { name: /Leeds Arena/ });
+    expect(fireEvent.mouseDown(option)).toBe(false); // default prevented
+    expect(fireEvent.mouseDown(panel()!)).toBe(false);
+    fireEvent.touchStart(option);
+    fireEvent.touchMove(option);
+    fireEvent.scroll(panel()!);
+    fireEvent.touchEnd(option);
+    expect(screen.getByTestId("value")).toHaveTextContent("leeds");
+    expect(screen.getByTestId("place")).toHaveTextContent("none");
+    expect(panel()).toBeInTheDocument();
+    fireEvent.click(option);
+    await flush(0);
+    expect(screen.getByTestId("place")).toHaveTextContent("Leeds Arena");
+    expect(panel()).not.toBeInTheDocument();
+  });
+
+  it("closes the panel, not the sheet, on Escape from one of its buttons", async () => {
+    inputTop = 120;
+    bodyBottom = 700;
+    const sheetKeydown = vi.fn();
+    document.addEventListener("keydown", sheetKeydown);
+    renderInSheet();
+    await type("leeds");
+    await flush();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Type without suggestions" }), { key: "Escape" });
+    document.removeEventListener("keydown", sheetKeydown);
+    expect(sheetKeydown).not.toHaveBeenCalled();
+    expect(panel()).not.toBeInTheDocument();
+    expect(input()).toHaveFocus();
+    expect(screen.getByTestId("value")).toHaveTextContent("leeds");
+  });
+
+  it("hides the suggestions by touch, keeping the typed text and choosing nothing", async () => {
+    inputTop = 120;
+    bodyBottom = 700;
+    renderInSheet();
+    await type("leeds");
+    await flush();
+    const hide = screen.getByRole("button", { name: "Hide suggestions" });
+    expect(hide).toHaveTextContent("Hide");
+    fireEvent.click(hide);
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide suggestions" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("value")).toHaveTextContent("leeds");
+    expect(screen.getByTestId("place")).toHaveTextContent("none");
+  });
+
+  it("does not take a pinch-zoom for a keyboard", async () => {
+    inputTop = 380;
+    bodyBottom = 700;
+    renderInSheet();
+    await type("leeds");
+    await flush();
+    Object.assign(keyboard, { height: 270, scale: 3 });
+    act(() => void keyboard.dispatchEvent(new Event("resize")));
+    expect(panel()).toHaveAttribute("data-placement", "below");
+    expect(document.querySelector(".bottom-sheet")).not.toHaveAttribute("data-location-panel");
+  });
+
+  it("puts the privacy note first until something is searched, then the results", async () => {
+    inputTop = 120;
+    bodyBottom = 700;
+    renderInSheet();
+    await focusField();
+    const note = () => screen.getByText(/private place search/);
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(note(), screen.getByRole("listbox"))).toBe(true);
+    fireEvent.change(input(), { target: { value: "leeds" } });
+    await flush();
+    expect(follows(screen.getByRole("listbox"), note())).toBe(true);
+    expect(input().getAttribute("aria-describedby")).toContain(note().id);
   });
 });
 

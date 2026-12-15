@@ -9,7 +9,7 @@ import { CopyEventSheet } from "../app/calendar/copy-event-sheet";
 import { EventMapLinks } from "../app/calendar/event-map-links";
 import { LocationField, type SelectedPlace } from "../app/calendar/location-field";
 import { useState } from "react";
-import { BottomSheet, syncSheetToVisualViewport } from "../components/bottom-sheet";
+import { BottomSheet } from "../components/bottom-sheet";
 import { CountryPicker } from "../components/country-picker";
 import { FormField, FormLayout, FormRow, FormSection, FormSheet } from "../components/form-layout";
 
@@ -101,7 +101,7 @@ function LocationFieldFixture() {
   const [value, setValue] = useState(CHOSEN_PLACE.name);
   const [place, setPlace] = useState<SelectedPlace | null>(CHOSEN_PLACE);
   return (
-    <FormSheet title="Edit event" onDismiss={noop} primaryAction={<button type="button">Save changes</button>}>
+    <FormSheet title="Edit event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save changes</button>}>
       <FormLayout>
         <FormField label="Location">
           {(control) => (
@@ -131,6 +131,7 @@ function stubLocationApi() {
   const realFetch = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/calendar/locations/search")) window.locationSearches = (window.locationSearches ?? 0) + 1;
     if (url.includes("/calendar/locations/availability")) {
       return json({
         available: true,
@@ -178,7 +179,7 @@ function LocationSuggestionsFixture() {
   const [value, setValue] = useState("");
   const [place, setPlace] = useState<SelectedPlace | null>(null);
   return (
-    <FormSheet title="Add event" onDismiss={noop} primaryAction={<button type="button">Save event</button>}>
+    <FormSheet title="Add event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save event</button>}>
       <FormLayout>
         <FormField label="Location">
           {(control) => (
@@ -193,6 +194,58 @@ function LocationSuggestionsFixture() {
             />
           )}
         </FormField>
+      </FormLayout>
+    </FormSheet>
+  );
+}
+
+// The Location field where people actually use it: part-way down the event
+// editor, with the editor's own fields before and after it (§21.18). The
+// suggestion panel floats over those fields instead of pushing them down.
+function EventEditorLocationFixture() {
+  const [value, setValue] = useState("");
+  const [place, setPlace] = useState<SelectedPlace | null>(null);
+  return (
+    <FormSheet title="Add event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save event</button>}>
+      <FormLayout className="calendar-event-form">
+        <FormField label="Title">{(control) => <input {...control} type="text" defaultValue="Swimming lesson" />}</FormField>
+        <FormSection title="When">
+          <label className="calendar-event-all-day">
+            All day
+            <input className="switch" type="checkbox" role="switch" />
+          </label>
+          <FormField label="Date">{(control) => <input {...control} type="date" defaultValue="2030-11-05" />}</FormField>
+          <FormRow>
+            <FormField label="Start time">{(control) => <input {...control} type="time" defaultValue="09:00" />}</FormField>
+            <FormField label="End time">{(control) => <input {...control} type="time" defaultValue="10:00" />}</FormField>
+          </FormRow>
+          <button type="button" className="secondary">Ends on another day</button>
+        </FormSection>
+        <FormField label="Calendar">
+          {(control) => <select {...control}><option>Home calendar</option></select>}
+        </FormField>
+        <FormField label="Calendar Tag">
+          {(control) => <select {...control}><option>No tag</option></select>}
+        </FormField>
+        <FormField label="Location">
+          {(control) => (
+            <LocationField
+              control={control}
+              homeId="fixture-home"
+              value={value}
+              onValueChange={setValue}
+              place={place}
+              onPlaceChange={setPlace}
+              searchEnabled
+            />
+          )}
+        </FormField>
+        <details className="event-advanced">
+          <summary>Reminder, repeat and notes</summary>
+          <FormLayout>
+            <FormField label="Notes">{(control) => <textarea {...control} />}</FormField>
+          </FormLayout>
+        </details>
       </FormLayout>
     </FormSheet>
   );
@@ -266,21 +319,28 @@ const fixtures: Record<string, () => React.ReactNode> = {
     stubLocationApi();
     return <LocationSuggestionsFixture />;
   },
+  "event-editor-location": () => {
+    stubLocationApi();
+    return <EventEditorLocationFixture />;
+  },
 };
 
 declare global {
   interface Window {
     simulateKeyboard: (keyboardHeight: number) => void;
+    /** Place searches sent by the page, for proving that moving the panel sends none. */
+    locationSearches?: number;
   }
 }
 
-// Drives the real BottomSheet visual-viewport handler with the viewport
-// geometry an on-screen keyboard of the given height produces.
+// Reports the visual viewport an on-screen keyboard of the given height
+// leaves (0 closes it) and tells the page, so the real BottomSheet and
+// location panel listeners respond as they do on a device.
 window.simulateKeyboard = (keyboardHeight) => {
-  const backdrop = document.querySelector<HTMLElement>(".sheet-backdrop");
-  if (!backdrop) return;
-  const viewport = { scale: 1, height: window.innerHeight - keyboardHeight, offsetTop: 0 } as VisualViewport;
-  syncSheetToVisualViewport(backdrop, viewport);
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  Object.defineProperty(viewport, "height", { configurable: true, get: () => window.innerHeight - keyboardHeight });
+  viewport.dispatchEvent(new Event("resize"));
 };
 
 const render = fixtures[location.hash.slice(1)];

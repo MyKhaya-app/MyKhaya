@@ -120,6 +120,22 @@ describe("CountryPicker", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("keeps only the Escape that closes its list; other keys and a later Escape reach the page", async () => {
+    // Sheets and dialogs listen on document. Next mounts React there too, which
+    // only a real page shows (e2e/location-suggestions-panel.spec.ts).
+    const onPage = vi.fn();
+    const listen = (event: KeyboardEvent) => void onPage(event.key);
+    const user = userEvent.setup();
+    render(<Harness initial="FR" />);
+    await user.click(screen.getByRole("combobox", { name: "Country or region" }));
+    document.addEventListener("keydown", listen);
+    await user.keyboard("{ArrowDown}{Escape}");
+    expect(onPage.mock.calls).toEqual([["ArrowDown"]]);
+    await user.keyboard("{Escape}{Tab}");
+    document.removeEventListener("keydown", listen);
+    expect(onPage.mock.calls).toEqual([["ArrowDown"], ["Escape"], ["Tab"]]);
+  });
+
   it("offers an explicit 'no country' choice that clears the value", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();

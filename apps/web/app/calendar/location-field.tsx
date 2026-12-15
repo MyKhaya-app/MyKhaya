@@ -14,6 +14,7 @@ import type {
 import { countryByCode } from "@mykhaya/shared-types/countries";
 import { CountryPicker } from "@/components/country-picker";
 import { openExternalUrl } from "@/components/open-external-url";
+import { useLocationPanelPosition, useSheetSurvivesOutsidePress } from "./location-panel-position";
 
 /**
  * The Calendar location field (docs/architecture/location-services.md §3,
@@ -30,6 +31,9 @@ import { openExternalUrl } from "@/components/open-external-url";
  * - The search country defaults to the person's own Country or region
  *   (Worldwide when unset) and can be changed for this form only.
  * - "Show more places" makes one explicit, bounded request.
+ * - Suggestions float in a panel attached to the input, above or below it
+ *   (location-panel-position.ts, §21.18), so they never push the form about
+ *   or sit behind the keyboard or the sheet's footer.
  * Typed text is always saveable as it is, and kept through any failure.
  * Choosing never saves the event; the form's own Save does.
  */
@@ -71,6 +75,14 @@ const OSM_ATTRIBUTION: LocationAttribution[] = [
 ];
 const PREVIOUS_MIN_LENGTH = 2;
 
+/** Escape here closes the suggestions, never the sheet and its unsaved event.
+ *  The sheet listens on `document`, where Next also mounts React, so stopping
+ *  React's propagation alone does not reach it. */
+function keepFromSheet(event: KeyboardEvent) {
+  event.stopPropagation();
+  event.nativeEvent.stopImmediatePropagation();
+}
+
 function AttributionLinks({ attribution }: { attribution: LocationAttribution[] }) {
   return (
     <p className="location-field-attribution">
@@ -108,6 +120,9 @@ export function LocationField({
   const noteId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const countryChosen = useRef(false);
 
   const [availability, setAvailability] = useState<LocationAvailability | null>(null);
   const [open, setOpen] = useState(false);
@@ -256,6 +271,13 @@ export function LocationField({
     setPickingCountry(false);
   }
 
+  /** Puts the suggestions away: nothing is chosen, and the text and any place
+   *  already chosen stay as they are. */
+  function dismissSuggestions() {
+    setChanging(false);
+    closeList();
+  }
+
   function finishChoice() {
     placeRequest.current?.abort();
     placeSequence.current += 1;
@@ -335,9 +357,8 @@ export function LocationField({
       }
     } else if (event.key === "Escape" && (open || changing)) {
       event.preventDefault();
-      event.stopPropagation();
-      if (changing) setChanging(false);
-      closeList();
+      keepFromSheet(event);
+      dismissSuggestions();
     }
   }
 
@@ -361,15 +382,79 @@ export function LocationField({
     unavailable: "Place search isn't available right now. Previously used locations still work, and your text is kept.",
     busy: "Too many searches at once. Wait a moment, or keep what you typed.",
   };
-  // WebKit (iOS Safari, the native shells) does not focus a tapped button, so
-  // the field would blur with nowhere to go and close the list before the tap
-  // lands. Panel actions keep focus in the field, as the options do.
-  const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
   const showPanel = open && searching && !usingSeriesLocation && (searchEnabled || previous.length > 0);
+  const statusText =
+    problem ||
+    (searchEnabled && availability && !availability.available && !manualOnly
+      ? placesMessage.unavailable
+      : placesMessage[placesStatus]);
+  const manualNotice = searchEnabled && manualOnly;
+  // Until there is something to see (availability still loading), only the
+  // live region exists, so there is no empty box under the field.
+  const panelVisible = showPanel && (placesAvailable || listOpen || manualNotice || Boolean(statusText));
+  // Beside visible results the count adds nothing for sighted people, so it
+  // is announced only. Problems always show.
+  const statusHidden = !statusText || (placesStatus === "results" && !problem);
+  // The privacy note leads until something has been searched, so it is always
+  // read before any automatic search. After that the results come first.
+  const noteLeads = placesStatus === "idle" || placesStatus === "short";
+  const privacyNote = placesAvailable && (
+    <p className="location-field-note" id={noteId}>
+      Suggestions appear as you type. What you type here is searched in MyKhaya&apos;s private place
+      search, never your event or family details.
+    </p>
+  );
+  useLocationPanelPosition(inputRef, panelRef, panelVisible, pickingCountry);
+  useSheetSurvivesOutsidePress(inputRef, panelVisible);
+
+  // New text means new results: show them from the top, however far the last
+  // ones were scrolled.
+  useEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+  }, [value]);
+
+  // Keep the keyboard's current option in view. Moves the panel only, never
+  // the sheet, which scrollIntoView would also do.
+  useEffect(() => {
+    const panel = panelRef.current;
+    const option = activeIndex < 0 ? null : document.getElementById(`${listboxId}-${activeIndex}`);
+    if (!panel || !option) return;
+    const view = panel.getBoundingClientRect();
+    const box = option.getBoundingClientRect();
+    if (box.top < view.top) panel.scrollTop -= view.top - box.top;
+    else if (box.bottom > view.bottom) panel.scrollTop += box.bottom - view.bottom;
+  }, [activeIndex, listboxId]);
+
+  // The country picker opens inside the panel, below the results: bring it up.
+  // Once a country is chosen, typing continues in the field. That waits until
+  // the picker has gone, because the picker takes focus back as it chooses.
+  useEffect(() => {
+    if (!pickingCountry && countryChosen.current) {
+      countryChosen.current = false;
+      inputRef.current?.focus();
+    }
+    const panel = panelRef.current;
+    if (!pickingCountry || !panel || !pickerRef.current) return;
+    panel.scrollTop += pickerRef.current.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+  }, [pickingCountry]);
+
   let optionIndex = -1;
 
   return (
-    <div className="location-field" ref={containerRef} onBlur={onBlur}>
+    <div
+      className="location-field"
+      ref={containerRef}
+      onBlur={onBlur}
+      onKeyDown={(event) => {
+        // From a button, Escape closes the suggestions, not the sheet. The
+        // input and the country picker handle their own.
+        if (event.key !== "Escape" || !panelVisible) return;
+        event.preventDefault();
+        keepFromSheet(event);
+        inputRef.current?.focus();
+        dismissSuggestions();
+      }}
+    >
       <div className="location-field-input">
         <MapPin size={16} aria-hidden="true" className="location-field-icon" />
         <input
@@ -406,150 +491,173 @@ export function LocationField({
               }
             : {})}
         />
-      </div>
 
-      {showPanel && (
-        <div className="location-field-search">
-          {placesAvailable && (
-            <p className="location-field-note" id={noteId}>
-              Suggestions appear as you type. What you type here is searched in MyKhaya&apos;s private place
-              search, never your event or family details.
+        {/* Always in view beside the text, so the suggestions can be put away
+            by touch in every layout without choosing one. */}
+        {panelVisible && (
+          <button
+            type="button"
+            className="tertiary location-field-hide"
+            data-input-adornment="hide-suggestions"
+            aria-controls={control.id}
+            aria-label="Hide suggestions"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={dismissSuggestions}
+          >
+            Hide
+          </button>
+        )}
+        {showPanel && (
+          <div
+            ref={panelRef}
+            className={panelVisible ? "location-field-search" : "visually-hidden"}
+            data-anchored-panel
+            // WebKit (iOS Safari, the native shells) does not focus a tapped
+            // button, so the field would blur with nowhere to go and close the
+            // panel before the tap lands. Pressing anything in the panel, or
+            // dragging to scroll it, keeps focus where it is; only the country
+            // search input takes it.
+            onMouseDown={(event) => {
+              if (!(event.target as Element).closest("input")) event.preventDefault();
+            }}
+          >
+            {noteLeads && privacyNote}
+            <p
+              className={statusHidden ? "visually-hidden" : "location-field-status"}
+              id={statusId}
+              role="status"
+              aria-live="polite"
+            >
+              {statusText}
             </p>
-          )}
-          <p className="location-field-status" id={statusId} role="status" aria-live="polite">
-            {problem ||
-              (searchEnabled && availability && !availability.available && !manualOnly
-                ? placesMessage.unavailable
-                : placesMessage[placesStatus])}
-          </p>
-          {listOpen && (
-            <ul className="location-field-results" id={listboxId} role="listbox" aria-label="Locations">
-              {previous.length > 0 && (
-                <li role="presentation" className="location-field-group">
-                  <History size={14} aria-hidden="true" /> Previously used
-                </li>
-              )}
-              {previous.map((item) => {
-                optionIndex += 1;
-                const index = optionIndex;
-                return (
-                  <li
-                    key={`p-${item.source_event_id}-${item.source_exception_id ?? ""}`}
-                    id={`${listboxId}-${index}`}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    className={`location-field-result${index === activeIndex ? " active" : ""}`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => void choose({ type: "previous", item })}
-                  >
-                    <strong>{item.label}</strong>
-                    {item.kind === "place" && item.name && item.name !== item.label && <span>{item.name}</span>}
-                    {item.kind === "place" && item.address && <span>{item.address}</span>}
-                    {item.kind === "manual" && <span className="location-field-manual">Typed location</span>}
+            {listOpen && (
+              <ul className="location-field-results" id={listboxId} role="listbox" aria-label="Locations">
+                {previous.length > 0 && (
+                  <li role="presentation" className="location-field-group">
+                    <History size={14} aria-hidden="true" /> Previously used
                   </li>
-                );
-              })}
-              {placesStatus === "results" && places.length > 0 && (
-                <li role="presentation" className="location-field-group">
-                  <MapPin size={14} aria-hidden="true" /> Suggested places
-                </li>
-              )}
-              {placesStatus === "results" &&
-                places.map((item) => {
+                )}
+                {previous.map((item) => {
                   optionIndex += 1;
                   const index = optionIndex;
                   return (
                     <li
-                      key={item.reference}
+                      key={`p-${item.source_event_id}-${item.source_exception_id ?? ""}`}
                       id={`${listboxId}-${index}`}
                       role="option"
                       aria-selected={index === activeIndex}
                       className={`location-field-result${index === activeIndex ? " active" : ""}`}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => void choose({ type: "place", item })}
+                      onClick={() => void choose({ type: "previous", item })}
                     >
-                      <strong>{item.name}</strong>
-                      {item.address && <span>{item.address}</span>}
-                      {item.precision === "approximate" && (
-                        <span className="location-field-approximate">Approximate area</span>
-                      )}
+                      <strong>{item.label}</strong>
+                      {item.kind === "place" && item.name && item.name !== item.label && <span>{item.name}</span>}
+                      {item.kind === "place" && item.address && <span>{item.address}</span>}
+                      {item.kind === "manual" && <span className="location-field-manual">Typed location</span>}
                     </li>
                   );
                 })}
-            </ul>
-          )}
-          {placesStatus === "results" && <AttributionLinks attribution={availability?.attribution ?? OSM_ATTRIBUTION} />}
-          {placesAvailable && moreAvailable && !expanded && placesStatus === "results" && (
-            <button type="button" className="tertiary location-field-action" onMouseDown={keepFocus} onClick={() => setExpanded(true)}>
-              Show more places
-            </button>
-          )}
-          {placesAvailable && countryControls && (
-            <div className="location-field-country">
-              <span>
-                <Globe size={14} aria-hidden="true" /> {countryLabel}
-              </span>
-              {!pickingCountry && (
-                <button type="button" className="tertiary location-field-action" onMouseDown={keepFocus} onClick={() => setPickingCountry(true)}>
-                  {effectiveScope.country ? "Change" : "Choose a country"}
-                </button>
-              )}
-              {effectiveScope.country && placesStatus === "none" && (
-                <button
-                  type="button"
-                  className="tertiary location-field-action"
-                  onMouseDown={keepFocus}
-                  onClick={() => {
-                    setScope({ scope: "worldwide", country: null });
+                {placesStatus === "results" && places.length > 0 && (
+                  <li role="presentation" className="location-field-group">
+                    <MapPin size={14} aria-hidden="true" /> Suggested places
+                  </li>
+                )}
+                {placesStatus === "results" &&
+                  places.map((item) => {
+                    optionIndex += 1;
+                    const index = optionIndex;
+                    return (
+                      <li
+                        key={item.reference}
+                        id={`${listboxId}-${index}`}
+                        role="option"
+                        aria-selected={index === activeIndex}
+                        className={`location-field-result${index === activeIndex ? " active" : ""}`}
+                          onClick={() => void choose({ type: "place", item })}
+                      >
+                        <strong>{item.name}</strong>
+                        {item.address && <span>{item.address}</span>}
+                        {item.precision === "approximate" && (
+                          <span className="location-field-approximate">Approximate area</span>
+                        )}
+                      </li>
+                    );
+                  })}
+              </ul>
+            )}
+            {placesStatus === "results" && <AttributionLinks attribution={availability?.attribution ?? OSM_ATTRIBUTION} />}
+            {placesAvailable && moreAvailable && !expanded && placesStatus === "results" && (
+              <button type="button" className="tertiary location-field-action" onClick={() => setExpanded(true)}>
+                Show more places
+              </button>
+            )}
+            {placesAvailable && countryControls && (
+              <div className="location-field-country">
+                <span>
+                  <Globe size={14} aria-hidden="true" /> {countryLabel}
+                </span>
+                {!pickingCountry && (
+                  <button type="button" className="tertiary location-field-action" onClick={() => setPickingCountry(true)}>
+                    {effectiveScope.country ? "Change" : "Choose a country"}
+                  </button>
+                )}
+                {effectiveScope.country && placesStatus === "none" && (
+                  <button
+                    type="button"
+                    className="tertiary location-field-action"
+                    onClick={() => {
+                      setScope({ scope: "worldwide", country: null });
+                      setExpanded(false);
+                    }}
+                  >
+                    Search worldwide
+                  </button>
+                )}
+              </div>
+            )}
+            {pickingCountry && (
+              <div ref={pickerRef}>
+                <CountryPicker
+                  label="Search country for this event"
+                  hint="Only for this search. Your saved country stays the same."
+                  value={effectiveScope.country?.code ?? null}
+                  noneLabel="Worldwide"
+                  onChange={(code) => {
+                    const country = countryByCode(code);
+                    setScope(
+                      country
+                        ? { scope: "country", country: { code: country.code, name: country.name } }
+                        : { scope: "worldwide", country: null },
+                    );
                     setExpanded(false);
+                    setPickingCountry(false);
+                    countryChosen.current = true;
                   }}
-                >
-                  Search worldwide
-                </button>
-              )}
-            </div>
-          )}
-          {pickingCountry && (
-            <CountryPicker
-              label="Search country for this event"
-              hint="Only for this search. Your saved country stays the same."
-              value={effectiveScope.country?.code ?? null}
-              noneLabel="Worldwide"
-              onChange={(code) => {
-                const country = countryByCode(code);
-                setScope(
-                  country
-                    ? { scope: "country", country: { code: country.code, name: country.name } }
-                    : { scope: "worldwide", country: null },
-                );
-                setExpanded(false);
-                setPickingCountry(false);
-                inputRef.current?.focus();
-              }}
-            />
-          )}
-          {placesAvailable && (
-            <button
-              type="button"
-              className="tertiary location-field-action"
-              onMouseDown={keepFocus}
-              onClick={() => {
-                setManualOnly(true);
-                placeRequest.current?.abort();
-                placeSequence.current += 1;
-                setPlaces([]);
-                setPlacesStatus("idle");
-                inputRef.current?.focus();
-              }}
-            >
-              Type without suggestions
-            </button>
-          )}
-          {searchEnabled && manualOnly && (
-            <p className="location-field-status">Place suggestions are off for this event. Your text is saved as typed.</p>
-          )}
-        </div>
-      )}
+                />
+              </div>
+            )}
+            {!noteLeads && privacyNote}
+            {placesAvailable && (
+              <button
+                type="button"
+                className="tertiary location-field-action"
+                onClick={() => {
+                  setManualOnly(true);
+                  placeRequest.current?.abort();
+                  placeSequence.current += 1;
+                  setPlaces([]);
+                  setPlacesStatus("idle");
+                  inputRef.current?.focus();
+                }}
+              >
+                Type without suggestions
+              </button>
+            )}
+            {manualNotice && (
+              <p className="location-field-status">Place suggestions are off for this event. Your text is saved as typed.</p>
+            )}
+          </div>
+        )}
+      </div>
 
       {!searching && place && !usingSeriesLocation && (
         <div className="location-field-place">
@@ -587,7 +695,7 @@ export function LocationField({
         </div>
       )}
 
-      {onUseSeriesLocation && !(open && searching && listOpen) && (
+      {onUseSeriesLocation && (
         <button
           type="button"
           className="tertiary location-field-action"
