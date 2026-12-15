@@ -69,3 +69,35 @@ Investigate only if they recur or can be tied to a cause.
   immediate re-run with the same settings authenticated on all workers. It
   is likely client-side timing with four browsers starting at once, but this
   is not confirmed.
+
+## Signed-in responsive audit: existing failures and untested states (recorded 2026-12-15)
+
+Found while validating Location Services Release B.1.1, and not caused by it:
+the full audit (11 viewports, disposable stack, synthetic account) gave the
+same result for all 1,177 rows on that change and on the unchanged baseline
+`51e99b65`: 1,026 pass, 90 fail, 61 not tested. Nothing here has been fixed.
+Each item is for future review.
+
+**Layout failures (13 rows)**
+
+| Where | Viewports | Finding |
+|---|---|---|
+| `/register` | All 11 | The password show/hide button overlaps `#register-password`. Review whether this is a visible defect or a missing `data-input-adornment` marker |
+| `/settings/members`, the page and its invite validation state | 320x568 (2 rows) | Member name and details extend outside their container |
+
+**States the audit could not prepare (77 rows, reported as failures)**
+
+These say nothing about the layout of the forms, which were not inspected.
+
+| Form state | Viewports | Reason reported |
+|---|---|---|
+| Meal Plans: saved meal (empty, validation), import recipe (validation, failed) | All 11 (44 rows) | The click that opens the form timed out |
+| Lists: new list validation, new template sections | All 11 (22 rows) | The click that opens the form timed out |
+| Profile: birthday editor | All 11 (11 rows) | The audit's "Edit" locator now matches two buttons |
+
+**Not tested (61 rows)**
+
+| Form state | Viewports | Reason reported |
+|---|---|---|
+| Routines & Reminders: routine, reminder, to-do, reminder save error, edit | All 11 (55 rows) | No existing item offered Edit; the synthetic account had none |
+| Calendar: Add event | 6 of 11 | No visible Add event action at that size. Release B.1.1's own Playwright spec covers adding an event |
