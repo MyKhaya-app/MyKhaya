@@ -25,6 +25,7 @@
 | 1.5 (B.1 proposal) | 14 Dec 2026 | **Proposed, not approved.** Release B.1 (location search relevance and usability) CP0 findings and CP1 design in §21: automatic Photon autocomplete (amends LOC-002), previously used locations, country-aware search, result expansion, Photon dataset freshness in PCC and a weekly Photon refresh procedure. Requirements listed in §21.3 are amended in place only after Owner approval of the decisions in §21.12. Revised the same day at the Owner's direction: the holiday-subscription country inference is withdrawn and replaced by a personal, user-level Country or region preference (§21.15, D-24 to D-28). |
 | 1.4 (D-13) | 11 Dec 2026 | Owner decision D-13: the private Photon destination (scheme, private IP address, port) moves from deployment configuration into PCC Settings → Location Services, Owner-only, bounded by a shared deployment-controlled private service network allowlist (`MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`) that also bounds the central syslog/Graylog destination. `MYKHAYA_LOCATION_PHOTON_URL` is removed. Amends §5.2, adds §5.3, and amends §11, §11.1, §12, §13, AC-48, AC-50, §15 and §20. |
 | 1.5 (B.1.1) | 15 Dec 2026 | Owner direction: the location suggestions become a floating panel attached to the input, replacing the inline list. Amends §21.7; adds §21.18 and AC-87 to AC-96, including the approved landscape exception (D-30). Frontend only |
+| 1.5 (B.1.1 correction) | 15 Dec 2026 | Release B.1.1 **failed Owner physical-device acceptance** on a standard iPhone and the iPhone Duo. Adds §21.19 and AC-97 to AC-102; amends the placement rule in §21.18. Frontend only |
 
 This document is the single canonical specification (D-1). The v1.3 text is preserved; where it differs from the sections marked **[v1.4]**, the [v1.4] text applies, and superseded v1.3 passages are marked as such in place. All thirteen Owner decisions are approved (§15).
 
@@ -1352,7 +1353,7 @@ Pre-existing PCC layout findings, not changed: the Usage table wraps its date an
 
 #### 21.18 Release B.1.1: suggestion panel position (Owner direction, 15 December 2026)
 
-**Status:** implemented and validated locally on base `51e99b65`. The Owner approved committing it and pushing it to `dev` on 15 December 2026. **Not deployed to DEV or PROD**; DEV deployment and physical-device acceptance are the Owner's. No native application version change.
+**Status:** implemented and validated locally on base `51e99b65`. The Owner approved committing it and pushing it to `dev` on 15 December 2026 (`25191c43`, `d31f9375`), and deployed it to DEV the same day. **It failed physical-device acceptance; see §21.19.** Not deployed to PROD. No native application version change.
 
 **Root cause.** The note, status, results and actions were ordinary rows of the form, under the input, inside the sheet's scrolling body. Nothing compared their height (about 750 to 1,100 px with long names) with the room left above the footer and the keyboard. Measured in the event editor before the change, with a simulated keyboard on phones and Duo, no suggestion was fully visible at 10 of 11 sizes, in Chromium and WebKit, including tablet and desktop.
 
@@ -1362,7 +1363,7 @@ Pre-existing PCC layout findings, not changed: the Usage table wraps its date an
 
 - The panel is an absolutely positioned child of the input's wrapper, inside the sheet. It is always as wide as the input, scrolls with it, and stays in the dialog's focus order. There is no portal.
 - `location-panel-position.ts` measures the visible part of the sheet's body (between header and footer, within the visual viewport) and sets the direction and maximum height:
-  - below when there are at least 240 px there, otherwise whichever side has more;
+  - below when there are at least 240 px there, otherwise whichever side has more. **[Amended, §21.19]** With an on-screen keyboard open, above whenever a suggestion fits there;
   - at most 360 px tall, and never past the visible body, so the sheet cannot clip it.
 - It measures again when the sheet scrolls, the keyboard opens or closes, or the screen rotates. It writes to the DOM and holds no React state, so moving the panel cannot send a request.
 - On opening, and when the keyboard or screen size changes, the sheet's own body scrolls just far enough to give the input a usable side. It never does so while the person is scrolling.
@@ -1419,3 +1420,67 @@ Pre-existing PCC layout findings, not changed: the Usage table wraps its date an
 **Audit failures and untested states that already existed, not changed:** recorded as separate technical debt in [Known test debt](../engineering/test-debt.md#signed-in-responsive-audit-existing-failures-and-untested-states-recorded-2026-12-15). None is in Location Services.
 
 **Still open:** physical iPhone (small and large, portrait and landscape), iPhone Duo (outer and inner), Android phone, and both native shells, with the real keyboard, VoiceOver and TalkBack.
+
+#### 21.19 Release B.1.1 physical-device acceptance failure and correction (15 December 2026)
+
+**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction is implemented and validated locally on base `d31f9375`, and the Owner approved committing it and pushing it to `dev` on 15 December 2026. It is not deployed. Acceptance needs the Owner's successful tests on physical iPhones and the Duo.
+
+**Observed by the Owner:**
+
+| Device | Result |
+|---|---|
+| Standard iPhone | Suggestions below the field, covered by the Save/Cancel footer; no Hide button; looks like the previous implementation |
+| iPhone Duo | New panel and Hide button present, but the panel opened downwards, behind the keyboard's accessory bar, with usable space above the field |
+
+**Standard iPhone: an older frontend, not a layout fault.** Confirmed:
+
+- DEV serves the web build of `d31f9375` (built 14:38 UTC). Its Calendar script and stylesheet contain the panel and the Hide button.
+- The Hide button and the panel are always rendered together, so suggestions without Hide cannot come from that build.
+- Add event and Edit event use the same `EventForm` and `LocationField`.
+- It is not stale HTTP or service worker caching on the server's part: pages are sent `no-store`, scripts and styles have content-hashed names, and the native shells never register the service worker.
+
+Not confirmed: how that phone came to run older code. Two explanations fit. The app may have been resumed with Calendar already loaded before the deployment, since nothing reloads an open page when a new build is deployed (Next reloads only when the person moves to another page). Or it may have been the PROD app, which has the earlier Release B field. Settings, About shows the web commit a device is running and its environment. No cache or version change was made.
+
+**Duo: two faults in the placement rule.**
+
+1. It chose a side only by measured space. If the WebView has not told the page about the keyboard, the space below looks large although the keyboard covers it.
+2. Even with a correct measurement, it could scroll the sheet to open downwards while a keyboard was open.
+
+The first reproduces what the Owner saw. With a longer form and an unreported keyboard, B.1.1 opened downwards behind the accessory bar with about 100 to 260 px free above the field. In a sweep of 162 combinations (screen, editor, keyboard height, scroll position, kind of report), the keyboard covered the panel only when it was unreported. **That the Duo's WKWebView really did not report it is inferred from this, not measured on the device.** There is no Capacitor keyboard plugin in either shell; `visualViewport` is the only source, for this panel and for `BottomSheet`.
+
+**Why 102 browser tests and 314 layout states passed:**
+
+- The simulated keyboard always reported its full height to the page, at once, with no accessory bar and no movement of the page.
+- The checks then measured against that same reported value, so they could not disagree with the code.
+- The browser tests used a short form that could not scroll far enough to open downwards. No check required an upward opening with a keyboard open.
+
+**Correction:**
+
+- A keyboard counts as open when the visual viewport reports one or, on a touch screen, whenever the panel is open, because the panel needs the field to have focus.
+- With a keyboard open, the panel opens above whenever 96 px or more is there (one group heading and one suggestion), floating over the earlier fields. The sheet scrolls to make that room if needed. With a mouse and no keyboard nothing changes.
+- A touch screen can have no on-screen keyboard: a tablet with a physical keyboard, or a keyboard put away while the field keeps focus. The panel then still opens above and is at most 240 px tall, with the header and footer in place. When the field loses focus, as with iOS's Done, the panel closes. Typed text and the draft are kept.
+- If the keyboard is unreported, the input is never moved further down than one suggestion needs, and the panel is at most 240 px tall, so it stays on screen if iOS moves the page.
+- Under the landscape exception (D-30) there is no footer between the panel and the keyboard, so up to 56 px is left for the accessory bar once the input and one suggestion have their room. On a small phone in landscape little or none is left.
+- `BottomSheet`, other forms, the API, search, dependencies and native code are unchanged.
+
+**Keyboard readings (development builds only).** About has a "Keyboard readings" switch, off by default. When on, it draws over the location suggestions: the web commit, layout and visual viewport sizes, the positions of the sheet body, footer, input and panel, the last six viewport events, and a dashed line where the page believes the visible area ends. A gap between that line and the real keyboard on a screenshot shows a misreport. It contains no typed text, results or personal data, and stores and sends nothing. A stable build can neither show nor enable it: checked on a real stable build with the switch already stored as on. The PROD release script and workflow build the stable channel.
+
+| ID | Scenario |
+|---|---|
+| AC-97 | On a touch screen with the keyboard open, the suggestions open above the input whenever one suggestion fits there, in both Add event and Edit event |
+| AC-98 | AC-97 holds when the keyboard is reported fully, without its accessory bar, not at all, or with the page moved, and for short, long and already scrolled forms |
+| AC-99 | The panel floats over the fields before it and never moves the rest of the form |
+| AC-100 | With a mouse and no on-screen keyboard, the panel still opens below when there is room |
+| AC-101 | Keyboard readings cannot appear in a stable build and never contain typed text or results |
+| AC-102 | On a touch tablet with a physical keyboard, and after the on-screen keyboard is put away, the suggestions, Save and the draft stay usable |
+
+**Validation (local, 15 December 2026). Simulated keyboards; not device evidence.**
+
+| Check | Result |
+|---|---|
+| New device-condition tests, first version, on unchanged B.1.1 (Chromium and iPhone 13 WebKit) | 16 of 64 failed: every case with an unreported keyboard, and no other |
+| `e2e/location-suggestions-panel.spec.ts` with the correction, in Chromium, desktop WebKit and iPhone 13 WebKit | 422 passed, 1 skipped (a mouse test on a touch profile), 0 failed. Includes 288 device-condition cases: four iPhone and Duo screens, Add and Edit, three form states, four kinds of keyboard report, measured against a separately drawn keyboard and bar. Also tablets with a physical keyboard in both orientations, and keyboard dismissal on phones, the Duo and a tablet |
+| Layout harness, now requiring an upward opening with a keyboard | 314 states, 0 failing; 18 inspector self-tests, 0 failing |
+| Unit tests, ESLint, typecheck, production build | 3,200 passed, 14 skipped, 0 failed; clean |
+
+**Outstanding: physical-device acceptance** on a standard iPhone and both Duo screens, in Add event and Edit event, portrait and landscape, with a reading from the Duo to confirm or correct the inferred cause. If the Duo does not report its keyboard, the footer of every form in `BottomSheet` would also sit behind it there; that would need its own decision.

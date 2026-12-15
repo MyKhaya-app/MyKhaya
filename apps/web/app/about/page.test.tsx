@@ -144,6 +144,7 @@ describe("About — browser", () => {
 
     await screen.findByText("0.1.0 (Web)");
     expect(screen.queryByText("Web build")).not.toBeInTheDocument();
+    expect(screen.queryByText("Keyboard readings")).not.toBeInTheDocument();
     expect(screen.queryByText("API build")).not.toBeInTheDocument();
     vi.unstubAllEnvs();
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choosePlacement, COMFORTABLE_HEIGHT, isCramped, MAX_PANEL_HEIGHT, roomAround, scrollForRoom } from "./location-panel-position";
+import { choosePlacement, COMFORTABLE_HEIGHT, isCramped, MAX_PANEL_HEIGHT, roomAround, scrollForRoom, scrollForRoomAbove } from "./location-panel-position";
 
 // Where the Calendar location suggestions open (location-services.md §21.18).
 const input = (top: number) => ({ top, bottom: top + 48 });
@@ -84,5 +84,33 @@ describe("scrollForRoom", () => {
     const region = { top: 0, bottom: 1000 };
     const { field } = after(region, 960, 0, 2000);
     expect(roomAround(region, field).above).toBeGreaterThanOrEqual(COMFORTABLE_HEIGHT);
+  });
+});
+
+// The physical iPhone Duo failure (§21.19): the keyboard was open and the
+// page measured plenty of room below the input, behind the keyboard.
+describe("with a keyboard open", () => {
+  const unreported = { top: 137, bottom: 671 };
+
+  it("opens above although below measures as larger or comfortable", () => {
+    expect(choosePlacement(unreported, input(290)).placement).toBe("below");
+    expect(choosePlacement(unreported, input(290), true)).toEqual({ placement: "above", maxHeight: 141 });
+  });
+
+  it("opens below only when no suggestion fits above", () => {
+    expect(choosePlacement(unreported, input(150), true).placement).toBe("below");
+  });
+
+  it("moves an input near the top down far enough to open above it", () => {
+    const region = { top: 80, bottom: 380 };
+    const delta = scrollForRoomAbove(region, input(90), 300, 600, true);
+    expect(roomAround(region, input(90 - delta)).above).toBeGreaterThanOrEqual(200);
+    expect(input(90 - delta).bottom).toBeLessThanOrEqual(region.bottom);
+  });
+
+  it("moves it no further than one suggestion needs when the keyboard is not reported", () => {
+    expect(scrollForRoomAbove(unreported, input(290), 300, 600, false)).toBe(0);
+    const delta = scrollForRoomAbove(unreported, input(150), 300, 600, false);
+    expect(roomAround(unreported, input(150 - delta)).above).toBe(96);
   });
 });

@@ -72,7 +72,8 @@ async function bundle() {
     jsx: "automatic",
     outfile: path.join(outputDir, "fixtures.js"),
     alias: { "@": webDir },
-    define: { "process.env.NODE_ENV": '"production"' },
+    // No web commit, as in a stable build: development-only readings stay off.
+    define: { "process.env.NODE_ENV": '"production"', "process.env.MYKHAYA_WEB_COMMIT": '""', "process.env.MYKHAYA_WEB_BUILD_TIME": '""' },
     logLevel: "warning",
   });
   const tokens = await fs.readFile(path.resolve(webDir, "..", "..", "packages", "design-tokens", "src", "tokens.css"), "utf8");
@@ -132,6 +133,7 @@ const SCENARIOS = [
       await input.fill("rive");
       await panel.getByText("Suggested places", { exact: true }).waitFor({ state: "attached", timeout: 5000 }).catch(() => openChecks.push("Suggested places not shown"));
       if ((await seen()) < 1) openChecks.push("No suggestion can be seen and tapped");
+      if (profile.keyboard && (await panel.getAttribute("data-placement")) !== "above") openChecks.push("Did not open upwards with the keyboard open");
       if (Math.abs((await summaryTop()) - restingTop) > 1) openChecks.push("The panel moved the rest of the form");
       const searches = await page.evaluate(() => window.locationSearches);
       await measure("typed", openChecks);

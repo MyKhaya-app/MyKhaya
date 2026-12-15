@@ -413,3 +413,220 @@ test("no other sheet gives way in landscape with the keyboard open", async ({ pa
   await expect(page.locator(".bottom-sheet > .sheet-footer")).toBeVisible();
   await expect(page.locator(".bottom-sheet")).not.toHaveAttribute("data-location-panel");
 });
+
+// ------------------------------------------------------------------------
+// Release B.1.1 failed on a physical iPhone Duo although everything above
+// passed: those tests measure against the same visual viewport the code reads,
+// and their keyboard has no accessory bar. Here the keyboard and its bar are
+// drawn separately from what the page is told, and everything is measured
+// against what is drawn. The ways a WebView might misreport are assumptions,
+// not recordings from a device. "Not at all" with a long form is the case that
+// reproduces what the Owner saw (§21.19).
+
+type Reported = "exactly" | "without the accessory bar" | "not at all" | "panned";
+const BAR = 45;
+
+async function iosKeyboard(page: Page, keys: number, reported: Reported) {
+  await page.evaluate(async ({ keys: height, reported: how, bar }) => {
+    const viewport = window.visualViewport!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const pan = how === "panned" ? 60 : 0;
+    const define = (covered: number, offset: number) => {
+      Object.defineProperty(viewport, "height", { configurable: true, get: () => window.innerHeight - covered });
+      Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => offset });
+    };
+    const top = window.innerHeight - height - bar + pan;
+    const drawn = document.createElement("div");
+    drawn.id = "true-keyboard";
+    drawn.dataset.top = String(top);
+    drawn.dataset.pan = String(pan);
+    drawn.style.cssText = `position:fixed;inset:${top}px 0 0;background:linear-gradient(#8e9bb3 ${bar}px,#c9ccd3 0);z-index:99999;pointer-events:none`;
+    document.body.append(drawn);
+    if (how !== "not at all") {
+      const covered = height + (how === "without the accessory bar" ? 0 : bar);
+      // The keyboard slides up: several reports, the last one final.
+      for (const part of [0.3, 0.7, 1]) {
+        define(covered * part, pan * part);
+        viewport.dispatchEvent(new Event("resize"));
+        if (pan) viewport.dispatchEvent(new Event("scroll"));
+        await frame();
+      }
+    }
+    // iOS scrolls the focused field clear of the keyboard itself.
+    const field = document.activeElement!;
+    const body = field.closest(".sheet-content")!;
+    const hidden = () => Math.max(0, field.getBoundingClientRect().bottom - (top - 12));
+    body.scrollTop += hidden();
+    // Whatever the form cannot scroll, iOS makes up by moving the whole page.
+    const moved = how === "not at all" ? hidden() : 0;
+    drawn.dataset.top = String(top + moved);
+    drawn.dataset.pan = String(pan + moved);
+    drawn.style.top = `${top + moved}px`;
+    await frame();
+    await frame();
+  }, { keys, reported, bar: BAR });
+}
+
+async function expectClearOfKeyboard(page: Page) {
+  const state = await page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const keyboardBox = document.getElementById("true-keyboard")!;
+    const keys = Number(keyboardBox.dataset.top);
+    const panel = box(".location-field-search");
+    const input = box(".location-field-input > input");
+    const header = document.querySelector(".bottom-sheet > header")!.getBoundingClientRect();
+    const footer = document.querySelector(".bottom-sheet > .sheet-footer")!.getBoundingClientRect();
+    const ceiling = Math.max(Number(keyboardBox.dataset.pan), header.bottom);
+    const floor = Math.min(keys, footer.height ? footer.top : keys);
+    return {
+      opensUp: panel.bottom <= input.top,
+      panelClear: panel.top >= ceiling - 1 && panel.bottom <= floor + 1,
+      inputClear: input.top >= ceiling - 1 && input.bottom <= floor + 1,
+      usable: panel.height >= 84,
+      tappable: [...document.querySelectorAll(".location-field-search [role=option]")].some((option) => {
+        const at = option.getBoundingClientRect();
+        const hit = document.elementFromPoint(at.left + at.width / 2, at.top + 22);
+        return at.top + 44 <= floor && Boolean(hit && option.contains(hit));
+      }),
+    };
+  });
+  expect(state).toEqual({ opensUp: true, panelClear: true, inputClear: true, usable: true, tappable: true });
+}
+
+async function openEdit(page: Page) {
+  await page.goto("/calendar");
+  await page.getByText("Swimming lesson").first().click();
+  const edit = page.getByRole("dialog").getByRole("button", { name: "Edit" });
+  if (!(await edit.isVisible())) await page.getByRole("dialog").getByRole("button", { name: /Swimming lesson/ }).click();
+  await edit.click();
+  return page.getByRole("dialog", { name: "Edit event" });
+}
+
+const TOUCH_SCREENS = [
+  { name: "iphone-375x667", width: 375, height: 667, keys: 215 },
+  { name: "iphone-393x852", width: 393, height: 852, keys: 291 },
+  { name: "duo-outer-512x740", width: 512, height: 740, keys: 255 },
+  { name: "duo-inner-900x740", width: 900, height: 740, keys: 290 },
+];
+
+test.describe("with an iOS keyboard and accessory bar, suggestions open upwards and stay clear", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const screen of TOUCH_SCREENS) {
+    for (const reported of ["exactly", "without the accessory bar", "not at all", "panned"] as const) {
+      for (const editor of ["Add", "Edit"] as const) {
+        for (const form of ["short form", "long form", "long form, already scrolled"] as const) {
+          test(`${editor} event, ${screen.name}, ${form}, viewport reported ${reported}`, async ({ page }) => {
+            await page.setViewportSize({ width: screen.width, height: screen.height });
+            await mock(page);
+            const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+            const input = sheet.getByRole("combobox", { name: "Location" });
+            const body = page.locator(".sheet-content");
+            if (form !== "short form") {
+              await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+            }
+            if (form === "long form, already scrolled") {
+              await body.evaluate((element) => {
+                const field = element.querySelector(".location-field-input")!.getBoundingClientRect();
+                element.scrollTop += field.top - element.getBoundingClientRect().top - 10;
+              });
+            }
+            const below = () => body.evaluate((element) =>
+              element.querySelector("details")!.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop);
+            const resting = await below();
+            await input.tap();
+            await iosKeyboard(page, screen.keys, reported);
+            await input.pressSequentially("river");
+            await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+            await page.screenshot({ path: `test-results/location-panel/ios-${editor}-${screen.name}-${form}-${reported}-${test.info().project.name}.png`.replaceAll(/[ ,]+/g, "-") });
+            await expectClearOfKeyboard(page);
+            // It floats over the fields before it, and pushes nothing down.
+            expect(Math.abs((await below()) - resting)).toBeLessThanOrEqual(1);
+            await expect(input).toBeFocused();
+            await sheet.getByRole("button", { name: "Hide suggestions" }).tap();
+            await expect(panelOf(page)).toHaveCount(0);
+            await expect(input).toHaveValue("river");
+          });
+        }
+      }
+    }
+  }
+
+  // A touch screen counts as having a keyboard open. These are the times it
+  // does not: a tablet with a physical keyboard, and one put away by itself.
+  for (const tablet of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    for (const editor of ["Add", "Edit"] as const) {
+      test(`${editor} event on a ${tablet.width}x${tablet.height} tablet with a physical keyboard`, async ({ page }) => {
+        await page.setViewportSize(tablet);
+        await mock(page);
+        const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+        const input = sheet.getByRole("combobox", { name: "Location" });
+        await input.tap();
+        await input.pressSequentially("river");
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        await expectPanelUsable(page);
+        expect((await panelOf(page).boundingBox())!.height).toBeGreaterThanOrEqual(200);
+        await expect(page.locator(".bottom-sheet > header")).toBeVisible();
+        await expect(sheet.getByRole("button", { name: /^Save/ })).toBeInViewport({ ratio: 1 });
+        await input.press("ArrowDown");
+        await input.press("Enter");
+        await expect(panelOf(page)).toHaveCount(0);
+        await expect(input).toHaveValue("Grandma's house");
+      });
+    }
+  }
+
+  for (const screen of [...TOUCH_SCREENS, { name: "tablet-768x1024", width: 768, height: 1024, keys: 300 }]) {
+    test(`dismissing the keyboard keeps everything usable, ${screen.name}`, async ({ page }) => {
+      await page.setViewportSize({ width: screen.width, height: screen.height });
+      const { searches } = await mock(page);
+      const sheet = await openAdd(page);
+      await sheet.getByRole("combobox", { name: "Title" }).fill("Unsaved draft");
+      const input = sheet.getByRole("combobox", { name: "Location" });
+      await input.tap();
+      await keyboard(page, screen.keys);
+      await input.pressSequentially("river");
+      await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+      const sent = searches.length;
+      // Put away with the field still focused (Android, a tablet's hide key).
+      await keyboard(page, 0);
+      await expectPanelUsable(page);
+      await expect(sheet.getByRole("button", { name: /^Save/ })).toBeInViewport({ ratio: 1 });
+      // The iOS bar's Done button takes focus away, which closes the panel.
+      await input.evaluate((element: HTMLElement) => element.blur());
+      await expect(panelOf(page)).toHaveCount(0);
+      await expect(input).toHaveValue("river");
+      await expect(sheet.getByRole("combobox", { name: "Title" })).toHaveValue("Unsaved draft");
+      expect(searches).toHaveLength(sent);
+    });
+  }
+
+  test("the development readings show sizes only, never what was typed", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.addInitScript(() => localStorage.setItem("mykhaya.dev.keyboard-readings", "1"));
+    await mock(page);
+    const sheet = await openAdd(page);
+    const input = sheet.getByRole("combobox", { name: "Location" });
+    await input.tap();
+    await iosKeyboard(page, 291, "exactly");
+    await input.pressSequentially("river");
+    await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+    const readings = page.locator("[data-keyboard-readings]");
+    await expect(readings).toContainText(/visual 516 top 0/);
+    await expect(readings).toContainText(/panel \d+-\d+ above/);
+    await expect(readings).not.toContainText(/river|Grandma|Leisure|megan/i);
+    await page.screenshot({ path: `test-results/location-panel/readings-${test.info().project.name}.png` });
+    await sheet.getByRole("button", { name: "Hide suggestions" }).tap();
+    await expect(readings).toHaveCount(0);
+  });
+});
+
+test("with a mouse and no keyboard, suggestions still open below when there is room", async ({ page }, info) => {
+  test.skip(info.project.name === "mobile", "a touch screen");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mock(page);
+  const sheet = await openAdd(page);
+  await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+  await page.locator(".sheet-content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await sheet.getByRole("combobox", { name: "Location" }).click();
+  await expect(panelOf(page)).toHaveAttribute("data-placement", "below");
+});
