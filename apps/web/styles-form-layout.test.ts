@@ -47,6 +47,13 @@ describe("shared form layout CSS", () => {
     expect(rule(".sheet-footer")).toContain("calc(0.75rem + var(--safe-bottom))");
   });
 
+  it("keeps the notifications tray out of the side safe areas too", () => {
+    const start = css.indexOf(".sheet-backdrop:has(.notification-tray) {");
+    expect(css.slice(start, css.indexOf("}", start))).toContain(
+      "padding: calc(var(--app-header-height) + 0.5rem) max(1rem, var(--safe-right)) 1rem max(1rem, var(--safe-left));",
+    );
+  });
+
   it("lets a sheet use a short landscape screen without stacking the footer padding on the home-indicator inset", () => {
     const start = css.indexOf("@media (max-height: 520px) {\n  .bottom-sheet {");
     expect(start).toBeGreaterThan(-1);

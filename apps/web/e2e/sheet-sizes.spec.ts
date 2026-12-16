@@ -70,6 +70,38 @@ test.describe("on a touch screen", () => {
   });
 });
 
+// The tray hangs from its bell instead of taking a size. It must still keep out
+// of the side safe areas: the Duo's status column, a landscape iPhone's sensors.
+test.describe("the notifications tray", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  const PLACES = [
+    { name: "Duo inner", width: 900, height: 740, top: 20, right: 93, left: 0, expected: 93 },
+    { name: "iPhone landscape", width: 852, height: 393, top: 0, right: 59, left: 59, expected: 59 },
+    // No side insets: exactly where it was.
+    { name: "iPad portrait", width: 820, height: 1180, top: 24, right: 0, left: 0, expected: 15 },
+    { name: "iPad landscape", width: 1180, height: 820, top: 24, right: 0, left: 0, expected: 15 },
+    { name: "iPhone, as a bottom sheet", width: 393, height: 852, top: 59, right: 0, left: 0, expected: 0 },
+  ];
+  for (const place of PLACES) {
+    test(`keeps its close button clear and reachable, ${place.name}`, async ({ page }) => {
+      await page.setViewportSize({ width: place.width, height: place.height });
+      await mock(page);
+      await page.goto("/calendar");
+      await page.addStyleTag({ content: `:root { --safe-top: ${place.top}px; --safe-right: ${place.right}px; --safe-left: ${place.left}px }` });
+      await page.getByRole("button", { name: /^Notifications/ }).tap();
+      const sheet = page.getByRole("dialog", { name: "Notifications" });
+      await expect(sheet).toBeVisible();
+      const tray = await box(page);
+      expect(Math.round(place.width - tray.x - tray.width)).toBe(place.expected);
+      const close = sheet.getByRole("button", { name: "Close dialog" });
+      const at = (await close.boundingBox())!;
+      expect(at.x + at.width).toBeLessThanOrEqual(place.width - place.right);
+      await close.tap();
+      await expect(sheet).toHaveCount(0);
+    });
+  }
+});
+
 test.describe("with a mouse", () => {
   test.skip(({ isMobile }) => isMobile, "a touch screen");
   test.beforeEach(({ page }) => page.setViewportSize({ width: 1440, height: 900 }));

@@ -4055,7 +4055,9 @@ html.native-shell .home-section-overlap {
     align-items: flex-start;
     background: transparent;
     justify-content: flex-end;
-    padding: calc(var(--app-header-height) + 0.5rem) 1rem 1rem;
+    /* Out of the side safe areas, as every other sheet is: the iPhone Duo draws
+       its status column inside the right one, over the tray's close button. */
+    padding: calc(var(--app-header-height) + 0.5rem) max(1rem, var(--safe-right)) 1rem max(1rem, var(--safe-left));
   }
   .sheet-backdrop:has(.notification-tray) .bottom-sheet {
     border-radius: var(--radius-card);
