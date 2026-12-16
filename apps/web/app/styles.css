@@ -5428,7 +5428,8 @@ body.sheet-open {
 .bottom-sheet.full-height {
   height: min(94dvh, 900px);
 }
-/* A sheet that holds a form is drawn at the text sizes set here. Without this
+/* A sheet that holds a form, and any sheet with a size (below), is drawn at the
+   text sizes set here, so pressing Edit does not change them. Without this
    a web view may enlarge the wider blocks by itself: on the iPhone Duo's inner
    screen full-width labels were drawn at 20px and narrow ones at 13.2px
    (docs/design/responsive-forms.md). Inherited by everything in the sheet,
@@ -5436,7 +5437,7 @@ body.sheet-open {
    the automatic enlargement and keeps the person's own text size and zoom.
    iPhone and iPad only know the -webkit- property, which the build's
    Autoprefixer would otherwise remove as out of date. */
-.bottom-sheet:has(.form-layout) {
+.bottom-sheet:is([data-size], :has(.form-layout)) {
   /* autoprefixer: ignore next */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -6370,9 +6371,94 @@ body.sheet-open {
   line-height: 1.45;
   margin: 0;
 }
+/* Inert until its sheet is roomy (below): its fields are laid out as if the row
+   were not there. */
+.form-row-roomy {
+  display: contents;
+}
+/* Its fields can all be hidden (an event shared from another Home). */
+.form-row-roomy:empty {
+  display: none;
+}
 /* Form actions outside a sheet footer sit after the fields. */
 .form-layout > .form-actions {
   margin-top: 0.25rem;
+}
+
+/* Sheet sizes: BottomSheet's `size`, docs/design/responsive-forms.md. A sheet
+   without one matches nothing here.
+
+   The media query leaves out a phone on its side, which is as wide as a small
+   tablet but shorter than 521px in both the window and the screen. Asking the
+   screen too keeps a tablet's form as it is when its keyboard shortens the
+   window (Android).
+
+   Inside it, only the sheet's own width decides. `roomy` needs 40rem, and 66ch
+   so that enlarged text, which widens `ch` but not always `rem`, returns the
+   form to one column. */
+.bottom-sheet[data-size] {
+  container: form-sheet / inline-size;
+}
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  .bottom-sheet[data-size="compact"] {
+    max-width: 30rem;
+  }
+  .bottom-sheet[data-size="standard"] {
+    max-width: 44rem;
+  }
+  .bottom-sheet[data-size="wide"] {
+    max-width: 68rem;
+  }
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    .bottom-sheet[data-size] > header h2 {
+      font-size: 1.2rem;
+    }
+    /* One gap for every row, so that their columns line up down the form. */
+    .form-row-roomy {
+      --form-row-gap: 1.25rem;
+      display: grid;
+      row-gap: 0.75rem;
+    }
+    /* Whole sections beside each other, or one above the other as in a form. */
+    .form-row-sections {
+      row-gap: 1rem;
+    }
+    /* Two people per row, at the smallest comfortable touch height. */
+    .member-list {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .member-row {
+      min-height: 46px;
+    }
+    .member-list .member-row:nth-last-child(2):nth-child(odd) {
+      border-bottom: 0;
+    }
+    /* Save and Cancel keep their order and end at the same edge as the form. */
+    .sheet-footer .sheet-actions {
+      justify-content: flex-end;
+    }
+    .sheet-footer .sheet-actions > button {
+      flex: 0 1 14rem;
+    }
+  }
+}
+/* With a mouse and room around it, a sized sheet is a centred dialog. */
+@media (min-width: 760px) and (hover: hover) and (pointer: fine) {
+  .sheet-backdrop:has(> .bottom-sheet[data-size]) {
+    align-items: center;
+    padding-bottom: 1rem;
+  }
+  .bottom-sheet[data-size] {
+    border-radius: 1.1rem;
+    box-shadow: 0 18px 60px rgb(23 33 43 / 24%);
+  }
+  .bottom-sheet[data-size] > .sheet-handle {
+    display: none;
+  }
+  .bottom-sheet[data-size] > header {
+    padding-top: 0.8rem;
+  }
 }
 
 /* Calendar event editor (EventForm in app/calendar/page.tsx), built on the

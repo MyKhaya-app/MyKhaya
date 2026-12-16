@@ -69,6 +69,12 @@ but must preserve keyboard access, focus management, readable forms and clear
 escape/close behaviour. Keyboard and focus behaviour must be checked for web
 layouts; mobile sheets must retain safe-area and keyboard clearance.
 
+Consumer forms and dialogs use one component for both families: a `FormSheet` or
+`BottomSheet` with a `size`. It is a bottom sheet on touch screens and a centred
+dialog on desktop, and its size changes nothing on a phone. See
+[Responsive sheets](frontend-standards.md#responsive-sheets). Do not build a
+separate desktop dialog for a form.
+
 ## Verification and no-bleed-over rule
 
 Every user-facing UI change is classified as mobile-only, wide-screen-only,

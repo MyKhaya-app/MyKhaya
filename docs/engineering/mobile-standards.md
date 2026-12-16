@@ -58,6 +58,10 @@ Use the [Native UI acceptance checklist](native-ui-acceptance.md) for that revie
 - Respect `prefers-reduced-motion`; never make animation necessary to understand state.
 - Follow OWASP Mobile Top 10 2024 as an awareness baseline alongside the main security standards.
 
+Consumer forms follow the [responsive sheet standard](frontend-standards.md#responsive-sheets).
+Its sizes and wide rows are such enhancements: the one-column bottom sheet stays
+the phone baseline in portrait and landscape.
+
 Desktop/tablet enhancements must be additive and scoped. Verify the phone
 baseline at 320, 375, 390 and 430px before widening to 768, 1024 and 1440px.
 Physical iPhone review is mandatory before release for changes capable of

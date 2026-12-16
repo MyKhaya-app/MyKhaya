@@ -59,11 +59,26 @@ describe("shared form layout CSS", () => {
   });
 
   it("draws a form sheet at its own text sizes without switching off the person's", () => {
-    const correction = rule(".bottom-sheet:has(.form-layout)");
+    const correction = rule(".bottom-sheet:is([data-size], :has(.form-layout))");
     // Without the comment the build drops the only property iOS knows.
     expect(correction).toMatch(/\/\* autoprefixer: ignore next \*\/\s*-webkit-text-size-adjust: 100%;\s*text-size-adjust: 100%;/);
     expect(css.match(/^\s*(-webkit-)?text-size-adjust:/gm)).toHaveLength(2);
     expect(css).not.toMatch(/text-size-adjust:\s*none/);
+  });
+
+  it("keeps every wide-sheet rule behind a sheet's own size and off a phone in landscape", () => {
+    const guard = "@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {";
+    const containers = [...css.matchAll(/@container form-sheet/g)];
+    expect(containers.length).toBeGreaterThan(0);
+    for (const { index } of containers) {
+      const media = css.lastIndexOf("\n@media", index) + 1;
+      expect(css.slice(media, css.indexOf("\n", media))).toBe(guard);
+      expect(css.slice(media, index)).not.toContain("\n}\n");
+    }
+    expect(rule(".bottom-sheet[data-size]")).toContain("container: form-sheet / inline-size;");
+    expect(css.match(/container(-name)?: form-sheet/g)).toHaveLength(1);
+    expect(rule(".form-row-roomy")).toContain("display: contents;");
+    expect(rule(".bottom-sheet")).toContain("max-width: 720px;");
   });
 
   it("gives the sheet close button a 44px hit area", () => {

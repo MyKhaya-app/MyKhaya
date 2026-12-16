@@ -319,6 +319,16 @@ const SCENARIOS = [
   },
   { fixture: "copy-event-error", async run(page, measure) { await measure("error", []); } },
   { fixture: "primitives", async run(page, measure) { await measure("primitives", [], { scrollToEnd: true }); } },
+  ...[["compact", 450], ["standard", 660]].map(([size, most]) => ({
+    fixture: `sheet-${size}`,
+    async run(page, measure, profile) {
+      const width = (await page.locator(".bottom-sheet").boundingBox()).width;
+      const room = profile.width - (profile.insets.left ?? 0) - (profile.insets.right ?? 0);
+      // A phone on its side keeps the released 720px sheet.
+      const expected = Math.min(room, profile.height <= 520 ? 720 : most);
+      await measure(size, Math.abs(width - expected) < 1 ? [] : [`The sheet is ${width}px wide, not ${expected}px`]);
+    },
+  })),
   { fixture: "legacy-sheet", async run(page, measure) { await measure("no-footer", []); } },
 ];
 

@@ -80,6 +80,13 @@ describe("FormSection and FormRow", () => {
     expect(row.style.getPropertyValue("--form-row-min")).toBe("10rem");
   });
 
+  it("marks a row that waits for a roomy sheet", () => {
+    const { container } = render(<><FormRow><span /></FormRow><FormRow whenRoomy className="extra"><span /></FormRow></>);
+    const [plain, roomy] = container.querySelectorAll(".form-row");
+    expect(plain).not.toHaveClass("form-row-roomy");
+    expect(roomy).toHaveClass("form-row-roomy", "extra");
+  });
+
   it("renders a form element only when given a submit handler", () => {
     const onSubmit = vi.fn((event: React.FormEvent<HTMLFormElement>) => event.preventDefault());
     const { container, rerender } = render(<FormLayout><button>Go</button></FormLayout>);
@@ -91,6 +98,13 @@ describe("FormSection and FormRow", () => {
 });
 
 describe("FormSheet", () => {
+  it("has a size only when a form asks for one, so every other sheet stays as released", () => {
+    const { rerender } = render(<FormSheet title="Form" onDismiss={() => {}} primaryAction={<button>Save</button>}><p /></FormSheet>);
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("data-size");
+    rerender(<FormSheet title="Form" onDismiss={() => {}} size="wide" primaryAction={<button>Save</button>}><p /></FormSheet>);
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-size", "wide");
+  });
+
   it("offers Cancel in the footer as well as the header close button", () => {
     const onDismiss = vi.fn();
     render(

@@ -8,8 +8,10 @@ forms use these primitives by default. Calendar Copy Event
 (`apps/web/app/calendar/copy-event-sheet.tsx`) is the reference
 implementation.
 
-Text size and layout on wide sheets are under review: see
-[Responsive forms](responsive-forms.md).
+Text size in sheets, sheet sizes and the wide layout are in
+[Responsive forms](responsive-forms.md). New forms and dialogs choose a size.
+Existing ones outside Calendar's event sheets keep none until the Owner has
+accepted that pilot on devices.
 
 ## The primitives
 
@@ -18,7 +20,7 @@ Text size and layout on wide sheets are under review: see
 | `FormSheet` | Any form presented as a bottom sheet | `BottomSheet` with a pinned footer: primary action, then Cancel |
 | `FormLayout` | The body of every form | A one-column grid; a `<form>` when given `onSubmit` |
 | `FormSection` | A group of related fields with a heading | `<fieldset>` + `<legend>`; `framed` for repeatable cards, `divider` for a rule above |
-| `FormRow` | Fields that belong side by side | Up to `columns` (2 by default) equal columns that stack when there is no room |
+| `FormRow` | Fields that belong side by side | Up to `columns` (2 by default) equal columns that stack when there is no room. With `whenRoomy`, nothing at all until the sheet has a `size` and is roomy |
 | `FormField` | Every label + control pair | Label, control, help text and error, all associated |
 | `FormActions` | Actions outside a sheet footer | The shared `.sheet-actions` row |
 
@@ -35,11 +37,15 @@ Text size and layout on wide sheets are under review: see
 
 1. **Container.** In a sheet, use a `FormSheet`: primary action then
    Cancel in the footer, and `busy` while saving so no dismissal path
-   orphans the save. On a page, use a `FormLayout` card.
+   orphans the save. Give it a `size` by its content: `compact` for a
+   question, `standard` for an ordinary form, `wide` for a long form whose
+   fields share rows ([how to choose](responsive-forms.md#sheet-sizes-cp3)).
+   On a page, use a `FormLayout` card.
 2. **Fields.** Every control sits in a `FormField` with a visible label,
    help text as its `hint`, and its check as its `error`. Group related
    fields in a `FormSection`, and fields that belong side by side in a
-   `FormRow` sized for its contents (see "Grouping fields").
+   `FormRow` sized for its contents (see "Grouping fields"). Build the
+   one-column phone form first, then add `whenRoomy` rows for a wide sheet.
 3. **Dates, times and money.** Dates and times go inside a `FormField`
    (the `.consumer-date-time-control` treatment, 16px text). Money uses a
    number input with the field's own `min` and `step="0.01"`, as Budget's
@@ -475,10 +481,11 @@ advisory, so add one only with a reason and a plan to remove it.
 
 ## Sheet or dialog
 
-The consumer app presents forms as bottom sheets on every width today;
-`FormSheet` is that presentation. A desktop dialog presentation has not been
-designed. Adding one changes every sheet on tablet and desktop, so it needs
-its own design decision and is not part of this standard yet.
+The consumer app presents forms as bottom sheets; `FormSheet` is that
+presentation. A sheet given a `size` becomes a centred dialog on a desktop
+([Responsive forms](responsive-forms.md#sheet-sizes-cp3)). This is the
+standard for new forms and dialogs. Do not give another module's existing sheet
+a `size` until the Owner has accepted the Calendar pilot on devices.
 
 `FormSheet` behaviour, from the shared `BottomSheet`:
 

@@ -30,11 +30,20 @@ export function syncSheetToVisualViewport(backdrop: HTMLElement, viewport: Visua
   }
 }
 
+/**
+ * How wide a form sheet may become (docs/design/responsive-forms.md): a short
+ * question, an ordinary form, or a long form whose fields share rows. Set on
+ * the sheet, not chosen by device. Without one, the sheet is the released one:
+ * a bottom sheet up to 720px wide on every screen.
+ */
+export type SheetSize = "compact" | "standard" | "wide";
+
 export function BottomSheet({
   title,
   onDismiss,
   children,
   fullHeight = false,
+  size,
   headerAction,
   showCloseButton = true,
   footer,
@@ -43,6 +52,7 @@ export function BottomSheet({
   onDismiss: () => void;
   children: React.ReactNode;
   fullHeight?: boolean;
+  size?: SheetSize;
   /** An optional action rendered between the title and the close button —
    *  e.g. the "Edit" action on a read-only event detail sheet. Kept generic
    *  (not calendar-specific) so any sheet can use it. */
@@ -184,6 +194,7 @@ export function BottomSheet({
     >
       <div
         className={`bottom-sheet${fullHeight ? " full-height" : ""}${footer ? " has-footer" : ""}`}
+        data-size={size}
         role="dialog"
         aria-modal="true"
         aria-labelledby="sheet-title"

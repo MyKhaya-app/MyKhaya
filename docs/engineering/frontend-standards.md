@@ -38,6 +38,30 @@ Build forms from the shared primitives in `components/form-layout.tsx`
 its parent at every width, including WebKit's native date/time controls. See
 [forms](../design/forms.md) for usage, anti-patterns and the layout harness.
 
+### Responsive sheets
+
+The standard for every new consumer form or dialog in a sheet. Details and
+examples: [Responsive forms](../design/responsive-forms.md).
+
+- **Size.** Give the sheet a `size` by its content: `compact` for a question or
+  confirmation, `standard` for an ordinary form, `wide` for a long form whose
+  fields share rows.
+- **Phone first.** Build the one-column form, then mark the rows that a wide
+  sheet may put side by side with `whenRoomy`. On a phone, in either
+  orientation, a size changes nothing.
+- **Width, not device.** Layout follows the sheet's own width. No device names,
+  user-agent checks or per-module breakpoints.
+- **Text.** A sheet is drawn at its stylesheet text sizes at every width. Do not
+  add `text-size-adjust` elsewhere, and never set it to `none`. Enlarged text
+  and browser zoom must keep working, and return the form to one column when it
+  no longer fits.
+- **Existing sheets** outside Calendar's event sheets keep no `size` until the
+  Owner has accepted the Calendar pilot on devices.
+
+The production build drops vendor prefixes it thinks are out of date, including
+ones iOS still needs. After adding one, check the built CSS, not only the
+source or a Chromium test.
+
 ## Shared module controls
 
 Reuse established MyKhaya interaction patterns across modules. Segmented

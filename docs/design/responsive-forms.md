@@ -17,7 +17,8 @@ Some web views enlarge the text of wide blocks by themselves. On the Duo's
 inner screen that made a full-width label larger than the sheet's title, and
 larger than a narrow label beside it.
 
-Every sheet that holds a form (`.bottom-sheet:has(.form-layout)` in
+Every sheet that holds a form, and every sheet with a `size`
+(`.bottom-sheet:is([data-size], :has(.form-layout))` in
 `apps/web/app/styles.css`), sets `-webkit-text-size-adjust: 100%` and
 `text-size-adjust: 100%`. Everything in the sheet inherits it: suggestions,
 the country list, the colour picker and the footer. Pages, and other sheets,
@@ -48,6 +49,51 @@ This was the temporary DEV comparison. The permanent rule has not been on a
 device yet, and no iPad, Android or iPhone landscape reading has been taken.
 iPhone landscape is also wide, so its forms may have been enlarged until now;
 they would then return to the sizes above.
+
+## Sheet sizes (CP3)
+
+`FormSheet` and `BottomSheet` take a `size`. **Every new consumer form or dialog
+in a sheet gives one.**
+
+| `size` | Widest | Use it when | Examples |
+|---|---|---|---|
+| `compact` | 30rem (450px) | There is one question, choice or short message, and at most one or two fields | Confirm a delete, choose which repeats to change, rename something |
+| `standard` | 44rem (660px) | It is an ordinary form: up to about eight fields, few of which belong side by side | Add a reminder, add an expense |
+| `wide` | 68rem (1,020px) | It is long enough to scroll on a tablet **and** has groups of fields that can share rows | Add and Edit event |
+| none | 720px | Only a sheet older than this standard, until it is reviewed. It is exactly the released sheet | Everything outside the Calendar pilot |
+
+- Choose by content, never by device. If unsure between two, take the smaller.
+- Do not use `wide` only to make one column wider: long single fields are
+  harder to read. Give its fields rows with `whenRoomy`, or use `standard`.
+- Views of one thing that replace each other in the same sheet, such as an
+  event's details and its form, use the same size, so nothing moves.
+- Existing sheets keep no `size` until the Owner has accepted the pilot on
+  devices. Do not add one while changing something else.
+
+**Roomy.** A sized sheet is roomy when it is at least 40rem (600px) wide, and
+at least 66 characters wide in the person's own text size. Only a roomy sheet
+changes:
+
+- its title is 18px instead of 15.75px;
+- a `FormRow` with `whenRoomy` puts its fields side by side. Until then the row
+  does nothing, so the one-column form is the released one;
+- `.member-list` shows two people per row, each at least 46px tall;
+- Save and Cancel keep their order and sit together on the right.
+
+All other text sizes are the same at every width.
+
+**What decides.** The sheet's own width, through a container query. One media
+query leaves out a phone on its side, which can be as wide as the Duo: below
+521px tall in both the window and the screen, sizes do nothing and the sheet
+stays as released. The screen is asked as well because an Android tablet's
+keyboard shortens the window, and a form must not change shape while someone
+types in it.
+
+**Desktop.** With a mouse and a window of 760px or more, a sized sheet is a
+centred dialog without the drag handle. Touch screens keep the bottom sheet.
+
+**Limits.** A sized sheet is a containment root: do not render a
+`position: fixed` element, or another sheet, inside it.
 
 ## Still to check on devices
 

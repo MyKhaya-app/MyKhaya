@@ -206,7 +206,7 @@ function EventEditorLocationFixture() {
   const [value, setValue] = useState("");
   const [place, setPlace] = useState<SelectedPlace | null>(null);
   return (
-    <FormSheet title="Add event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save event</button>}>
+    <FormSheet title="Add event" onDismiss={noop} fullHeight size="wide" primaryAction={<button type="button">Save event</button>}>
       <FormLayout className="calendar-event-form">
         <FormField label="Title">{(control) => <input {...control} type="text" defaultValue="Swimming lesson" />}</FormField>
         <FormSection title="When">
@@ -214,19 +214,23 @@ function EventEditorLocationFixture() {
             All day
             <input className="switch" type="checkbox" role="switch" />
           </label>
-          <FormField label="Date">{(control) => <input {...control} type="date" defaultValue="2030-11-05" />}</FormField>
-          <FormRow>
-            <FormField label="Start time">{(control) => <input {...control} type="time" defaultValue="09:00" />}</FormField>
-            <FormField label="End time">{(control) => <input {...control} type="time" defaultValue="10:00" />}</FormField>
+          <FormRow whenRoomy minColumnWidth="17rem">
+            <FormField label="Date">{(control) => <input {...control} type="date" defaultValue="2030-11-05" />}</FormField>
+            <FormRow>
+              <FormField label="Start time">{(control) => <input {...control} type="time" defaultValue="09:00" />}</FormField>
+              <FormField label="End time">{(control) => <input {...control} type="time" defaultValue="10:00" />}</FormField>
+            </FormRow>
           </FormRow>
-          <button type="button" className="secondary">Ends on another day</button>
+          <button type="button" className="secondary calendar-event-multi-day">Ends on another day</button>
         </FormSection>
-        <FormField label="Calendar">
-          {(control) => <select {...control}><option>Home calendar</option></select>}
-        </FormField>
-        <FormField label="Calendar Tag">
-          {(control) => <select {...control}><option>No tag</option></select>}
-        </FormField>
+        <FormRow whenRoomy minColumnWidth="14rem">
+          <FormField label="Calendar">
+            {(control) => <select {...control}><option>Home calendar</option></select>}
+          </FormField>
+          <FormField label="Calendar Tag">
+            {(control) => <select {...control}><option>No tag</option></select>}
+          </FormField>
+        </FormRow>
         <FormField label="Location">
           {(control) => (
             <LocationField
@@ -305,11 +309,34 @@ function LegacySheetFixture() {
   );
 }
 
+// The two sheet sizes no module uses yet (docs/design/responsive-forms.md).
+function SheetSizeFixture({ size }: { size: "compact" | "standard" }) {
+  return (
+    <FormSheet title={size === "compact" ? "Delete this event?" : "Edit reminder"} onDismiss={noop} size={size} primaryAction={<button type="button">{size === "compact" ? "Delete" : "Save"}</button>}>
+      <FormLayout>
+        {size === "compact" ? (
+          <p>This removes it for everyone in your Home.</p>
+        ) : (
+          <>
+            <FormField label="Title">{(control) => <input {...control} type="text" defaultValue="Put the bins out" />}</FormField>
+            <FormRow whenRoomy minColumnWidth="14rem">
+              <FormField label="Due date">{(control) => <input {...control} type="date" defaultValue="2030-11-05" />}</FormField>
+              <FormField label="Who">{(control) => <select {...control}><option>Personal — only reminds you</option></select>}</FormField>
+            </FormRow>
+          </>
+        )}
+      </FormLayout>
+    </FormSheet>
+  );
+}
+
 const fixtures: Record<string, () => React.ReactNode> = {
   "copy-event": () => <CopyEventSheet event={timedEvent} timeZone="Europe/London" busy={false} error="" onCopy={noop} onCancel={noop} />,
   "copy-event-all-day": () => <CopyEventSheet event={{ ...timedEvent, is_all_day: true, start_at: "2030-11-04T00:00:00Z", end_at: "2030-11-05T00:00:00Z" } as EventOccurrence} timeZone="Europe/London" busy={false} error="" onCopy={noop} onCancel={noop} />,
   "copy-event-error": () => <CopyEventSheet event={timedEvent} timeZone="Europe/London" busy={false} error="We couldn't copy this event to one of the dates. Check your connection and try again." onCopy={noop} onCancel={noop} />,
   primitives: () => <PrimitivesFixture />,
+  "sheet-compact": () => <SheetSizeFixture size="compact" />,
+  "sheet-standard": () => <SheetSizeFixture size="standard" />,
   "legacy-sheet": () => <LegacySheetFixture />,
   "event-map-links": () => <EventMapLinksFixture />,
   "location-field": () => <LocationFieldFixture />,
