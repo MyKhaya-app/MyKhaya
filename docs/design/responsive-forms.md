@@ -95,6 +95,89 @@ centred dialog without the drag handle. Touch screens keep the bottom sheet.
 **Limits.** A sized sheet is a containment root: do not render a
 `position: fixed` element, or another sheet, inside it.
 
+## Calendar pilot (CP4)
+
+Add event, Edit event and an event's read-only details use `size="wide"`. The
+two forms:
+
+| Sheet | Layout |
+|---|---|
+| Phone, Duo outer screen, narrow split view, enlarged text | One column, as released |
+| Roomy (Duo inner screen, iPad and Android tablet in portrait) | Date, Start and End on one row; two people per row; Calendar beside Calendar Tag |
+| About 900px or more (tablets in landscape, desktop) | As above, with When beside People, and Start and End under the date |
+
+Title, Location and the "Reminder, repeat and notes" section are full width.
+A multi-day event puts Starts beside Ends, with the times underneath. Fields
+are read, and reached with Tab, in the same order at every width.
+
+**Details.** The same sheet, so pressing Edit or Cancel changes neither its
+place, its size nor its text sizes. They are information, not a form with its
+fields switched off. In a roomy sheet two people share a row, and so do the
+short facts (Calendar, Calendar Tag, Reminder, Repeat); the date, location,
+notes, history and actions keep the full width. Otherwise they are one column,
+as released.
+
+**Long names.** At every width a member's whole name is shown, wrapping onto
+more lines, and the row grows with it. The released row cut long names off, and
+at 320px grew 12px wider than the form. Meal Plans' "Who's eating" uses the same
+rows and gains the same correction; nothing else in it changed.
+
+### Measurements
+
+Simulated screens, five people in the Home, Add event. "Hidden" is how far the
+form must be scrolled to reach its end.
+
+| Screen | Sheet width | Form height | Hidden |
+|---|---|---|---|
+| iPhone 393x852 | 393 | 1,028 | 482 |
+| iPhone landscape 852x393 | 720 | 1,028 | 830 |
+| Duo outer 512x740 | 419 | 1,028 | 547 |
+| Duo inner 951x740 | 720 → 858 | 1,028 → 734 | 547 → 252 |
+| iPad portrait 820x1180 | 720 → 820 | 1,028 → 734 | 398 → 103 |
+| iPad landscape 1180x820 | 720 → 1,020 | 1,028 → 633 | 496 → 101 |
+| Android tablet 1280x800 | 720 → 1,020 | 1,028 → 633 | 494 → 99 |
+| Desktop 1440x900 | 720 → 1,020 | 1,024 → 630 | 402 → 0 |
+| Desktop 1280x720 | 720 → 1,020 | 1,024 → 630 | 560 → 158 |
+
+One value means nothing changed. Every phone measured the same before and
+after, and its screenshots differ only in edge smoothing.
+
+Edit event is 59px taller at every width, for Delete event.
+
+Text in the simulated browsers: title 15.75px, and 18px when roomy; section
+headings 15px; labels and member names 13.2px; fields 16px on touch screens and
+15px with a mouse.
+
+### Validation (local, 16 December 2026)
+
+**Simulated devices; not device evidence.**
+
+| Check | Result |
+|---|---|
+| `e2e/event-form-layout.spec.ts`, `location-suggestions-panel.spec.ts` and `calendar-edit-bottom-sheet.spec.ts`, in Chromium, desktop WebKit and iPhone 13 WebKit | 1,070 passed, 55 skipped (tests for another input type or engine), 0 failed |
+| Unit tests, ESLint, typecheck, production build | 3,219 passed, 14 skipped, 0 failed; clean |
+| Layout harness | 348 states, 0 failing; 18 inspector self-tests, 0 failing |
+| Signed-in responsive audit, full, against the released `a19cdfb1` on the same stack and data | 1,177 states in both. Released: 1,021 passed, 95 failed, 61 not tested. New: 1,023 passed, 93 failed, 61 not tested |
+| The audit's inspector on an event's details, Add and Edit, including multi-day with everything open and with a keyboard, at the audit's 11 sizes, with long names | Part of `event-form-layout.spec.ts`: no findings in any of the three browsers |
+
+The two audits were compared state by state. Only two states differ, and both
+went from failing to passing: the planned meal form at 320px, through the long
+name correction. The other 93 failures and all 61 untested states are the same
+in both and are not part of this work:
+
+| States | Result | Reason |
+|---|---|---|
+| 66 | Failed | Meal Plans and Lists sheets the audit could not open with this data |
+| 11 | Failed | Register: the password field and its show button overlap |
+| 11 | Failed | Profile birthday editor: two Edit buttons match the audit's selector |
+| 3 | Failed | Calendar toolbar at 320px: a long name widens the member picker |
+| 2 | Failed | Members at 320px: the name and relationship leave their card |
+| 55 | Not tested | Routines, Reminders and To-dos: the audit looks for a retired Add button |
+| 6 | Not tested | Add event on smaller screens, for the same reason. Covered by the row above |
+
+Chromium enlarges text only when told to and desktop WebKit never does, so no
+simulated browser proves the iPhone or iPad result.
+
 ## Still to check on devices
 
 [Native UI acceptance checklist](../engineering/native-ui-acceptance.md#form-text-size-and-wide-layout)

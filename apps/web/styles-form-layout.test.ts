@@ -81,6 +81,12 @@ describe("shared form layout CSS", () => {
     expect(rule(".bottom-sheet")).toContain("max-width: 720px;");
   });
 
+  it("wraps a long member name instead of cutting it off or widening the row", () => {
+    expect(rule(".member-list")).toContain("grid-template-columns: minmax(0, 1fr);");
+    expect(rule(".member-row-name")).toContain("overflow-wrap: anywhere;");
+    expect(rule(".member-row-name")).not.toMatch(/nowrap|ellipsis/);
+  });
+
   it("gives the sheet close button a 44px hit area", () => {
     expect(rule(".bottom-sheet-close::after")).toContain("inset: -5px;");
   });

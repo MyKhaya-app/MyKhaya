@@ -748,9 +748,10 @@ test.describe("form readings", () => {
     { name: "iphone-393x852", width: 393, height: 852 },
     { name: "iphone-landscape-852x393", width: 852, height: 393 },
     { name: "duo-outer-512x740", width: 512, height: 740 },
-    { name: "duo-inner-900x740", width: 900, height: 740 },
-    { name: "ipad-820x1180", width: 820, height: 1180 },
-    { name: "ipad-1180x820", width: 1180, height: 820 },
+    // Wide enough for the form's wide layout: a larger title, shorter rows.
+    { name: "duo-inner-900x740", width: 900, height: 740, roomy: true },
+    { name: "ipad-820x1180", width: 820, height: 1180, roomy: true },
+    { name: "ipad-1180x820", width: 1180, height: 820, roomy: true },
   ];
   const members = ["Megan", "Tom"].map((display_name, index) => ({
     user_id: `u${index + 1}`, display_name, role: "member", colour: "teal", avatar_version: null, principal_type: "adult",
@@ -763,12 +764,16 @@ test.describe("form readings", () => {
       await mock(page, { members });
       const sheet = await openAdd(page);
       await sheet.getByRole("combobox", { name: "Title" }).fill("Secret plan");
-      await expect(shown(page)).toContainText(/title +w\d+ css 15\.8\/[\d.]+ drawn [\d.]+ box [\d.]+ x(0\.9[89]|1\.0[0-2])/);
+      await expect(shown(page)).toContainText(
+        screen.roomy
+          ? /title +w\d+ css 18\.0\/[\d.]+ drawn [\d.]+ box [\d.]+ x(0\.9[89]|1\.0[0-2])/
+          : /title +w\d+ css 15\.8\/[\d.]+ drawn [\d.]+ box [\d.]+ x(0\.9[89]|1\.0[0-2])/,
+      );
       await expect(shown(page)).toContainText(/label +w\d+ css 13\.2\/[\d.]+ drawn [\d.]+ box [\d.]+ x(0\.9[89]|1\.0[0-2])/);
       for (const name of ["text", "date", "select"]) {
         await expect(shown(page)).toContainText(new RegExp(`${name} +w\\d+ css 16\\.0/[^ ]+ drawn - box [\\d.]+ inner [\\d.]+`));
       }
-      for (const line of [/member +w\d+ css 13\.2/, /row +\d+x52/, /button +w\d+ css 15\.0/, /sheet \d+x\d+ body \d+x\d+ form \d+x\d+/, /shell /]) {
+      for (const line of [/member +w\d+ css 13\.2/, screen.roomy ? /row +\d+x46/ : /row +\d+x52/, /button +w\d+ css 15\.0/, /sheet \d+x\d+ body \d+x\d+ form \d+x\d+/, /shell /]) {
         await expect(shown(page)).toContainText(line);
       }
       await expect(shown(page)).toContainText(/INFERRED[^]*(no enlargement seen|cannot tell here)/);

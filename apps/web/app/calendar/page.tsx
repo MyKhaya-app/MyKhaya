@@ -821,133 +821,139 @@ function EventForm({
           })}
         </div>
       )}
-      <FormSection title="When">
-        <label className="calendar-event-all-day">
-          All day
-          <input
-            className="switch"
-            type="checkbox"
-            role="switch"
-            aria-checked={allDay}
-            checked={allDay}
-            onChange={(event) => onToggleAllDay(event.target.checked)}
-          />
-        </label>
-        <FormField label={multiDay ? "Starts" : "Date"}>
-          {(control) => (
+      <FormRow whenRoomy minColumnWidth="28rem" className="form-row-sections">
+        <FormSection title="When">
+          <label className="calendar-event-all-day">
+            All day
             <input
-              {...control}
-              type="date"
-              value={startDate}
-              onChange={(event) => onStartDateChange(event.target.value)}
-              required
+              className="switch"
+              type="checkbox"
+              role="switch"
+              aria-checked={allDay}
+              checked={allDay}
+              onChange={(event) => onToggleAllDay(event.target.checked)}
             />
-          )}
-        </FormField>
-        {multiDay && (
-          <FormField label="Ends" hint={endNotice}>
-            {(control) => (
-              <input
-                {...control}
-                type="date"
-                value={endDate}
-                onChange={(event) => onEndDateChange(event.target.value)}
-                required
-              />
-            )}
-          </FormField>
-        )}
-        {!allDay && (
-          <FormRow>
-            <FormField label="Start time">
+          </label>
+          {/* With room: the date beside its times, or Starts beside Ends with
+              the times underneath. */}
+          <FormRow whenRoomy minColumnWidth={multiDay ? "10rem" : "17rem"}>
+            <FormField label={multiDay ? "Starts" : "Date"}>
               {(control) => (
                 <input
                   {...control}
-                  type="time"
-                  value={startTime}
-                  onChange={(event) => onStartTimeChange(event.target.value)}
+                  type="date"
+                  value={startDate}
+                  onChange={(event) => onStartDateChange(event.target.value)}
                   required
                 />
               )}
             </FormField>
-            <FormField label="End time" hint={multiDay ? undefined : endNotice}>
-              {(control) => (
-                <input
-                  {...control}
-                  type="time"
-                  value={endTime}
-                  onChange={(event) => onEndTimeChange(event.target.value)}
-                  required
-                />
-              )}
-            </FormField>
-          </FormRow>
-        )}
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => onToggleMultiDay(!multiDay)}
-        >
-          {multiDay ? "Same day event" : "Ends on another day"}
-        </button>
-      </FormSection>
-      {/* A Personal Calendar event is never shared — see create_event's
-          Personal-Calendar member check — so there is nothing for the
-          People section to offer while it's selected. Same reasoning for an
-          externally shared event: the recipient isn't a Home member, so
-          there's no household roster to assign it to. */}
-      {members.length > 0 &&
-        !isSharedEvent &&
-        calendarTarget !== PERSONAL_CALENDAR_VALUE &&
-        !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
-        <FormSection title="People">
-          <div className="member-list">
-            {members.map((member) => {
-              // Assigning a *new* member is the Family-only "shared event"
-              // capability (events.shared.enabled) — a member already on this
-              // event stays freely toggleable (so removing one, or simply
-              // re-saving other fields, always works) even on Free; only
-              // checking a box for someone not already assigned is locked.
-              // Disabling (rather than hiding) an already-checked box would
-              // drop it from the submitted form data entirely, so this only
-              // ever disables boxes that are unchecked to begin with.
-              const alreadyIncluded = initial?.member_ids.includes(member.user_id) ?? false;
-              const locked = !sharedEventsEnabled && !alreadyIncluded;
-              return (
-                <label
-                  className={`member-row${locked ? " member-row-locked" : ""}`}
-                  key={member.user_id}
-                >
-                  <Avatar
-                    id={member.user_id}
-                    name={member.display_name}
-                    colour={member.colour}
-                    avatarVersion={member.avatar_version}
-                    size="sm"
-                  />
-                  <span className="member-row-name">
-                    {member.display_name}
-                    {locked && <span className="quiet-state"> · Family</span>}
-                  </span>
+            {multiDay && (
+              <FormField label="Ends" hint={endNotice}>
+                {(control) => (
                   <input
-                    name="members"
-                    type="checkbox"
-                    value={member.user_id}
-                    defaultChecked={alreadyIncluded}
-                    disabled={locked}
-                    aria-label={`Include ${member.display_name}`}
+                    {...control}
+                    type="date"
+                    value={endDate}
+                    onChange={(event) => onEndDateChange(event.target.value)}
+                    required
                   />
-                </label>
-              );
-            })}
-          </div>
-          {!sharedEventsEnabled && (
-            <p className="form-field-hint">
-              Assigning this event to other household members is available with MyKhaya Family.
-            </p>
-          )}
+                )}
+              </FormField>
+            )}
+            {!allDay && (
+              <FormRow className={multiDay ? "form-wide" : undefined}>
+                <FormField label="Start time">
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="time"
+                      value={startTime}
+                      onChange={(event) => onStartTimeChange(event.target.value)}
+                      required
+                    />
+                  )}
+                </FormField>
+                <FormField label="End time" hint={multiDay ? undefined : endNotice}>
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="time"
+                      value={endTime}
+                      onChange={(event) => onEndTimeChange(event.target.value)}
+                      required
+                    />
+                  )}
+                </FormField>
+              </FormRow>
+            )}
+          </FormRow>
+          <button
+            type="button"
+            className="secondary calendar-event-multi-day"
+            onClick={() => onToggleMultiDay(!multiDay)}
+          >
+            {multiDay ? "Same day event" : "Ends on another day"}
+          </button>
         </FormSection>
-      )}
+        {/* A Personal Calendar event is never shared — see create_event's
+            Personal-Calendar member check — so there is nothing for the
+            People section to offer while it's selected. Same reasoning for an
+            externally shared event: the recipient isn't a Home member, so
+            there's no household roster to assign it to. */}
+        {members.length > 0 &&
+          !isSharedEvent &&
+          calendarTarget !== PERSONAL_CALENDAR_VALUE &&
+          !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
+          <FormSection title="People">
+            <div className="member-list">
+              {members.map((member) => {
+                // Assigning a *new* member is the Family-only "shared event"
+                // capability (events.shared.enabled) — a member already on this
+                // event stays freely toggleable (so removing one, or simply
+                // re-saving other fields, always works) even on Free; only
+                // checking a box for someone not already assigned is locked.
+                // Disabling (rather than hiding) an already-checked box would
+                // drop it from the submitted form data entirely, so this only
+                // ever disables boxes that are unchecked to begin with.
+                const alreadyIncluded = initial?.member_ids.includes(member.user_id) ?? false;
+                const locked = !sharedEventsEnabled && !alreadyIncluded;
+                return (
+                  <label
+                    className={`member-row${locked ? " member-row-locked" : ""}`}
+                    key={member.user_id}
+                  >
+                    <Avatar
+                      id={member.user_id}
+                      name={member.display_name}
+                      colour={member.colour}
+                      avatarVersion={member.avatar_version}
+                      size="sm"
+                    />
+                    <span className="member-row-name">
+                      {member.display_name}
+                      {locked && <span className="quiet-state"> · Family</span>}
+                    </span>
+                    <input
+                      name="members"
+                      type="checkbox"
+                      value={member.user_id}
+                      defaultChecked={alreadyIncluded}
+                      disabled={locked}
+                      aria-label={`Include ${member.display_name}`}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+            {!sharedEventsEnabled && (
+              <p className="form-field-hint">
+                Assigning this event to other household members is available with MyKhaya Family.
+              </p>
+            )}
+          </FormSection>
+        )}
+      </FormRow>
       {isSharedEvent && (
         <p className="form-field-hint">
           {initial?.shared_by_home_name
@@ -955,108 +961,110 @@ function EventForm({
             : "Shared calendar — no Calendar Tag to choose here."}
         </p>
       )}
-      {!isSharedEvent && (
-        <FormField
-          label="Calendar"
-          hint={
-            calendarTarget === PERSONAL_CALENDAR_VALUE
-              ? "Only you can see events in this calendar."
-              : calendarTarget.startsWith(SHARE_VALUE_PREFIX)
-                ? "This event will be created on a calendar shared with you — everyone it's shared with can see it."
-              : undefined
-          }
-          error={calendarTargetError || undefined}
-        >
-          {(control) => (
-            <select
-              {...control}
-              name="calendar"
-              value={calendarTarget}
-              onChange={(event) => {
-                setCalendarTarget(event.target.value);
-                setCalendarTargetError("");
-              }}
-              // Where an event lives is fixed at creation — matching the
-              // backend's EventUpdate schema, which has no calendar_id field at
-              // all (moving an existing event between calendars isn't
-              // supported). Shown (not hidden) on edit so it's still clear
-              // which calendar the event belongs to.
-              disabled={Boolean(initial)}
-              required={!initial && hasCalendarOptions}
-            >
-              <optgroup label="Home calendars">
-                {homeCalendars.map((calendar) => {
-                  const locked = isCalendarLockedForSelection(calendar, initial?.calendar_id);
+      <FormRow whenRoomy minColumnWidth="14rem">
+        {!isSharedEvent && (
+          <FormField
+            label="Calendar"
+            hint={
+              calendarTarget === PERSONAL_CALENDAR_VALUE
+                ? "Only you can see events in this calendar."
+                : calendarTarget.startsWith(SHARE_VALUE_PREFIX)
+                  ? "This event will be created on a calendar shared with you — everyone it's shared with can see it."
+                : undefined
+            }
+            error={calendarTargetError || undefined}
+          >
+            {(control) => (
+              <select
+                {...control}
+                name="calendar"
+                value={calendarTarget}
+                onChange={(event) => {
+                  setCalendarTarget(event.target.value);
+                  setCalendarTargetError("");
+                }}
+                // Where an event lives is fixed at creation — matching the
+                // backend's EventUpdate schema, which has no calendar_id field at
+                // all (moving an existing event between calendars isn't
+                // supported). Shown (not hidden) on edit so it's still clear
+                // which calendar the event belongs to.
+                disabled={Boolean(initial)}
+                required={!initial && hasCalendarOptions}
+              >
+                <optgroup label="Home calendars">
+                  {homeCalendars.map((calendar) => {
+                    const locked = isCalendarLockedForSelection(calendar, initial?.calendar_id);
+                    return (
+                      <option key={calendar.id} value={calendar.id} disabled={locked}>
+                        {calendar.is_primary ? "Home calendar" : calendar.name}
+                        {locked ? " (Family)" : ""}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+                {personalCalendar && (() => {
+                  const locked = isCalendarLockedForSelection(personalCalendar, initial?.calendar_id);
                   return (
-                    <option key={calendar.id} value={calendar.id} disabled={locked}>
-                      {calendar.is_primary ? "Home calendar" : calendar.name}
+                    <option value={PERSONAL_CALENDAR_VALUE} disabled={locked}>
+                      Personal calendar
+                      {locked ? " (Family)" : ""}
+                    </option>
+                  );
+                })()}
+                {/* Only ever offered when creating a brand-new event — an
+                    existing event's calendar assignment never changes via edit
+                    (initial is undefined here whenever writableShares is
+                    non-empty, since the parent only passes shares for the create
+                    flow). */}
+                {writableShares.length > 0 && (
+                  <optgroup label="Shared calendars">
+                    {writableShares.map((share) => (
+                      <option key={share.id} value={`${SHARE_VALUE_PREFIX}${share.id}`}>
+                        {share.calendar_name} · {share.source_group_name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            )}
+          </FormField>
+        )}
+        {/* Calendar Tag: a colour/category tag, entirely separate from which
+            calendar contains the event (see PERSONAL_CALENDAR_VALUE's
+            docstring above) — never offered for a shared-calendar event or
+            target, since a CalendarEventLabel is Home-owned structure an
+            external recipient isn't authorised to use (same reasoning as the
+            People section above). */}
+        {!isSharedEvent && !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
+          <FormField label="Calendar Tag">
+            {(control) => (
+              <select
+                {...control}
+                name="tag"
+                value={tagSelection}
+                onChange={(event) => setTagSelection(event.target.value)}
+              >
+                <option value="">No tag</option>
+                {labels.map((label) => {
+                  // Transition-safe, matching update_event's own check: a tag
+                  // already assigned to this event stays selectable (so
+                  // resaving never breaks), but a different, over-the-plan-limit
+                  // tag preserved past a downgrade can't be newly assigned.
+                  const locked =
+                    label.commercial_access === "read_only_due_to_plan" &&
+                    initial?.label?.id !== label.id;
+                  return (
+                    <option key={label.id} value={label.id} disabled={locked}>
+                      {label.name}
                       {locked ? " (Family)" : ""}
                     </option>
                   );
                 })}
-              </optgroup>
-              {personalCalendar && (() => {
-                const locked = isCalendarLockedForSelection(personalCalendar, initial?.calendar_id);
-                return (
-                  <option value={PERSONAL_CALENDAR_VALUE} disabled={locked}>
-                    Personal calendar
-                    {locked ? " (Family)" : ""}
-                  </option>
-                );
-              })()}
-              {/* Only ever offered when creating a brand-new event — an
-                  existing event's calendar assignment never changes via edit
-                  (initial is undefined here whenever writableShares is
-                  non-empty, since the parent only passes shares for the create
-                  flow). */}
-              {writableShares.length > 0 && (
-                <optgroup label="Shared calendars">
-                  {writableShares.map((share) => (
-                    <option key={share.id} value={`${SHARE_VALUE_PREFIX}${share.id}`}>
-                      {share.calendar_name} · {share.source_group_name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          )}
-        </FormField>
-      )}
-      {/* Calendar Tag: a colour/category tag, entirely separate from which
-          calendar contains the event (see PERSONAL_CALENDAR_VALUE's
-          docstring above) — never offered for a shared-calendar event or
-          target, since a CalendarEventLabel is Home-owned structure an
-          external recipient isn't authorised to use (same reasoning as the
-          People section above). */}
-      {!isSharedEvent && !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
-        <FormField label="Calendar Tag">
-          {(control) => (
-            <select
-              {...control}
-              name="tag"
-              value={tagSelection}
-              onChange={(event) => setTagSelection(event.target.value)}
-            >
-              <option value="">No tag</option>
-              {labels.map((label) => {
-                // Transition-safe, matching update_event's own check: a tag
-                // already assigned to this event stays selectable (so
-                // resaving never breaks), but a different, over-the-plan-limit
-                // tag preserved past a downgrade can't be newly assigned.
-                const locked =
-                  label.commercial_access === "read_only_due_to_plan" &&
-                  initial?.label?.id !== label.id;
-                return (
-                  <option key={label.id} value={label.id} disabled={locked}>
-                    {label.name}
-                    {locked ? " (Family)" : ""}
-                  </option>
-                );
-              })}
-            </select>
-          )}
-        </FormField>
-      )}
+              </select>
+            )}
+          </FormField>
+        )}
+      </FormRow>
       <FormField label="Location">
         {(control) => (
           <LocationField
@@ -1256,7 +1264,7 @@ function EventDetails({
       </div>
 
       {event.location_text && (
-        <div className="event-view-section">
+        <div className="event-view-section event-view-full">
           <span className="eyebrow">Location</span>
           <div className="event-view-value">
             <MapPin size={16} aria-hidden="true" />
@@ -1267,7 +1275,7 @@ function EventDetails({
       )}
 
       {people.length > 0 && (
-        <div className="event-view-section">
+        <div className="event-view-section event-view-full">
           <span className="eyebrow">People</span>
           <div className="event-view-people">
             {people.map((member) => (
@@ -1346,7 +1354,7 @@ function EventDetails({
       )}
 
       {event.description && (
-        <div className="event-view-section">
+        <div className="event-view-section event-view-full">
           <span className="eyebrow">Notes</span>
           <p className="event-view-notes">{event.description}</p>
         </div>
@@ -2743,6 +2751,7 @@ export default function CalendarPage() {
             onDismiss={() => setEditorDay(null)}
             busy={busy}
             fullHeight
+            size="wide"
             primaryAction={
               <button type="submit" form="calendar-new-event-form" disabled={busy}>
                 {busy ? "Saving…" : "Save event"}
@@ -2788,6 +2797,9 @@ export default function CalendarPage() {
               onDismiss={closeEventSheet}
               showCloseButton={false}
               fullHeight
+              // The same for the details and the form, so that Edit neither
+              // moves nor resizes the sheet.
+              size="wide"
               footer={
                 <FormActions>
                   {editingSelected ? (

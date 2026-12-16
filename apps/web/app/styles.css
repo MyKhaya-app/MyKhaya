@@ -5570,6 +5570,7 @@ body.sheet-open {
    small checkbox. */
 .member-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .member-row {
   align-items: center;
@@ -5582,12 +5583,12 @@ body.sheet-open {
 .member-list .member-row:last-child {
   border-bottom: 0;
 }
+/* A long name wraps rather than being cut off, and the row grows with it. */
 .member-row-name {
   flex: 1;
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* Rounded-square tick control, styled from a native checkbox (kept fully
    functional/accessible underneath) rather than a large default checkbox —
@@ -5897,6 +5898,8 @@ body.sheet-open {
 .event-view {
   display: grid;
   gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
 }
 .event-view-when strong {
   display: block;
@@ -6443,6 +6446,39 @@ body.sheet-open {
     }
   }
 }
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    /* An event's details: short facts beside each other, and two people per row;
+       the date, place, notes and history keep the full width. */
+    .event-view {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .event-view > :is(.event-view-when, .event-view-full, .event-history, .event-view-actions) {
+      grid-column: 1 / -1;
+    }
+    .event-view > .event-view-section {
+      align-content: start;
+    }
+    .event-view-section > p {
+      margin: 0;
+    }
+    .event-view-people {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .event-view-notes {
+      max-width: 75ch;
+    }
+    .event-history {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .event-history > .eyebrow {
+      grid-column: 1 / -1;
+    }
+  }
+}
 /* With a mouse and room around it, a sized sheet is a centred dialog. */
 @media (min-width: 760px) and (hover: hover) and (pointer: fine) {
   .sheet-backdrop:has(> .bottom-sheet[data-size]) {
@@ -6470,6 +6506,18 @@ body.sheet-open {
   font-weight: 600;
   justify-content: space-between;
   min-height: 44px;
+}
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    /* The switch stays beside its label, and the button is as wide as its text. */
+    .calendar-event-all-day {
+      gap: 0.75rem;
+      justify-content: flex-start;
+    }
+    .calendar-event-multi-day {
+      justify-self: start;
+    }
+  }
 }
 .calendar-event-advanced-icon {
   align-items: center;

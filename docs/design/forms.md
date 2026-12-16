@@ -172,6 +172,8 @@ is the full-size example:
   (Date, or Starts and Ends for a multi-day event), then Start time and End
   time in a `FormRow`.
 - People is a `FormSection` around the shared member rows.
+- In a wide sheet its fields share rows: see
+  [Responsive forms](responsive-forms.md#calendar-pilot-cp4).
 - Calendar, Calendar Tag and Location are `FormField`s with visible labels.
   The Personal and shared calendar notes are the Calendar field's hint.
 - Reminder, Repeat, the recurrence end and Notes sit in the "Reminder, repeat
