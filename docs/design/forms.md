@@ -8,10 +8,9 @@ forms use these primitives by default. Calendar Copy Event
 (`apps/web/app/calendar/copy-event-sheet.tsx`) is the reference
 implementation.
 
-Text size in sheets, sheet sizes and the wide layout are in
-[Responsive forms](responsive-forms.md). New forms and dialogs choose a size.
-Existing ones outside Calendar's event sheets keep none until the Owner has
-accepted that pilot on devices.
+Every sheet has a size, and a wide layout where it helps. The rules are in
+[Responsive sheets](../engineering/frontend-standards.md#responsive-sheets);
+the sizes in use are in [Responsive forms](responsive-forms.md).
 
 ## The primitives
 
@@ -39,7 +38,7 @@ accepted that pilot on devices.
    Cancel in the footer, and `busy` while saving so no dismissal path
    orphans the save. Give it a `size` by its content: `compact` for a
    question, `standard` for an ordinary form, `wide` for a long form whose
-   fields share rows ([how to choose](responsive-forms.md#sheet-sizes-cp3)).
+   fields share rows ([how to choose](../engineering/frontend-standards.md#responsive-sheets)).
    On a page, use a `FormLayout` card.
 2. **Fields.** Every control sits in a `FormField` with a visible label,
    help text as its `hint`, and its check as its `error`. Group related
@@ -173,7 +172,7 @@ is the full-size example:
   time in a `FormRow`.
 - People is a `FormSection` around the shared member rows.
 - In a wide sheet its fields share rows: see
-  [Responsive forms](responsive-forms.md#calendar-pilot-cp4).
+  [Responsive forms](responsive-forms.md#calendar-the-reference).
 - Calendar, Calendar Tag and Location are `FormField`s with visible labels.
   The Personal and shared calendar notes are the Calendar field's hint.
 - Reminder, Repeat, the recurrence end and Notes sit in the "Reminder, repeat
@@ -485,9 +484,8 @@ advisory, so add one only with a reason and a plan to remove it.
 
 The consumer app presents forms as bottom sheets; `FormSheet` is that
 presentation. A sheet given a `size` becomes a centred dialog on a desktop
-([Responsive forms](responsive-forms.md#sheet-sizes-cp3)). This is the
-standard for new forms and dialogs. Do not give another module's existing sheet
-a `size` until the Owner has accepted the Calendar pilot on devices.
+([Responsive forms](responsive-forms.md#sheet-sizes)). This is the
+standard for every form, dialog, menu and picker.
 
 `FormSheet` behaviour, from the shared `BottomSheet`:
 
@@ -637,6 +635,14 @@ a `size` until the Owner has accepted the Calendar pilot on devices.
     - New Calendar Tag filled with its colour picker open;
     - the Members invitation with an invalid email. This state also checks
       that the Family access checkbox keeps its size.
+  - Menus, pickers, confirmations and details that no form section opens, in
+    the `popups` section: opened and measured only, with the same fixtures. It
+    covers Calendar, Nudges, Profile, notifications, Meal Plans, Lists,
+    Wishlists, Budget and Driveway.
+- Create actions are found by the shell's one primary action button
+  (`.consumer-primary-action`). If that control changes, change the audit with
+  it: for a time the audit looked for a retired button and left 61 states
+  untested.
 - Each route is measured after its first requests settle (network idle,
   capped at 5 seconds), so a slow page is not measured as its loading
   screen.

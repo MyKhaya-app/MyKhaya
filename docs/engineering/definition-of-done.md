@@ -31,6 +31,6 @@ regression or safe-area/bottom-navigation overlap. Physical iPhone verification
 is required where the native shell can be affected. A wide-screen-only change
 must explicitly confirm that the protected mobile/native baseline is unchanged.
 
-A new consumer form or dialog in a sheet also follows the
-[responsive sheet standard](frontend-standards.md#responsive-sheets): a `size`
-chosen by its content, one column on phones, and checked with enlarged text.
+Every consumer form, dialog, menu or picker in a sheet meets the mandatory
+[responsive sheet standard](frontend-standards.md#responsive-sheets), including
+its acceptance steps: audited states, unchanged phones, and real devices.

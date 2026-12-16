@@ -57,41 +57,59 @@ Each of these is a device check in the list below.
      afterwards.
 4. Delete every disposable record when you finish.
 
-## Form text size and wide layout
+## Sheets and forms
 
-For CP2 to CP4 of [Responsive forms](../design/responsive-forms.md). Use the
-synthetic test account, on Add event and then Edit event.
+For [Responsive sheets](frontend-standards.md#responsive-sheets). Use the
+synthetic test account: screenshots show member names. Note the device's Text
+Size and Display Zoom settings.
 
-**Text size, on every device and orientation:**
+**Release check for the responsive sheets (CP5 and CP6).** Do each row with the
+keyboard closed and then open, and write down anything that differs.
 
-- [ ] Wide and narrow labels are the same size, and smaller than the title.
-- [ ] With a larger system text size (Android), or a larger page text size in
-      Safari, the form's text still grows, nothing is cut off, and at the
-      largest sizes the form returns to one column.
+| Device | Expect |
+|---|---|
+| iPhone portrait and landscape | One column, as before. Text the same size as before, or smaller in landscape |
+| Duo outer screen | One column, as before |
+| Duo inner screen | Menus small, ordinary forms medium, long forms wide with fields side by side |
+| iPad portrait and landscape | As the Duo inner screen. Split view and Stage Manager follow the window |
+| Android phone | One column, as before |
+| Android tablet | As the iPad. Opening the keyboard does not change the layout |
+| Desktop browser, wide and narrow | Centred dialogs; bottom sheets below 760px |
 
-**Layout:**
+**On each of them:**
 
-- [ ] iPhone portrait and landscape, and the Duo's outer screen: one column,
-      as before.
-- [ ] Duo inner screen and iPad portrait: date and times on one row, two people
-      per row, Calendar beside Calendar Tag.
-- [ ] iPad landscape: also When beside People.
-- [ ] iPad split view and Stage Manager: one column when narrow, and the layout
-      follows as the window is resized.
-- [ ] Opening an event and pressing **Edit**, then **Cancel**: the sheet does not
-      move or change size, and its text does not change size.
-- [ ] An event's details: one column on phones; on wider screens two people per
-      row and the short facts side by side.
-- [ ] A very long member name shows in full in People, and its tick box stays in
-      line.
-- [ ] Folding, unfolding and rotating with an unsaved draft keep every value.
-- [ ] Opening the keyboard does not change the layout, and Save and Cancel stay
-      above it.
-- [ ] Location suggestions are visible, scroll and can be chosen above the
-      keyboard.
-- [ ] Desktop browser: a centred dialog; Tab follows the reading order and
-      Escape closes it.
-- [ ] Classic and Christmas themes.
+- [ ] Wide and narrow labels are the same size, and smaller than the sheet's
+      title.
+- [ ] Save and Cancel stay above the keyboard, and nothing is under a status bar
+      or the home indicator.
+- [ ] Rotating, folding and resizing with an unsaved draft keep every value.
+- [ ] Closing with Cancel, the close button, Escape and the Android back button
+      all work.
+
+**Once each:**
+
+- [ ] Text: largest system text size on Android, page text size in Safari, and
+      200% zoom on a desktop. Text grows, nothing is cut off, and the form
+      returns to one column when it needs to.
+- [ ] Themes: one form and one menu in Classic and in Christmas.
+- [ ] Notifications tray on the Duo's inner screen and on an iPhone in
+      landscape: the Close button is clear of the status column and the sensors,
+      and can be tapped (RD-04 in [test debt](test-debt.md)). On an iPad and a
+      desktop it is under its bell, as before.
+- [ ] About has no "Keyboard readings" row.
+
+**One form from each module:**
+
+- [ ] Calendar: open an event, press **Edit**, then **Cancel**. The sheet does
+      not move or change size. Location suggestions show above the keyboard. A
+      very long member name shows in full.
+- [ ] Nudges: New reminder and New routine.
+- [ ] Meal Plans: a saved meal, its Edit, and Add meal.
+- [ ] Lists and Wishlists: New list, Add item, and one actions menu.
+- [ ] Budget: an income source, and the Add menu.
+- [ ] Driveway: Add reminder, and Remove vehicle (cancel it).
+- [ ] Members and Profile: the invitation form (do not send it), and Change
+      photo.
 
 ## Presentations to cover
 

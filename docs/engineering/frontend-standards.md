@@ -40,23 +40,96 @@ its parent at every width, including WebKit's native date/time controls. See
 
 ### Responsive sheets
 
-The standard for every new consumer form or dialog in a sheet. Details and
-examples: [Responsive forms](../design/responsive-forms.md).
+**Mandatory** for every consumer form, dialog, menu and picker shown in a sheet.
+`size` is a required property of `FormSheet` and `BottomSheet`, so a sheet
+without one fails the type check. Which size each sheet has, the measurements
+and the reasons are in [Responsive forms](../design/responsive-forms.md).
+The Platform Control Centre is not covered.
 
-- **Size.** Give the sheet a `size` by its content: `compact` for a question or
-  confirmation, `standard` for an ordinary form, `wide` for a long form whose
-  fields share rows.
-- **Phone first.** Build the one-column form, then mark the rows that a wide
-  sheet may put side by side with `whenRoomy`. On a phone, in either
-  orientation, a size changes nothing.
-- **Width, not device.** Layout follows the sheet's own width. No device names,
-  user-agent checks or per-module breakpoints.
-- **Text.** A sheet is drawn at its stylesheet text sizes at every width. Do not
-  add `text-size-adjust` elsewhere, and never set it to `none`. Enlarged text
-  and browser zoom must keep working, and return the form to one column when it
-  no longer fits.
-- **Existing sheets** outside Calendar's event sheets keep no `size` until the
-  Owner has accepted the Calendar pilot on devices.
+**Size.** Choose by what the sheet holds, never by device. If unsure between
+two, take the smaller.
+
+| `size` | Widest | Use it for |
+|---|---|---|
+| `compact` | 30rem (450px) | A question, confirmation, menu or picker, or a form of one or two short fields |
+| `standard` | 44rem (660px) | An ordinary form, a list to manage, or the details of one thing |
+| `wide` | 68rem (1,020px) | A form that is long enough to scroll on a tablet and has fields that can share rows |
+
+- Views that replace each other in one sheet, or that one action moves between
+  (details and Edit, a form and its result), use the same size.
+- `size={null}` is only for the notifications tray, which hangs from its bell.
+  A test allows no other.
+
+**Mobile first.**
+
+- Build the one-column phone form first. It is the protected baseline, in
+  portrait and landscape: a size must change nothing on a phone.
+- Use `fullHeight` only for a form that fills a phone. Use
+  `fullHeight="phone"` when it is short once it is wide, so that a large screen
+  shows no empty half.
+
+**Columns.**
+
+- Put fields side by side with `FormRow whenRoomy`. It does nothing until the
+  sheet is roomy: at least 40rem wide, and 66 characters wide in the person's
+  own text size.
+- Pair fields that belong together. Keep titles, locations and long text full
+  width, and start and end times beside each other.
+- Give `minColumnWidth` for what the row holds (see
+  [Grouping fields](../design/forms.md#grouping-fields)), so that it stacks
+  before anything is cut off.
+- Never change the order of fields to fill a gap. Reading order, Tab order and
+  the order in the markup are the same.
+- Do not widen a single column: use a smaller size instead.
+
+**Tablets, foldables and desktop.**
+
+- Layout follows the sheet's own width. No device names, user-agent checks or
+  per-module breakpoints.
+- Rotating, folding, unfolding, split screen and resizing must keep every typed
+  value and the focused field. Change the layout with CSS, never by rendering a
+  different form.
+- On touch screens a sheet stays at the bottom. With a mouse and room around it,
+  it is a centred dialog. Do not build a separate desktop dialog.
+
+**Text and spacing.**
+
+- A sheet is drawn at its stylesheet text sizes at every width; only its title
+  grows, from 15.75px to 18px, when it is roomy.
+- Do not add `text-size-adjust` elsewhere, and never set it to `none`.
+- Text fields are at least 16px on touch screens, so that iOS does not zoom.
+- Use the shared spacing: 1rem between sections, 0.75rem between fields, 1.25rem
+  between columns. Do not set a form's own gaps.
+
+**Keyboard and safe areas.**
+
+- `BottomSheet` keeps the footer above the on-screen keyboard and the sheet out
+  of the side safe areas. Do not position anything in a form by the window's
+  height or add your own insets.
+- Opening a keyboard must not change the layout.
+- A sheet is a containment root: do not render a `position: fixed` element, or
+  another sheet, inside it.
+
+**Accessibility.**
+
+- Touch targets are at least 44 by 44px at every width.
+- Enlarged text, up to 200% browser zoom, must keep working: nothing cut off, no
+  sideways scrolling, and back to one column when there is no room.
+- Long names and values wrap. They are never cut off without another way to
+  read them.
+- Focus stays in the sheet, Escape and the Android back button close it, and
+  Cancel is in the footer.
+
+**Acceptance.** A new or changed sheet is done when:
+
+1. its states are in the responsive audit, or in its **popups** section for a
+   menu or confirmation, and pass at all 11 sizes;
+2. phone screenshots match the previous release, or the Owner has approved the
+   difference;
+3. it has been checked on real devices with the
+   [acceptance checklist](native-ui-acceptance.md#sheets-and-forms): a standard
+   iPhone in both orientations, both Duo screens, an iPad in both orientations,
+   and an Android phone. A browser result is never recorded as a device result.
 
 The production build drops vendor prefixes it thinks are out of date, including
 ones iOS still needs. After adding one, check the built CSS, not only the
