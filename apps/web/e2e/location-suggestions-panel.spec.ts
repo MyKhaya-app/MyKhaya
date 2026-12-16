@@ -908,6 +908,12 @@ test.describe("form readings", () => {
       expect(box.x + box.width).toBeLessThanOrEqual(screen.width);
       expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
       await page.screenshot({ path: `test-results/location-panel/form-readings-${screen.name}-${test.info().project.name}.png` });
+      // The comparison can be tapped and hides none of the lines.
+      const compare = (await page.locator("[data-compare-text]").boundingBox())!;
+      expect(compare.height).toBeGreaterThanOrEqual(44);
+      expect(compare.x >= box.x + box.width || compare.x + compare.width <= box.x || compare.y >= box.y + box.height).toBe(true);
+      expect(compare.x).toBeGreaterThanOrEqual(0);
+      expect(compare.y + compare.height).toBeLessThanOrEqual(screen.height);
       // It covers the Close button and must not block it.
       await sheet.getByRole("button", { name: "Close dialog" }).tap();
       await expect(shown(page)).toHaveCount(0);
@@ -950,6 +956,72 @@ test.describe("form readings", () => {
     await expect(shown(page)).toContainText(/label +w\d+ css 16\.5/);
     await expect(shown(page)).toContainText(/sheet x1\.25 page x1\.25\s*web view seems to enlarge text/);
   });
+});
+
+// CP1 of docs/design/responsive-forms.md. Chromium enlarges text only when
+// told to, so this proves the switch, not what an iPhone or iPad does.
+test.describe("comparing text sizes", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  const sizes = (page: Page) => page.evaluate(() => {
+    const size = (selector: string) => Number.parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize);
+    return {
+      root: size("html"), title: size("#sheet-title"), label: size(".form-field-label"),
+      name: size("[data-anchored-panel] [role=option]:last-child strong"),
+      detail: size("[data-anchored-panel] [role=option]:last-child span"),
+    };
+  });
+
+  for (const screen of [{ width: 393, height: 852 }, { width: 951, height: 740 }]) {
+    test(`keeps the draft, the focus and the suggestions, ${screen.width}x${screen.height}`, async ({ page }, info) => {
+      await page.setViewportSize(screen);
+      await page.addInitScript(() => localStorage.setItem("mykhaya.dev.keyboard-readings", "1"));
+      const { searches } = await mock(page);
+      const sheet = await openAdd(page);
+      await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 125% }" });
+      await sheet.getByRole("combobox", { name: "Title" }).fill("My draft");
+      const input = sheet.getByRole("combobox", { name: "Location" });
+      await input.tap();
+      await keyboard(page, 330);
+      await input.pressSequentially("river");
+      await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+      const before = await sizes(page);
+      const searched = searches.length;
+      const compare = page.locator("[data-compare-text]");
+      await expect(compare).toHaveText("Compare text: off");
+
+      await compare.tap();
+      await expect(compare).toHaveText("Compare text: 100%");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("river");
+      await expect(sheet.getByRole("combobox", { name: "Title" })).toHaveValue("My draft");
+      await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+      if (info.project.name === "chromium") {
+        for (const shown of ["[data-form-readings]", "[data-keyboard-readings]"]) {
+          await expect(page.locator(shown)).toContainText(/text adjust 100%/);
+          await expect(page.locator(shown)).toContainText(/(sheet|panel) x1\.00 page x1\.25/);
+        }
+        const during = await sizes(page);
+        expect(during.title).toBeCloseTo(15.75, 1);
+        expect(during.label).toBeCloseTo(13.2, 1);
+        expect(during.name).toBeCloseTo(15, 1);
+        expect(during.detail).toBeCloseTo(12.2, 1);
+        expect(during.root).toBe(before.root);
+      }
+      await page.screenshot({ path: `test-results/location-panel/compare-${screen.width}-${info.project.name}.png` });
+
+      await compare.tap();
+      await expect(compare).toHaveText("Compare text: off");
+      expect(await sizes(page)).toEqual(before);
+      await expect(input).toBeFocused();
+      expect(searches.length).toBe(searched);
+
+      // Never carried over to the next form.
+      await compare.tap();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(compare).toHaveCount(0);
+    });
+  }
 });
 
 // Looking must not change what is looked at.

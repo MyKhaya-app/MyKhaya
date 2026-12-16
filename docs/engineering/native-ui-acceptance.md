@@ -74,11 +74,15 @@ suggestions.
    second screenshot. It shows both sets of readings, with the keyboard open.
    A screenshot also shows the form, including member names: use the synthetic
    test account.
-5. Repeat on each screen being compared, with the same text: for the Duo the
+5. Tap **Compare text** so that it reads `100%`, and take a third screenshot.
+   What you typed, the keyboard and the suggestions should stay. Close the
+   keyboard, scroll to the top and take a fourth, to compare with the first.
+   Tap it again and check that the text goes back.
+6. Repeat on each screen being compared, with the same text: for the Duo the
    outer and the inner screen, for an iPad portrait and landscape, and a
-   standard iPhone.
-6. Note the device's Text Size and Display Zoom settings with the result.
-7. Turn **Keyboard readings** off.
+   standard iPhone in portrait and landscape.
+7. Note the device's Text Size and Display Zoom settings with the result.
+8. Turn **Keyboard readings** off.
 
 ## Presentations to cover
 

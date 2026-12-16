@@ -1594,7 +1594,7 @@ The DEV readings in §21.22 are for collecting that evidence.
 
 #### 21.22 DEV readings: text size and scaling (Owner approved, 15 December 2026)
 
-**Status:** implemented and validated locally. The Owner approved pushing it to `dev` on 15 December 2026, as its own commit. Not deployed. No physical device has been read yet, so the cause of the large text on the Duo and iPad is still unknown.
+**Status:** implemented and validated locally. The Owner approved pushing it to `dev` on 15 December 2026, as its own commit. Not deployed. Device readings have since been taken on the Duo's inner screen and show that the web view enlarges text: see [Responsive forms](../design/responsive-forms.md#cause).
 
 **Purpose:** evidence for the separate text-size investigation (§21.21). This adds measurements only. It changes no typography and fixes nothing.
 
@@ -1629,4 +1629,4 @@ The "Keyboard readings" switch (§21.19) now also shows the lines below, in two 
 
 How to collect them: [Native UI acceptance checklist](../engineering/native-ui-acceptance.md#text-size-readings-development-builds).
 
-**Extended, 16 December 2026:** the same switch now also measures any open form sheet, without the suggestions or the keyboard. That belongs to a separate workstream: [Responsive forms](../design/responsive-forms.md). The location readings above are unchanged.
+**Extended, 16 December 2026:** the same switch now also measures any open form sheet, without the suggestions or the keyboard. That belongs to a separate workstream: [Responsive forms](../design/responsive-forms.md). The location readings above gain one line, `text adjust`, and their sample now sits inside the sheet, so that both follow that workstream's "Compare text" button.
