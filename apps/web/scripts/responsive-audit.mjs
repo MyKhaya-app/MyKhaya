@@ -235,10 +235,21 @@ async function authenticate(page) {
   const email = auditEnv.E2E_EMAIL;
   const password = auditEnv.E2E_PASSWORD;
   if (!email || !password) return { ok: false, reason: "E2E_EMAIL and E2E_PASSWORD are not configured" };
-  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 30000 });
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  // Two things can stop a sign-in when several jobs start at once. Pressed
+  // before the page is interactive, the button sends nothing. And the API limits
+  // how often an account may sign in: when refused, wait as a person would have
+  // to. Either way, start again from a fresh page.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    const answer = page.waitForResponse((response) => response.url().endsWith("/auth/login"), { timeout: 10000 }).catch(() => null);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const status = (await answer)?.status();
+    if (status === 429) await page.waitForTimeout(65000);
+    else if (status) break;
+  }
   // Wait for where sign-in lands rather than a fixed delay: with several
   // browsers running at once, the redirect can take longer than a second.
   await page.waitForURL(/\/(home|onboarding|mfa)(?:[/?]|$)/, { timeout: 30000 }).catch(() => {});
@@ -304,10 +315,12 @@ async function auditRouteOnce(page, route, viewport, authenticated) {
   // The route's primary create sheet, opened in this viewport and measured in
   // its interactive state. Nothing is submitted.
   if (!authenticated || publicRoutes.includes(route)) return;
-  const trigger = page.locator("button.rr-fab, button.calendar-fab").first();
+  const trigger = page.locator(PRIMARY_ACTION).first();
   if (!(await trigger.count()) || !(await trigger.isVisible())) return;
   await trigger.click({ timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(350);
+  // Some create actions are pages of their own (Add vehicle), audited as routes.
+  if (new URL(page.url()).pathname !== route) return;
   const sheet = page.locator(".bottom-sheet").last();
   if (!(await sheet.count()) || !(await sheet.isVisible())) {
     sheetResults.push({ route, viewport: viewport.name, result: "NOT TESTED", issues: ["Create action did not open a sheet"] });
@@ -375,7 +388,7 @@ async function auditEventEditor(page) {
       await page.waitForTimeout(700);
       const issues = [];
       if (state === "add") {
-        const add = page.locator("button.calendar-fab:visible, button.calendar-add-desktop:visible").first();
+        const add = page.locator(`${PRIMARY_ACTION}, button.calendar-add-desktop:visible`).first();
         if (!(await add.count())) {
           editorResults.push({ viewport: viewport.name, state, result: "NOT TESTED", issues: ["No visible Add event action"] });
           continue;
@@ -420,6 +433,9 @@ async function auditEventEditor(page) {
   return editorResults;
 }
 
+// The module's one create action, drawn by the shell's ConsumerActionDock.
+const PRIMARY_ACTION = "button.consumer-primary-action:visible";
+
 const LONG_TEXT = "Bring the green recycling box and the garden waste bin to the kerb, then check the side gate is latched so the collection crew can get through without ringing the bell.";
 
 // The Routines & Reminders editors and the Settings forms on the shared form
@@ -429,7 +445,7 @@ const LONG_TEXT = "Bring the green recycling box and the garden waste bin to the
 async function auditNudgeForms(page) {
   const nudgeResults = [];
   const openEditor = async (kind) => {
-    await page.locator("button.rr-fab").click({ timeout: 3000 });
+    await page.locator(PRIMARY_ACTION).click({ timeout: 3000 });
     await page.getByRole("button", { name: `New ${kind}`, exact: true }).click({ timeout: 3000 });
     await page.waitForTimeout(350);
   };
@@ -491,7 +507,7 @@ async function auditNudgeForms(page) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto(`${BASE}/settings/routines-reminders`, { waitUntil: "domcontentloaded", timeout: 30000 });
       await applyInsets(page, viewport);
-      await page.locator("button.rr-fab").waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      await page.locator(PRIMARY_ACTION).waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(500);
       const issues = [];
       const sheet = () => page.locator(".bottom-sheet").last();
@@ -527,7 +543,7 @@ async function auditNudgeForms(page) {
         if ((await page.getByLabel("Custom time", { exact: true }).count()) !== 2) issues.push("Both Custom time fields should be shown");
       }],
       ["/settings/profile", "profile birthday editor", async (issues) => {
-        await page.locator(".profile-detail-value").getByRole("button", { name: "Edit" }).click({ timeout: 5000 });
+        await page.locator(".profile-detail-value").getByRole("button", { name: "Edit", exact: true }).click({ timeout: 5000 });
         await page.getByLabel("Month", { exact: true }).waitFor({ timeout: 5000 }).catch(() => {});
         await requireLabels(page, ["Month", "Day"], issues);
       }],
@@ -1273,7 +1289,7 @@ async function auditHomeModuleForms(page) {
   };
   const openMealChoice = async (choice) => {
     await openMealsTab();
-    await page.locator("button.rr-fab").click({ timeout: 8000 });
+    await page.locator(PRIMARY_ACTION).click({ timeout: 8000 });
     await settle();
     await sheet().getByRole("button", { name: choice }).click({ timeout: 3000 });
     await settle();
@@ -1386,7 +1402,7 @@ async function auditHomeModuleForms(page) {
       await requireInvalid([["Name", sheet().getByLabel("Name", { exact: true })], ["Email", sheet().getByLabel(/^Email/)]], issues);
     }],
     "new list validation": ["/lists", async (issues) => {
-      await page.locator("button.rr-fab").click({ timeout: 8000 });
+      await page.locator(PRIMARY_ACTION).click({ timeout: 8000 });
       await settle();
       await sheet().getByRole("button", { name: "Create list", exact: true }).click();
       await requireInvalid([["List name", sheet().getByLabel("List name", { exact: true })]], issues);
@@ -1394,7 +1410,7 @@ async function auditHomeModuleForms(page) {
     "new template sections": ["/lists", async (issues) => {
       await page.getByRole("button", { name: "Templates" }).first().click({ timeout: 8000 });
       await settle();
-      await page.locator("button.rr-fab").click({ timeout: 8000 });
+      await page.locator(PRIMARY_ACTION).click({ timeout: 8000 });
       await settle();
       await sheet().getByLabel("Template name", { exact: true }).fill("Audit fixture — Template with several long section names");
       for (let index = 0; index < 2; index += 1) await sheet().getByRole("button", { name: "Add section" }).click();
@@ -1460,6 +1476,86 @@ async function auditHomeModuleForms(page) {
     await unrouteHomeModules(page.context());
   }
   return moduleResults;
+}
+
+// The small sheets no other section opens: menus, pickers, confirmations and
+// details. Each is only opened and measured, on the same fixtures as the forms,
+// and any write is rejected in the browser.
+async function auditPopups(page) {
+  const popupResults = [];
+  const sheet = () => page.locator(".bottom-sheet").last();
+  const press = (name, options = {}) => page.getByRole("button", { name, ...options }).first().click({ timeout: 8000 });
+  const inSheet = (name) => sheet().getByRole("button", { name }).first().click({ timeout: 5000 });
+  const primary = () => page.locator(PRIMARY_ACTION).first().click({ timeout: 8000 });
+  const listUrl = `/lists/${P2E_IDS.list}`;
+  const wishlistUrl = `/wish-lists/${P2E_IDS.wishlist}`;
+  const meals = async () => { await page.getByRole("tab", { name: "Meals" }).click({ timeout: 8000 }); await page.waitForTimeout(400); };
+  const groups = [
+    [() => {}, () => {}, {
+      "calendar day or event": ["/calendar", () => page.locator(".month-event:visible, .event-row:visible").first().click({ timeout: 8000 })],
+      "calendars": ["/calendar", () => press("Calendars", { exact: true })],
+      "nudges add menu": ["/settings/routines-reminders", primary],
+      "nudges manage categories": ["/settings/routines-reminders", async () => {
+        await page.getByRole("tab", { name: "To-dos" }).or(page.getByRole("button", { name: "To-dos", exact: true })).first().click({ timeout: 8000 });
+        await press("Manage categories", { exact: true });
+      }],
+      "profile photo": ["/settings/profile", () => press(/(Add|Change).*photo/)],
+      "notifications": ["/home", () => press(/^Notifications/)],
+    }],
+    [routeHomeModules, unrouteHomeModules, {
+      "meal choice": ["/meal-plans", async () => { await meals(); await primary(); }],
+      "planned meal details": ["/meal-plans", () => press(new RegExp(P2E_NAMES.entry.slice(0, 30)))],
+      "saved meal details": ["/meal-plans", async () => {
+        await meals();
+        await press(new RegExp(`^${P2E_NAMES.meal.slice(0, 30)}`));
+        await sheet().getByRole("button", { name: "Plan this meal" }).waitFor({ timeout: 8000 });
+      }],
+      "saved meal actions": ["/meal-plans", async () => { await meals(); await press(/^More actions for/); }],
+      "list row actions": ["/lists", () => press(/^More actions for/)],
+      "list actions": [listUrl, () => press("List actions", { exact: true })],
+      "wishlist actions": [wishlistUrl, () => press("Wishlist actions", { exact: true })],
+    }],
+    [routeBudget, (context) => context.unrouteAll({ behavior: "ignoreErrors" }), {
+      "budget add menu": ["/budget", () => press("Add Budget item", { exact: true })],
+      "planned item details": [`/budget/categories/${BUDGET_CATEGORY_ID}`, () => press(/Mortgage — Nationwide/)],
+      "currency": ["/budget/settings", () => press(/Currency/)],
+    }],
+    [(context, owners) => routeDriveway(context, { enabled: true, ...owners }), unrouteDriveway, {
+      "remove vehicle": [`/driveway/${AUDIT_VEHICLE_ID}`, async () => { await page.getByRole("tab", { name: "Details" }).click({ timeout: 8000 }); await press("Remove vehicle", { exact: true }); }],
+      "vehicle photo": [`/driveway/${AUDIT_VEHICLE_ID}`, () => press("Change vehicle photo", { exact: true })],
+    }],
+  ];
+  await page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded", timeout: 30000 });
+  const owners = await drivewayFixtureOwners(page);
+  for (const [route, unroute, states] of groups) {
+    if (!owners) {
+      for (const viewport of viewports) for (const state of Object.keys(states)) popupResults.push({ viewport: viewport.name, state, result: "NOT TESTED", issues: ["The account's Home could not be read for the fixtures"] });
+      continue;
+    }
+    await route(page.context(), owners);
+    try {
+      for (const viewport of viewports) {
+        for (const [state, [url, open]] of Object.entries(states)) {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          await page.goto(`${BASE}${url}`, { waitUntil: "domcontentloaded", timeout: 30000 });
+          await applyInsets(page, viewport);
+          await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+          const problem = await Promise.resolve(open()).then(() => null, (error) => error.message.split("\n")[0]);
+          await page.waitForTimeout(350);
+          if (problem || !(await sheet().count())) {
+            popupResults.push({ viewport: viewport.name, state, result: "NOT TESTED", issues: [problem ?? "No sheet opened"] });
+            continue;
+          }
+          const layout = await inspectLayout(page, viewport, true);
+          const screenshot = await capture(page, `popup-${state}`, viewport, `popup-${state}`);
+          popupResults.push({ viewport: viewport.name, state, result: layout.issues.length ? "FAIL" : "PASS", issues: layout.issues.map(issueText), screenshot, details: layout.issues.slice(0, 40) });
+        }
+      }
+    } finally {
+      await unroute(page.context());
+    }
+  }
+  return popupResults;
 }
 
 // The Calendar toolbar (Phase 3): month navigation on one row, then the
@@ -1973,11 +2069,11 @@ async function auditCopyEventAt(page, viewport, copyResults) {
   await page.keyboard.press("Escape").catch(() => {});
 }
 
-async function writeReport(auth, { copyResults, editorResults, nudgeResults, drivewayResults, drivewayDisabledResults, budgetResults, moduleResults, remainingResults, toolbarResults, signInResults }, run) {
+async function writeReport(auth, { copyResults, editorResults, nudgeResults, drivewayResults, drivewayDisabledResults, budgetResults, moduleResults, remainingResults, popupResults, toolbarResults, signInResults }, run) {
   for (const entry of results) {
     if (entry.details?.length) entry.issues.push(`DOM details: ${JSON.stringify(entry.details)}`);
   }
-  for (const entry of [...copyResults, ...editorResults, ...nudgeResults, ...drivewayResults, ...drivewayDisabledResults, ...budgetResults, ...moduleResults, ...remainingResults, ...toolbarResults, ...signInResults, ...sheetResults]) {
+  for (const entry of [...copyResults, ...editorResults, ...nudgeResults, ...drivewayResults, ...drivewayDisabledResults, ...budgetResults, ...moduleResults, ...remainingResults, ...popupResults, ...toolbarResults, ...signInResults, ...sheetResults]) {
     if (entry.details?.length) entry.issues.push(`DOM details: ${JSON.stringify(entry.details)}`);
   }
   const rows = results.map((entry) => `<tr class="${entry.result.toLowerCase()}"><td>${escapeHtml(entry.route)}</td><td>${escapeHtml(entry.viewport)}</td><td>${entry.status ?? ""}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="${escapeHtml(entry.route)} ${escapeHtml(entry.viewport)}">` : ""}</td></tr>`).join("\n");
@@ -1989,10 +2085,11 @@ async function writeReport(auth, { copyResults, editorResults, nudgeResults, dri
   const budgetRows = budgetResults.map((entry) => `<tr class="${entry.result.toLowerCase().replaceAll(" ", "-")}"><td>${escapeHtml(entry.state)}</td><td>${escapeHtml(entry.viewport)}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="${escapeHtml(entry.state)} ${escapeHtml(entry.viewport)}">` : ""}</td></tr>`).join("\n");
   const moduleRows = moduleResults.map((entry) => `<tr class="${entry.result.toLowerCase().replaceAll(" ", "-")}"><td>${escapeHtml(entry.state)}</td><td>${escapeHtml(entry.viewport)}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="${escapeHtml(entry.state)} ${escapeHtml(entry.viewport)}">` : ""}</td></tr>`).join("\n");
   const remainingRows = remainingResults.map((entry) => `<tr class="${entry.result.toLowerCase().replaceAll(" ", "-")}"><td>${escapeHtml(entry.state)}</td><td>${escapeHtml(entry.viewport)}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="${escapeHtml(entry.state)} ${escapeHtml(entry.viewport)}">` : ""}</td></tr>`).join("\n");
+  const popupRows = popupResults.map((entry) => `<tr class="${entry.result.toLowerCase().replaceAll(" ", "-")}"><td>${escapeHtml(entry.state)}</td><td>${escapeHtml(entry.viewport)}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="${escapeHtml(entry.state)} ${escapeHtml(entry.viewport)}">` : ""}</td></tr>`).join("\n");
   const toolbarRows = toolbarResults.map((entry) => `<tr class="${entry.result.toLowerCase().replaceAll(" ", "-")}"><td>${escapeHtml(entry.state)}</td><td>${escapeHtml(entry.viewport)}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="Calendar toolbar ${escapeHtml(entry.state)} ${escapeHtml(entry.viewport)}">` : ""}</td></tr>`).join("\n");
   const signInRows = signInResults.map((entry) => `<tr class="${entry.result.toLowerCase().replaceAll(" ", "-")}"><td>${escapeHtml(entry.state)}</td><td>${escapeHtml(entry.viewport)}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="${escapeHtml(entry.state)} ${escapeHtml(entry.viewport)}">` : ""}</td></tr>`).join("\n");
   const sheetRows = sheetResults.map((entry) => `<tr class="${entry.result.toLowerCase().replaceAll(" ", "-")}"><td>${escapeHtml(entry.route)}</td><td>${escapeHtml(entry.title ?? "")}</td><td>${escapeHtml(entry.viewport)}</td><td>${escapeHtml(entry.result)}</td><td>${entry.issues.map(escapeHtml).join("<br>") || "—"}</td><td>${entry.screenshot ? `<img src="${escapeHtml(entry.screenshot)}" loading="lazy" alt="">` : ""}</td></tr>`).join("\n");
-  const html = `<!doctype html><meta charset="utf-8"><title>MyKhaya Responsive Audit</title><style>body{font:14px system-ui;margin:24px;color:#24312d}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #d8ded8;padding:8px;vertical-align:top;text-align:left}.pass{background:#edf7ed}.fail{background:#fff0ed}.blocked,.not-tested{background:#fff8df}img{display:block;max-width:320px;max-height:420px;border:1px solid #d8ded8}code{background:#f3f4f1;padding:2px 4px}summary{cursor:pointer}</style><h1>MyKhaya Responsive Audit</h1><p>Mode: <strong>${run.modeName === "FULL" ? "FULL — release evidence" : `${run.modeName} — development feedback, not release evidence`}</strong>${run.jobs > 1 ? ` (${run.jobs} parallel jobs)` : ""}. Viewports: ${escapeHtml(run.viewports.join(", "))}. Sections: ${escapeHtml(run.sections.join(", "))}.${run.routeCount !== null ? ` Routes: ${run.routeCount}.` : ""} Duration: ${escapeHtml(run.duration)}.</p><p>Base URL: <code>${escapeHtml(BASE)}</code></p><p>Authentication: <strong>${auth.ok ? "PASS" : `BLOCKED — ${escapeHtml(auth.reason)}`}</strong></p>${run.blockedSections.length ? `<p><strong>Sections not run (BLOCKED):</strong></p><ul>${run.blockedSections.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}<h2>Routes</h2><table><thead><tr><th>Route</th><th>Viewport</th><th>Status</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${rows}</tbody></table><h2>Create sheets</h2><table><thead><tr><th>Route</th><th>Sheet</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${sheetRows || `<tr><td colspan="6">No create sheets opened</td></tr>`}</tbody></table><h2>Calendar Copy Event</h2><table><thead><tr><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${copyRows || `<tr><td colspan="4">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Calendar event editor</h2><table><thead><tr><th>Viewport</th><th>State</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${editorRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Routines, Reminders and Settings forms</h2><table><thead><tr><th>Form</th><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${nudgeRows || `<tr><td colspan="6">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Driveway forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${drivewayRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Driveway turned off</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${drivewayDisabledRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Budget forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${budgetRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Meal Plans, Lists and Wishlists forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${moduleRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Help &amp; Support, Calendar sharing, Calendar Tags and Members forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${remainingRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Calendar toolbar</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Toolbar</th></tr></thead><tbody>${toolbarRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Sign-in states</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${signInRows || `<tr><td colspan="5">No results</td></tr>`}</tbody></table><h2>Known defects (advisories)</h2>${run.knownDefects.length ? `<ul>${run.knownDefects.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : "<p>None met.</p>"}<h2>Notes</h2><p>Chromium only. Touch profiles use Chromium touch emulation, not a device. Safe areas are simulated through the --safe-* properties; this is not native WKWebView or physical-device evidence.</p><p>BLOCKED means authentication or required data was unavailable. NOT TESTED means the route rendered but the requested interactive component could not be opened. Screenshots are local artifacts under this audit directory.</p>`;
+  const html = `<!doctype html><meta charset="utf-8"><title>MyKhaya Responsive Audit</title><style>body{font:14px system-ui;margin:24px;color:#24312d}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #d8ded8;padding:8px;vertical-align:top;text-align:left}.pass{background:#edf7ed}.fail{background:#fff0ed}.blocked,.not-tested{background:#fff8df}img{display:block;max-width:320px;max-height:420px;border:1px solid #d8ded8}code{background:#f3f4f1;padding:2px 4px}summary{cursor:pointer}</style><h1>MyKhaya Responsive Audit</h1><p>Mode: <strong>${run.modeName === "FULL" ? "FULL — release evidence" : `${run.modeName} — development feedback, not release evidence`}</strong>${run.jobs > 1 ? ` (${run.jobs} parallel jobs)` : ""}. Viewports: ${escapeHtml(run.viewports.join(", "))}. Sections: ${escapeHtml(run.sections.join(", "))}.${run.routeCount !== null ? ` Routes: ${run.routeCount}.` : ""} Duration: ${escapeHtml(run.duration)}.</p><p>Base URL: <code>${escapeHtml(BASE)}</code></p><p>Authentication: <strong>${auth.ok ? "PASS" : `BLOCKED — ${escapeHtml(auth.reason)}`}</strong></p>${run.blockedSections.length ? `<p><strong>Sections not run (BLOCKED):</strong></p><ul>${run.blockedSections.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}<h2>Routes</h2><table><thead><tr><th>Route</th><th>Viewport</th><th>Status</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${rows}</tbody></table><h2>Create sheets</h2><table><thead><tr><th>Route</th><th>Sheet</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${sheetRows || `<tr><td colspan="6">No create sheets opened</td></tr>`}</tbody></table><h2>Calendar Copy Event</h2><table><thead><tr><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${copyRows || `<tr><td colspan="4">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Calendar event editor</h2><table><thead><tr><th>Viewport</th><th>State</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${editorRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Routines, Reminders and Settings forms</h2><table><thead><tr><th>Form</th><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${nudgeRows || `<tr><td colspan="6">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Driveway forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${drivewayRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Driveway turned off</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${drivewayDisabledRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Budget forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${budgetRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Meal Plans, Lists and Wishlists forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${moduleRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Help &amp; Support, Calendar sharing, Calendar Tags and Members forms</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${remainingRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Menus, pickers and details</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${popupRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Calendar toolbar</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Toolbar</th></tr></thead><tbody>${toolbarRows || `<tr><td colspan="5">${auth.ok ? "No results" : "BLOCKED — authentication unavailable"}</td></tr>`}</tbody></table><h2>Sign-in states</h2><table><thead><tr><th>State</th><th>Viewport</th><th>Result</th><th>Issues</th><th>Screenshot</th></tr></thead><tbody>${signInRows || `<tr><td colspan="5">No results</td></tr>`}</tbody></table><h2>Known defects (advisories)</h2>${run.knownDefects.length ? `<ul>${run.knownDefects.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : "<p>None met.</p>"}<h2>Notes</h2><p>Chromium only. Touch profiles use Chromium touch emulation, not a device. Safe areas are simulated through the --safe-* properties; this is not native WKWebView or physical-device evidence.</p><p>BLOCKED means authentication or required data was unavailable. NOT TESTED means the route rendered but the requested interactive component could not be opened. Screenshots are local artifacts under this audit directory.</p>`;
   await fs.writeFile(path.join(outputDir, "index.html"), html, "utf8");
 }
 
@@ -2007,21 +2104,22 @@ const SIGNED_IN_SECTIONS = {
   budget: auditBudgetForms,
   modules: auditHomeModuleForms,
   remaining: auditRemainingForms,
+  popups: auditPopups,
   toolbar: auditCalendarToolbar,
 };
 const ALL_SECTIONS = ["routes", ...Object.keys(SIGNED_IN_SECTIONS), "signin"];
-const RESULT_KEYS = { copy: "copyResults", editor: "editorResults", nudge: "nudgeResults", driveway: "drivewayResults", "driveway-off": "drivewayDisabledResults", budget: "budgetResults", modules: "moduleResults", remaining: "remainingResults", toolbar: "toolbarResults", signin: "signInResults" };
+const RESULT_KEYS = { copy: "copyResults", editor: "editorResults", nudge: "nudgeResults", driveway: "drivewayResults", "driveway-off": "drivewayDisabledResults", budget: "budgetResults", modules: "moduleResults", remaining: "remainingResults", popups: "popupResults", toolbar: "toolbarResults", signin: "signInResults" };
 
 // Which sections and routes a changed file affects (fast mode, --changed).
 // Anything shared, or not listed, selects everything: a missed dependency
 // must cost time, never coverage.
 const CHANGE_MAP = [
-  [/^apps\/web\/app\/budget\//, ["budget"], ["/budget"]],
-  [/^apps\/web\/app\/(meal-plans|lists|wish-lists)\//, ["modules"], ["/meal-plans", "/lists", "/wish-lists"]],
-  [/^apps\/web\/app\/driveway\//, ["driveway", "driveway-off"], ["/driveway", "/driveway/add"]],
+  [/^apps\/web\/app\/budget\//, ["budget", "popups"], ["/budget"]],
+  [/^apps\/web\/app\/(meal-plans|lists|wish-lists)\//, ["modules", "popups"], ["/meal-plans", "/lists", "/wish-lists"]],
+  [/^apps\/web\/app\/driveway\//, ["driveway", "driveway-off", "popups"], ["/driveway", "/driveway/add"]],
   [/^apps\/web\/app\/calendar\/calendars\//, ["remaining"], ["/calendar/calendars"]],
-  [/^apps\/web\/app\/calendar\//, ["copy", "editor", "toolbar"], ["/calendar", "/calendar/calendars", "/calendar/shared"]],
-  [/^apps\/web\/app\/settings\/(routines|reminders|routines-reminders|notifications|profile)\//, ["nudge"], ["/settings/routines", "/settings/reminders", "/settings/routines-reminders", "/settings/notifications", "/settings/profile"]],
+  [/^apps\/web\/app\/calendar\//, ["copy", "editor", "popups", "toolbar"], ["/calendar", "/calendar/calendars", "/calendar/shared"]],
+  [/^apps\/web\/app\/settings\/(routines|reminders|routines-reminders|notifications|profile)\//, ["nudge", "popups"], ["/settings/routines", "/settings/reminders", "/settings/routines-reminders", "/settings/notifications", "/settings/profile"]],
   [/^apps\/web\/app\/(help-support|settings\/members|settings\/calendar-tags)\//, ["remaining"], ["/help-support", "/settings/members", "/settings/calendar-tags"]],
   [/^apps\/web\/app\/(login|register|forgot-password|reset-password)\//, ["signin"], ["/login", "/login/child", "/register", "/forgot-password", "/reset-password"]],
 ];
@@ -2211,6 +2309,7 @@ console.log(JSON.stringify({
   budgetForms: tally(sectionResults.budgetResults),
   moduleForms: tally(sectionResults.moduleResults),
   remainingForms: tally(sectionResults.remainingResults),
+  popups: tally(sectionResults.popupResults),
   calendarToolbar: tally(sectionResults.toolbarResults),
   signIn: tally(sectionResults.signInResults),
   knownDefects: knownDefects.size,

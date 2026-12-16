@@ -20,7 +20,7 @@ export function ListScopeConfirmation({
   const targetScope = currentScope === "personal" ? "household" : "personal";
   const targetLabel = targetScope === "personal" ? "Personal" : "Household";
   return (
-    <BottomSheet title={`Move to ${targetLabel}?`} onDismiss={onCancel}>
+    <BottomSheet size="compact" title={`Move to ${targetLabel}?`} onDismiss={onCancel}>
       <div className="lists-scope-confirmation">
         <p>
           {targetScope === "personal"

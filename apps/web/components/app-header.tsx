@@ -122,7 +122,7 @@ export function AppHeader({
       )}
 
       {menuOpen && !desktopShellActive && (
-        <BottomSheet title="Profile" onDismiss={() => setMenuOpen(false)}>
+        <BottomSheet size="compact" title="Profile" onDismiss={() => setMenuOpen(false)}>
           <p className="muted" style={{ marginTop: 0 }}>
             {user?.display_name}
             {user?.email && (
@@ -159,7 +159,7 @@ export function AppHeader({
       )}
 
       {switcherOpen && (
-        <BottomSheet title="Switch Home" onDismiss={() => setSwitcherOpen(false)}>
+        <BottomSheet size="compact" title="Switch Home" onDismiss={() => setSwitcherOpen(false)}>
           <nav className="sheet-menu">
             {homes.map((home) => (
               <button

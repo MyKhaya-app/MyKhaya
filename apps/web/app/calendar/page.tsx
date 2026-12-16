@@ -1442,6 +1442,7 @@ function RecurrenceScopeSheet({
         ];
   return (
     <BottomSheet
+      size="compact"
       title={mode === "edit" ? "Apply changes to" : "Delete recurring event"}
       onDismiss={busy ? () => {} : onCancel}
     >
@@ -2562,6 +2563,7 @@ export default function CalendarPage() {
 
         {selectedDay && (
           <BottomSheet
+            size="standard"
             title={displayDate(
               selectedDay,
               { weekday: "long", day: "numeric", month: "long" },
@@ -2616,7 +2618,7 @@ export default function CalendarPage() {
         )}
 
         {calendarSelectorOpen && (
-          <BottomSheet title="Calendars" onDismiss={() => setCalendarSelectorOpen(false)}>
+          <BottomSheet size="standard" title="Calendars" onDismiss={() => setCalendarSelectorOpen(false)}>
             <div className="calendar-visibility-list">
               <div className="calendar-visibility-group">
                 <span className="eyebrow calendar-visibility-heading">My calendars</span>
@@ -2700,7 +2702,7 @@ export default function CalendarPage() {
         )}
 
         {tagSelectorOpen && (
-          <BottomSheet title="Tags" onDismiss={() => setTagSelectorOpen(false)}>
+          <BottomSheet size="standard" title="Tags" onDismiss={() => setTagSelectorOpen(false)}>
             <div className="calendar-visibility-list">
               <div className="calendar-visibility-group">
                 {labels.length === 0 && (

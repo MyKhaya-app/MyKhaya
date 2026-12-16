@@ -912,6 +912,7 @@ function MealEntrySheet({
       .filter((member): member is Member => Boolean(member));
     return (
       <BottomSheet
+        size="standard"
         title={entryTitle(entry)}
         onDismiss={onClose}
         headerAction={
@@ -1046,6 +1047,7 @@ function MealEntrySheet({
 
   return (
     <FormSheet
+      size="standard"
       title={state.mode === "edit" ? "Edit meal" : "Add meal"}
       onDismiss={onClose}
       busy={busy}
@@ -1124,51 +1126,53 @@ function MealEntrySheet({
           </FormField>
         )}
 
-        <FormField label="Date" error={fields.errors.date}>
-          {(control) => (
-            <input
-              {...control}
-              name="date"
-              type="date"
-              value={date}
-              onChange={(event) => {
-                setDate(event.target.value);
-                fields.clear("date");
-              }}
-              required
-            />
-          )}
-        </FormField>
-        <FormRow>
-          <FormField label="Meal">
-            {(control) => (
-              <select
-                {...control}
-                value={slot}
-                onChange={(event) => setSlot(event.target.value as MealSlot)}
-              >
-                {SLOTS.map((row) => (
-                  <option key={row.key} value={row.key}>
-                    {row.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </FormField>
-          <FormField label="Time (optional)" error={fields.errors.time}>
+        <FormRow whenRoomy minColumnWidth="17rem">
+          <FormField label="Date" error={fields.errors.date}>
             {(control) => (
               <input
                 {...control}
-                name="time"
-                type="time"
-                value={time}
+                name="date"
+                type="date"
+                value={date}
                 onChange={(event) => {
-                  setTime(event.target.value);
-                  fields.clear("time");
+                  setDate(event.target.value);
+                  fields.clear("date");
                 }}
+                required
               />
             )}
           </FormField>
+          <FormRow>
+            <FormField label="Meal">
+              {(control) => (
+                <select
+                  {...control}
+                  value={slot}
+                  onChange={(event) => setSlot(event.target.value as MealSlot)}
+                >
+                  {SLOTS.map((row) => (
+                    <option key={row.key} value={row.key}>
+                      {row.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            <FormField label="Time (optional)" error={fields.errors.time}>
+              {(control) => (
+                <input
+                  {...control}
+                  name="time"
+                  type="time"
+                  value={time}
+                  onChange={(event) => {
+                    setTime(event.target.value);
+                    fields.clear("time");
+                  }}
+                />
+              )}
+            </FormField>
+          </FormRow>
         </FormRow>
 
         <FormSection title="Who's eating">
@@ -1314,7 +1318,7 @@ function CopyPreviousWeekSheet({
   }
 
   return (
-    <BottomSheet title="Copy previous week" onDismiss={onClose}>
+    <BottomSheet size="compact" title="Copy previous week" onDismiss={onClose}>
       {done ? (
         <p className="notice success" role="status">
           {done.copied} meal{done.copied === 1 ? "" : "s"} copied.
@@ -1474,7 +1478,7 @@ function AddIngredientsToListSheet({
 
   if (meal && meal.ingredients.length === 0) {
     return (
-      <BottomSheet title="Add ingredients to list" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Add ingredients to list" onDismiss={onClose}>
         <p className="empty-mini">
           This meal doesn't have any ingredients yet.
         </p>
@@ -1484,7 +1488,7 @@ function AddIngredientsToListSheet({
 
   if (result) {
     return (
-      <BottomSheet title="Add ingredients to list" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Add ingredients to list" onDismiss={onClose}>
         <p className="notice success" role="status">
           Added {result.added_count} item{result.added_count === 1 ? "" : "s"}{" "}
           to {listName}.
@@ -1508,7 +1512,7 @@ function AddIngredientsToListSheet({
 
   if (confirmState) {
     return (
-      <BottomSheet title="Some items already exist" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Some items already exist" onDismiss={onClose}>
         <div className="meal-view-details">
           <p>
             {confirmState.duplicate_count} item
@@ -1555,6 +1559,7 @@ function AddIngredientsToListSheet({
   // so the footer action is a plain button, as it always was.
   return (
     <FormSheet
+      size="standard"
       title="Add ingredients to list"
       onDismiss={onClose}
       busy={busy}
@@ -1977,7 +1982,7 @@ function MealAddChoiceSheet({
   onImport: () => void;
 }) {
   return (
-    <BottomSheet title="Add meal" onDismiss={onClose}>
+    <BottomSheet size="compact" title="Add meal" onDismiss={onClose}>
       <div className="meal-add-choice-list">
         <button type="button" className="meal-add-choice" onClick={onCreate}>
           <FilePlus2 size={22} aria-hidden="true" />
@@ -2030,6 +2035,7 @@ function RecipeImportSheet({
 
   return (
     <FormSheet
+      size="compact"
       title="Import recipe"
       onDismiss={onClose}
       busy={busy}
@@ -2082,7 +2088,7 @@ function MealActionsSheet({
   onDelete: () => void;
 }) {
   return (
-    <BottomSheet title={meal.name} onDismiss={onClose}>
+    <BottomSheet size="compact" title={meal.name} onDismiss={onClose}>
       <div className="meal-actions-sheet">
         <button type="button" className="secondary" onClick={onEdit}>
           <Pencil size={16} aria-hidden="true" /> Edit
@@ -2128,7 +2134,7 @@ function MealDetailSheet({
 
   if (!meal) {
     return (
-      <BottomSheet title="Meal" onDismiss={onClose}>
+      <BottomSheet size="wide" title="Meal" onDismiss={onClose}>
         <p role="status">Loading…</p>
       </BottomSheet>
     );
@@ -2136,6 +2142,7 @@ function MealDetailSheet({
 
   return (
     <BottomSheet
+      size="wide"
       title={meal.name}
       onDismiss={onClose}
       headerAction={
@@ -2178,23 +2185,26 @@ function MealDetailSheet({
           </div>
         )}
 
-        <span className="eyebrow">Ingredients</span>
-        {meal.ingredients.length === 0 ? (
-          <p className="empty-mini">No ingredients added yet.</p>
-        ) : (
-          <ul className="meal-ingredient-view-list">
-            {meal.ingredients.map((ingredient) => (
-              <li key={ingredient.id}>{ingredientLine(ingredient)}</li>
-            ))}
-          </ul>
-        )}
-
-        {meal.instructions && (
-          <>
-            <span className="eyebrow">Method</span>
-            <p className="meal-instructions">{meal.instructions}</p>
-          </>
-        )}
+        <div className="meal-view-columns">
+          <div className="meal-view-column">
+            <span className="eyebrow">Ingredients</span>
+            {meal.ingredients.length === 0 ? (
+              <p className="empty-mini">No ingredients added yet.</p>
+            ) : (
+              <ul className="meal-ingredient-view-list">
+                {meal.ingredients.map((ingredient) => (
+                  <li key={ingredient.id}>{ingredientLine(ingredient)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {meal.instructions && (
+            <div className="meal-view-column">
+              <span className="eyebrow">Method</span>
+              <p className="meal-instructions">{meal.instructions}</p>
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
@@ -2396,7 +2406,7 @@ function MealFormSheet({
 
   if (loading) {
     return (
-      <BottomSheet title="Meal" onDismiss={onClose}>
+      <BottomSheet size="wide" title="Meal" onDismiss={onClose}>
         <p role="status">Loading…</p>
       </BottomSheet>
     );
@@ -2404,6 +2414,7 @@ function MealFormSheet({
 
   return (
     <FormSheet
+      size="wide"
       title={meal ? "Edit meal" : "Add meal"}
       onDismiss={onClose}
       busy={busy}
@@ -2643,27 +2654,29 @@ function MealFormSheet({
             <ChevronRight className="chevron" size={18} aria-hidden="true" />
           </summary>
           <FormLayout>
-            <FormField label="Photo URL (optional)">
-              {(control) => (
-                <input
-                  {...control}
-                  value={imageUrl}
-                  onChange={(event) => setImageUrl(event.target.value)}
-                  placeholder="https://…"
-                  maxLength={2000}
-                />
-              )}
-            </FormField>
-            <FormField label="Tags (optional, comma separated)">
-              {(control) => (
-                <input
-                  {...control}
-                  value={tags}
-                  onChange={(event) => setTags(event.target.value)}
-                  placeholder="midweek, kids' favourite"
-                />
-              )}
-            </FormField>
+            <FormRow whenRoomy minColumnWidth="14rem">
+              <FormField label="Photo URL (optional)">
+                {(control) => (
+                  <input
+                    {...control}
+                    value={imageUrl}
+                    onChange={(event) => setImageUrl(event.target.value)}
+                    placeholder="https://…"
+                    maxLength={2000}
+                  />
+                )}
+              </FormField>
+              <FormField label="Tags (optional, comma separated)">
+                {(control) => (
+                  <input
+                    {...control}
+                    value={tags}
+                    onChange={(event) => setTags(event.target.value)}
+                    placeholder="midweek, kids' favourite"
+                  />
+                )}
+              </FormField>
+            </FormRow>
             <FormField label="Source URL (optional)">
               {(control) => (
                 <input
@@ -2733,7 +2746,7 @@ function PlanFromMealSheet({
 
   if (done) {
     return (
-      <BottomSheet title={`Plan ${meal.name}`} onDismiss={onClose}>
+      <BottomSheet size="compact" title={`Plan ${meal.name}`} onDismiss={onClose}>
         <p className="notice success" role="status">
           {meal.name} was added to your plan.
         </p>
@@ -2745,6 +2758,7 @@ function PlanFromMealSheet({
   // the shared fields.
   return (
     <FormSheet
+      size="compact"
       title={`Plan ${meal.name}`}
       onDismiss={onClose}
       busy={busy}

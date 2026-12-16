@@ -253,6 +253,7 @@ function CreateWishlistSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="New wishlist"
       onDismiss={onClose}
       busy={busy}

@@ -403,7 +403,7 @@ export function CalendarTagsManager({ homeId }: { homeId: string }) {
         />
       )}
       {deleteTarget && (
-        <BottomSheet title="Delete Calendar Tag?" onDismiss={cancelDelete}>
+        <BottomSheet size="compact" title="Delete Calendar Tag?" onDismiss={cancelDelete}>
           <div className="delete-label-confirm">
             <p>
               {deleteUsageCount === null ? (

@@ -8,7 +8,7 @@ import { ApiError, api } from "@mykhaya/api-client";
 import { AppShellContent } from "@/components/app-shell";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { FormStatus } from "@/components/form-status";
-import { FormField, FormLayout, FormSection, FormSheet } from "@/components/form-layout";
+import { FormField, FormLayout, FormRow, FormSection, FormSheet } from "@/components/form-layout";
 import { useFormFieldErrors, type FormFieldErrors } from "@/components/form-field-errors";
 import { ListScopeConfirmation } from "@/components/list-scope-confirmation";
 import {
@@ -381,7 +381,7 @@ export default function ListsPage() {
           <p className="empty-mini">{atListLimitMessage(billing.list_usage)}</p>
         )}
         {actionsFor && (
-          <BottomSheet title={actionsFor.name} onDismiss={() => setActionsFor(null)}>
+          <BottomSheet size="compact" title={actionsFor.name} onDismiss={() => setActionsFor(null)}>
             <div className="meal-actions-sheet">
               <button
                 type="button"
@@ -587,7 +587,7 @@ function CreateListSheet({
 
   if (atLimit) {
     return (
-      <BottomSheet title="New list" onDismiss={onClose}>
+      <BottomSheet size="standard" title="New list" onDismiss={onClose}>
         <div className="card details family-upsell">
           <p>
             <strong>{limitMessage ?? "You've reached the Free plan limit."}</strong>
@@ -603,6 +603,7 @@ function CreateListSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="New list"
       onDismiss={onClose}
       busy={busy}
@@ -625,26 +626,28 @@ function CreateListSheet({
           }}
           onIcon={setIcon}
         />
-        {templates.length > 0 && (
-          <FormField label="Start from a template (optional)">
+        <FormRow whenRoomy minColumnWidth="14rem">
+          {templates.length > 0 && (
+            <FormField label="Start from a template (optional)">
+              {(control) => (
+                <select {...control} value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
+                  <option value="">Blank list</option>
+                  {templates.map((template) => (
+                    <option key={template.id} value={template.id}>{template.name}</option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+          )}
+          <FormField label="List scope">
             {(control) => (
-              <select {...control} value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
-                <option value="">Blank list</option>
-                {templates.map((template) => (
-                  <option key={template.id} value={template.id}>{template.name}</option>
-                ))}
+              <select {...control} value={scope} onChange={(event) => setScope(event.target.value as ListTemplateScope)}>
+                <option value="personal">Personal — only you</option>
+                <option value="household">Household</option>
               </select>
             )}
           </FormField>
-        )}
-        <FormField label="List scope">
-          {(control) => (
-            <select {...control} value={scope} onChange={(event) => setScope(event.target.value as ListTemplateScope)}>
-              <option value="personal">Personal — only you</option>
-              <option value="household">Household</option>
-            </select>
-          )}
-        </FormField>
+        </FormRow>
       </FormLayout>
     </FormSheet>
   );
@@ -718,6 +721,7 @@ function CreateTemplateSheet({
 
   return (
     <FormSheet
+      size="standard"
       title={template ? "Edit template" : "New template"}
       onDismiss={onClose}
       busy={busy}
@@ -821,6 +825,7 @@ function RenameListSheet({
 
   return (
     <FormSheet
+      size="compact"
       title="Rename list"
       onDismiss={onClose}
       busy={busy}

@@ -91,8 +91,8 @@ export function FormSection({
  * column), not to the viewport width.
  *
  * `whenRoomy` is for fields that stay one above the other on a phone, in either
- * orientation: the row does nothing at all until it is in a sheet with a `size`
- * that has room for a wide form (docs/design/responsive-forms.md).
+ * orientation: the row does nothing at all until its sheet is roomy
+ * (docs/design/responsive-forms.md). On a page it never does anything.
  */
 export function FormRow({
   children,
@@ -187,8 +187,9 @@ export function FormSheet({
   cancelLabel?: string;
   /** While busy, dismissal is ignored so an in-flight save is not orphaned. */
   busy?: boolean;
-  fullHeight?: boolean;
-  size?: SheetSize;
+  fullHeight?: boolean | "phone";
+  /** Chosen by what the form holds: docs/design/responsive-forms.md. */
+  size: SheetSize;
   children: ReactNode;
 }) {
   const dismiss = busy ? () => {} : onDismiss;

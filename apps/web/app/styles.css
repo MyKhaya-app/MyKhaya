@@ -6412,18 +6412,28 @@ body.sheet-open {
   .bottom-sheet[data-size="wide"] {
     max-width: 68rem;
   }
+  /* fullHeight="phone": content decides, up to the usual maximum. */
+  @media (min-width: 760px) {
+    .bottom-sheet.full-height-phone {
+      height: auto;
+    }
+  }
   @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
     .bottom-sheet[data-size] > header h2 {
       font-size: 1.2rem;
     }
-    /* One gap for every row, so that their columns line up down the form. */
+    /* One gap for every row that is not inside another, so that their columns
+       line up down the form. */
     .form-row-roomy {
-      --form-row-gap: 1.25rem;
       display: grid;
+    }
+    .form-row-roomy,
+    :is(.form-layout, .form-section-body) > .form-row {
+      --form-row-gap: 1.25rem;
       row-gap: 0.75rem;
     }
     /* Whole sections beside each other, or one above the other as in a form. */
-    .form-row-sections {
+    .form-layout > .form-row-sections {
       row-gap: 1rem;
     }
     /* Two people per row, at the smallest comfortable touch height. */
@@ -9765,6 +9775,11 @@ select.plan-meal-field-input {
   display: grid;
   gap: 0.3rem;
 }
+/* Laid out as if they were not there until the sheet is roomy. */
+.meal-view-columns,
+.meal-view-column {
+  display: contents;
+}
 .meal-ingredient-view-list {
   color: var(--colour-slate);
   display: grid;
@@ -9776,6 +9791,30 @@ select.plan-meal-field-input {
 .meal-instructions {
   line-height: 1.6;
   white-space: pre-wrap;
+}
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    /* Saved meals: ingredient cards two to a row, and a recipe read with its
+       ingredients beside its method. */
+    .meal-ingredient-list {
+      align-items: start;
+      gap: 0.75rem 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .meal-view-columns {
+      display: grid;
+      gap: 0.75rem 1.25rem;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    }
+    .meal-view-column {
+      align-content: start;
+      display: grid;
+      gap: 0.75rem;
+    }
+    .meal-view-column > p {
+      margin: 0;
+    }
+  }
 }
 .meal-today-list {
   display: grid;

@@ -14,7 +14,7 @@ const USER = {
 };
 const HOME = {
   id: "home-1", name: "Test Home", role: "owner", relationship: "home_admin", permission_profile: "full",
-  capabilities: ["members.invite", "calendar.create", "calendar.edit_all", "calendar.delete"],
+  capabilities: ["members.invite", "calendar.create", "calendar.edit_all", "calendar.delete", "household.manage_routines", "household.manage_reminders"],
   member_count: 1, child_login_code: "ABC123",
 };
 const usage = { count: 1, limit: null, over_limit: false };
@@ -30,7 +30,7 @@ function place(index: number) {
 
 export type Outcome = "results" | "none" | "unavailable";
 
-export async function mock(page: Page, { theme = "classic", outcome = "results" as Outcome, members = [] as Record<string, unknown>[], event: changes = {} as Record<string, unknown> } = {}) {
+export async function mock(page: Page, { theme = "classic", outcome = "results" as Outcome, members = [] as Record<string, unknown>[], event: changes = {} as Record<string, unknown>, features = ["calendar", "location_search", "app_themes"], answer = (() => undefined) as (path: string, method: string) => unknown } = {}) {
   const searches: URL[] = [];
   const bodies: Record<string, unknown>[] = [];
   const saved: Record<string, unknown>[] = [];
@@ -45,6 +45,8 @@ export async function mock(page: Page, { theme = "classic", outcome = "results" 
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api\/v1/, "");
+    const answered = answer(path, route.request().method());
+    if (answered !== undefined) return json(route, answered);
     if (path === "/users/me") return json(route, USER);
     if (path === "/users/me/appearance") {
       return json(route, {
@@ -63,7 +65,7 @@ export async function mock(page: Page, { theme = "classic", outcome = "results" 
       });
     }
     if (path === "/features/home-1") {
-      return json(route, { features: ["calendar", "location_search", "app_themes"].map((feature) => ({ feature, enabled: true })) });
+      return json(route, { features: features.map((feature) => ({ feature, enabled: true })) });
     }
     if (path === "/groups/home-1/members" && members.length) return json(route, members);
     if (path === "/notifications/unread-count") return json(route, { unread_count: 0 });

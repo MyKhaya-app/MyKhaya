@@ -47,6 +47,7 @@ export function BudgetMonthCopy({ homeId, year, month, onCreated, contextual = f
   return <>
     <button type="button" className={contextual ? "budget-contextual-copy-trigger" : subtle ? "budget-subtle-copy-trigger" : "budget-secondary-button"} onClick={() => setOpen(true)}>{subtle ? <><span className="budget-subtle-copy-icon" aria-hidden="true"><CalendarDays size={20} /></span><span>Set up next month</span><span aria-hidden="true">→</span></> : <><span><strong>Set up {targetLabel}</strong>{contextual && <small>Copy your fixed costs and income from {new Intl.DateTimeFormat("en-GB", { month: "long" }).format(source)}.</small>}</span>{contextual && <span aria-hidden="true">›</span>}</>}</button>
     {open && <FormSheet
+      size="compact"
       title={`Create ${targetLabel} budget`}
       onDismiss={() => setOpen(false)}
       busy={saving}

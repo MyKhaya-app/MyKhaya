@@ -58,6 +58,7 @@ export function CopyEventSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Copy event"
       onDismiss={onCancel}
       busy={busy}
@@ -83,25 +84,27 @@ export function CopyEventSheet({
               <button className="secondary" type="button" onClick={() => removeDestination(destination.id)}>Remove destination</button>
             ) : null}
           >
-            <FormField label="Date">
-              {(control) => (
-                <input {...control} type="date" placeholder="Choose a date" value={destination.date} onChange={(e) => updateDestination(destination.id, "date", e.target.value)} />
+            <FormRow whenRoomy minColumnWidth="17rem">
+              <FormField label="Date">
+                {(control) => (
+                  <input {...control} type="date" placeholder="Choose a date" value={destination.date} onChange={(e) => updateDestination(destination.id, "date", e.target.value)} />
+                )}
+              </FormField>
+              {!event.is_all_day && (
+                <FormRow>
+                  <FormField label="Start time">
+                    {(control) => (
+                      <input {...control} type="time" value={destination.startTime} onChange={(e) => updateDestination(destination.id, "startTime", e.target.value)} />
+                    )}
+                  </FormField>
+                  <FormField label="End time">
+                    {(control) => (
+                      <input {...control} type="time" value={destination.endTime} onChange={(e) => updateDestination(destination.id, "endTime", e.target.value)} />
+                    )}
+                  </FormField>
+                </FormRow>
               )}
-            </FormField>
-            {!event.is_all_day && (
-              <FormRow>
-                <FormField label="Start time">
-                  {(control) => (
-                    <input {...control} type="time" value={destination.startTime} onChange={(e) => updateDestination(destination.id, "startTime", e.target.value)} />
-                  )}
-                </FormField>
-                <FormField label="End time">
-                  {(control) => (
-                    <input {...control} type="time" value={destination.endTime} onChange={(e) => updateDestination(destination.id, "endTime", e.target.value)} />
-                  )}
-                </FormField>
-              </FormRow>
-            )}
+            </FormRow>
           </FormSection>
         ))}
         <button className="secondary copy-event-add" type="button" onClick={addDestination}>Add another date</button>

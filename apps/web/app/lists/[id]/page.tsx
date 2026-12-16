@@ -360,7 +360,7 @@ export default function ListDetailPage({ params }: { params: Promise<{ id: strin
         )}
 
         {sectionActions && (
-          <BottomSheet title={`${sectionActions.name} actions`} onDismiss={() => setSectionActions(null)}>
+          <BottomSheet size="compact" title={`${sectionActions.name} actions`} onDismiss={() => setSectionActions(null)}>
             <div className="lists-section-actions-sheet">
               <button type="button" className="secondary" onClick={() => { setSectionActions(null); void renameSection(sectionActions.id, sectionActions.name); }}>
                 Rename section
@@ -379,7 +379,7 @@ export default function ListDetailPage({ params }: { params: Promise<{ id: strin
         )}
 
         {showActions && (
-          <BottomSheet title="List actions" onDismiss={() => setShowActions(false)}>
+          <BottomSheet size="compact" title="List actions" onDismiss={() => setShowActions(false)}>
             <div className="meal-actions-sheet">
               <button
                 type="button"
@@ -504,6 +504,7 @@ function EditItemSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Edit item"
       onDismiss={onClose}
       busy={busy}

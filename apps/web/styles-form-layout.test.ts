@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -79,6 +79,16 @@ describe("shared form layout CSS", () => {
     expect(css.match(/container(-name)?: form-sheet/g)).toHaveLength(1);
     expect(rule(".form-row-roomy")).toContain("display: contents;");
     expect(rule(".bottom-sheet")).toContain("max-width: 720px;");
+  });
+
+  it("lets only the notifications tray go without a size", () => {
+    const sources = ["app", "components"].flatMap((dir) =>
+      readdirSync(join(process.cwd(), dir), { recursive: true, encoding: "utf8" })
+        .filter((file) => file.endsWith(".tsx") && !file.includes(".test."))
+        .map((file) => ({ file: `${dir}/${file.replaceAll("\\", "/")}`, text: readFileSync(join(process.cwd(), dir, file), "utf8") })));
+    expect(sources.filter(({ text }) => /size=\{null\}/.test(text)).map(({ file }) => file)).toEqual(["components/notification-tray.tsx"]);
+    // It hangs from its bell, so nothing may centre it.
+    expect(css).toContain(".sheet-backdrop:has(> .bottom-sheet[data-size]) {\n    align-items: center;");
   });
 
   it("wraps a long member name instead of cutting it off or widening the row", () => {

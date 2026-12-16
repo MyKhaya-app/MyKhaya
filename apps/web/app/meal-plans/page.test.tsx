@@ -622,7 +622,8 @@ describe("Meal Plans — Add meal sheet", () => {
     const dateInput = screen.getByLabelText("Date");
     expect(dateInput).toHaveAttribute("type", "date");
     expect(dateInput.closest(".form-field")?.querySelector("select")).toBeNull();
-    expect(dateInput.closest(".form-row")).toBeNull();
+    // A roomy row does nothing on a phone: no ordinary row may hold the date.
+    expect(dateInput.closest(".form-row:not(.form-row-roomy)")).toBeNull();
 
     expect(screen.getByLabelText(/time \(optional\)/i)).toHaveAttribute(
       "type",

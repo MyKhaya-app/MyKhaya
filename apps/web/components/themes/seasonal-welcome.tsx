@@ -92,6 +92,7 @@ export function SeasonalWelcome() {
   const invite = welcome.mode === "invite";
   return (
     <BottomSheet
+      size="compact"
       title={welcome.title}
       onDismiss={() => void respond({})}
       footer={

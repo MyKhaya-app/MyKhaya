@@ -97,6 +97,7 @@ export function NotificationPermissionPrompt({ onSettled }: { onSettled?: () => 
 
   return (
     <BottomSheet
+      size="compact"
       title={copy.title}
       onDismiss={dismiss}
       footer={

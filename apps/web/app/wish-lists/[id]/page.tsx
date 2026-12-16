@@ -590,7 +590,7 @@ export default function WishlistDetailPage({ params }: { params: Promise<{ id: s
         )}
 
         {owner && showActions && (
-          <BottomSheet title="Wishlist actions" onDismiss={() => setShowActions(false)}>
+          <BottomSheet size="compact" title="Wishlist actions" onDismiss={() => setShowActions(false)}>
             <div className="meal-actions-sheet">
               <button
                 type="button"
@@ -747,6 +747,7 @@ function EditWishlistSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Edit wishlist"
       onDismiss={onClose}
       busy={busy}
@@ -823,6 +824,7 @@ function AddItemSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Add item"
       onDismiss={onClose}
       busy={busy}
@@ -924,6 +926,7 @@ function EditItemSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Edit item"
       onDismiss={onClose}
       busy={busy}
@@ -1068,7 +1071,7 @@ function ShareWishlistSheet({
   if (guestReveal) {
     const link = `${typeof window === "undefined" ? "" : window.location.origin}/wishlist/share/${guestReveal.link_token}`;
     return (
-      <BottomSheet title="Share link created" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Share link created" onDismiss={onClose}>
         <p className="muted">
           This link and PIN are shown once. Copy them now and share them with {guestReveal.recipient_name} —
           MyKhaya won't show them again.
@@ -1096,7 +1099,7 @@ function ShareWishlistSheet({
 
   if (matchedUser) {
     return (
-      <BottomSheet title="Share wishlist" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Share wishlist" onDismiss={onClose}>
         <p>
           {matchedUser.displayName} already uses MyKhaya — share directly with their account?
         </p>
@@ -1145,6 +1148,7 @@ function ShareWishlistSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Share wishlist"
       onDismiss={onClose}
       busy={busy}
@@ -1251,7 +1255,7 @@ function ManageSharesSheet({
 
   if (reveal) {
     return (
-      <BottomSheet title="New PIN created" onDismiss={onClose}>
+      <BottomSheet size="standard" title="New PIN created" onDismiss={onClose}>
         <p className="muted">
           This link and PIN are shown once — copy them now for {reveal.recipient_name}.
         </p>
@@ -1274,7 +1278,7 @@ function ManageSharesSheet({
   }
 
   return (
-    <BottomSheet title="Manage sharing" onDismiss={onClose}>
+    <BottomSheet size="standard" title="Manage sharing" onDismiss={onClose}>
       <FormStatus error={error} />
       {shares === null ? (
         <p role="status">Loading…</p>

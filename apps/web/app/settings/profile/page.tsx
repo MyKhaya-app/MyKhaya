@@ -665,7 +665,7 @@ export default function Profile() {
         </p>
       )}
       {photoSheetOpen && user && (
-        <BottomSheet title="Change your photo" onDismiss={() => setPhotoSheetOpen(false)}>
+        <BottomSheet size="compact" title="Change your photo" onDismiss={() => setPhotoSheetOpen(false)}>
           <div className="profile-photo-sheet">
             <p className="muted">Choose a clear photo for your MyKhaya profile.</p>
             {/* Structured selection logic (ADR 0013): native iOS uses the

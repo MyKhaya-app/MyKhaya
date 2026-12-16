@@ -30,10 +30,10 @@ export function syncSheetToVisualViewport(backdrop: HTMLElement, viewport: Visua
 }
 
 /**
- * How wide a form sheet may become (docs/design/responsive-forms.md): a short
- * question, an ordinary form, or a long form whose fields share rows. Set on
- * the sheet, not chosen by device. Without one, the sheet is the released one:
- * a bottom sheet up to 720px wide on every screen.
+ * How wide a sheet may become (docs/design/responsive-forms.md): a short
+ * question, menu or choice; an ordinary form or list; or a long form whose
+ * fields share rows. Chosen by what the sheet holds, never by device. A phone,
+ * in either orientation, looks the same with any of them.
  */
 export type SheetSize = "compact" | "standard" | "wide";
 
@@ -50,8 +50,12 @@ export function BottomSheet({
   title: string;
   onDismiss: () => void;
   children: React.ReactNode;
-  fullHeight?: boolean;
-  size?: SheetSize;
+  /** The whole height there is. `"phone"` does so on a phone only: elsewhere the
+   *  sheet is as tall as its content, for a form that is short once it is wide. */
+  fullHeight?: boolean | "phone";
+  /** Required, so that no sheet is added without choosing. `null` is only for a
+   *  sheet that places itself: the notifications tray, attached to its bell. */
+  size: SheetSize | null;
   /** An optional action rendered between the title and the close button —
    *  e.g. the "Edit" action on a read-only event detail sheet. Kept generic
    *  (not calendar-specific) so any sheet can use it. */
@@ -189,11 +193,12 @@ export function BottomSheet({
       }
     >
       <div
-        className={`bottom-sheet${fullHeight ? " full-height" : ""}${footer ? " has-footer" : ""}`}
-        data-size={size}
+        className={`bottom-sheet${fullHeight ? " full-height" : ""}${fullHeight === "phone" ? " full-height-phone" : ""}${footer ? " has-footer" : ""}`}
+        data-size={size ?? undefined}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="sheet-title"
+        // Its own title, not a shared id: two sheets can be open at once.
+        aria-label={title}
         tabIndex={-1}
         ref={dialog}
         onPointerDown={(event) => event.stopPropagation()}

@@ -115,6 +115,7 @@ export function BudgetEntrySheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Add spending entry"
       onDismiss={onClose}
       busy={saving}

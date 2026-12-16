@@ -159,7 +159,7 @@ export function BudgetItemList({
       </div>
     </section>
 
-    {detailItem && <BottomSheet title={detailItem.name} onDismiss={() => setDetailItem(null)}>
+    {detailItem && <BottomSheet size="standard" title={detailItem.name} onDismiss={() => setDetailItem(null)}>
       <div className="budget-item-detail">
         <div className="budget-item-detail-headline">
           <span><strong>{currency.format(detailItem.planned_amount)} / month</strong><small>{detailItem.item_type === "fixed" ? "Fixed monthly amount" : "Variable budget"}</small></span>
@@ -195,6 +195,7 @@ export function BudgetItemList({
     </BottomSheet>}
 
     {editing && <FormSheet
+      size="standard"
       title={`Edit ${editing.item_type === "fixed" ? "fixed cost" : "variable budget"}`}
       onDismiss={() => setEditing(null)}
       busy={saving}

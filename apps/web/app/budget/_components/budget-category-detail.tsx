@@ -47,7 +47,7 @@ function NotesAction({ homeId, categoryId, year, month }: { homeId: string; cate
   }
   return <>
     <button type="button" className="budget-action-row" onClick={() => { setError(""); setOpen(true); }}><span className="budget-icon"><WalletCards size={20} /></span><strong>Budget notes</strong><ChevronRight size={20} /></button>
-    {open && <FormSheet title="Budget notes" onDismiss={() => setOpen(false)} busy={saving} primaryAction={<button type="submit" form="budget-note-form" disabled={saving}>{saving ? "Saving…" : "Save note"}</button>}>
+    {open && <FormSheet size="compact" title="Budget notes" onDismiss={() => setOpen(false)} busy={saving} primaryAction={<button type="submit" form="budget-note-form" disabled={saving}>{saving ? "Saving…" : "Save note"}</button>}>
       <FormLayout id="budget-note-form" onSubmit={save}>
         {error && <p className="notice error" role="alert">{error}</p>}
         <FormField label="Optional note">
@@ -92,7 +92,7 @@ function ActualSheet({ homeId, categoryId, year, month, initial, additive, onClo
       setSaving(false);
     }
   }
-  return <FormSheet title={additive ? "Update fixed monthly amount" : "Update actual amount"} onDismiss={onClose} busy={saving} primaryAction={<button type="submit" form="budget-actual-form" disabled={saving}>{saving ? "Saving…" : additive ? "Save fixed amount" : "Save actual"}</button>}>
+  return <FormSheet size="compact" title={additive ? "Update fixed monthly amount" : "Update actual amount"} onDismiss={onClose} busy={saving} primaryAction={<button type="submit" form="budget-actual-form" disabled={saving}>{saving ? "Saving…" : additive ? "Save fixed amount" : "Save actual"}</button>}>
     <FormLayout id="budget-actual-form" ref={fields.formRef} onSubmit={save}>
       {error && <p className="notice error" role="alert">{error}</p>}
       <BudgetAmountField label={label} name="actual" value={actual} onChange={(value) => { setActual(value); fields.clear("actual"); }} error={fields.errors.actual} />
@@ -125,7 +125,7 @@ function PlanSheet({ homeId, categoryId, year, month, initial, onClose, onSaved 
       setSaving(false);
     }
   }
-  return <FormSheet title="Edit planned amount" onDismiss={onClose} busy={saving} primaryAction={<button type="submit" form="budget-plan-form" disabled={saving}>{saving ? "Saving…" : "Save plan"}</button>}>
+  return <FormSheet size="compact" title="Edit planned amount" onDismiss={onClose} busy={saving} primaryAction={<button type="submit" form="budget-plan-form" disabled={saving}>{saving ? "Saving…" : "Save plan"}</button>}>
     <FormLayout id="budget-plan-form" ref={fields.formRef} onSubmit={save}>
       {error && <p className="notice error" role="alert">{error}</p>}
       <BudgetAmountField label="Planned amount (per month)" name="planned" value={planned} onChange={(value) => { setPlanned(value); fields.clear("planned"); }} error={fields.errors.planned} />

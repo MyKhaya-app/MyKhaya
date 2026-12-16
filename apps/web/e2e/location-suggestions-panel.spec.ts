@@ -731,14 +731,19 @@ test.describe("a form sheet refuses the web view's own enlargement", () => {
     }
   }
 
-  test("a sheet without a form is left alone", async ({ page }, info) => {
+  test("so does a sheet without a form, but the notifications tray is left alone", async ({ page }, info) => {
     test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
     await mock(page);
     await page.goto("/calendar");
     await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 150% }" });
     await page.getByRole("button", { name: "Calendars", exact: true }).first().click();
+    const adjust = () => page.locator(".bottom-sheet").evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-text-size-adjust"));
     await expect(page.getByRole("dialog", { name: "Calendars" })).toBeVisible();
-    expect(await page.locator(".bottom-sheet").evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-text-size-adjust"))).toBe("150%");
+    expect(await adjust()).toBe("100%");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(page.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+    expect(await adjust()).toBe("150%");
   });
 });
 

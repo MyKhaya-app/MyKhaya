@@ -26,7 +26,7 @@ function noop() {}
 
 function PrimitivesFixture() {
   return (
-    <FormSheet title="Form layout primitives" onDismiss={noop} primaryAction={<button type="button">Save</button>}>
+    <FormSheet size="standard" title="Form layout primitives" onDismiss={noop} primaryAction={<button type="button">Save</button>}>
       <FormLayout>
         <FormSection title="Two columns with long labels">
           <FormRow>
@@ -68,7 +68,7 @@ const LONG_LOCATION =
 
 function EventMapLinksFixture() {
   return (
-    <BottomSheet title="Football" onDismiss={noop}>
+    <BottomSheet size="standard" title="Football" onDismiss={noop}>
       <div className="event-view">
         <div className="event-view-when">
           <strong>Tuesday 4 November</strong>
@@ -101,7 +101,7 @@ function LocationFieldFixture() {
   const [value, setValue] = useState(CHOSEN_PLACE.name);
   const [place, setPlace] = useState<SelectedPlace | null>(CHOSEN_PLACE);
   return (
-    <FormSheet title="Edit event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save changes</button>}>
+    <FormSheet size="wide" title="Edit event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save changes</button>}>
       <FormLayout>
         <FormField label="Location">
           {(control) => (
@@ -179,7 +179,7 @@ function LocationSuggestionsFixture() {
   const [value, setValue] = useState("");
   const [place, setPlace] = useState<SelectedPlace | null>(null);
   return (
-    <FormSheet title="Add event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save event</button>}>
+    <FormSheet size="wide" title="Add event" onDismiss={noop} fullHeight primaryAction={<button type="button">Save event</button>}>
       <FormLayout>
         <FormField label="Location">
           {(control) => (
@@ -260,7 +260,7 @@ function EventEditorLocationFixture() {
 function CountryPickerFixture() {
   const [value, setValue] = useState<string | null>("SH");
   return (
-    <FormSheet title="Country or region" onDismiss={noop} primaryAction={<button type="button">Save</button>}>
+    <FormSheet size="standard" title="Country or region" onDismiss={noop} primaryAction={<button type="button">Save</button>}>
       <FormLayout>
         <CountryPicker
           label="Country or region"
@@ -276,7 +276,7 @@ function CountryPickerFixture() {
 
 function EventMapPlaceFixture() {
   return (
-    <BottomSheet title="Football" onDismiss={noop}>
+    <BottomSheet size="standard" title="Football" onDismiss={noop}>
       <div className="event-view">
         <div className="event-view-section">
           <span className="eyebrow">Location</span>
@@ -301,7 +301,7 @@ function EventMapPlaceFixture() {
 
 function LegacySheetFixture() {
   return (
-    <BottomSheet title="A sheet without a footer" onDismiss={noop}>
+    <BottomSheet size="standard" title="A sheet without a footer" onDismiss={noop}>
       <p>Sheets that predate FormSheet keep the header close button only.</p>
       <label>Name<input type="text" defaultValue="Emma" /></label>
       <button type="button">Save</button>
@@ -309,7 +309,7 @@ function LegacySheetFixture() {
   );
 }
 
-// The two sheet sizes no module uses yet (docs/design/responsive-forms.md).
+// The two smaller sheet sizes (docs/design/responsive-forms.md).
 function SheetSizeFixture({ size }: { size: "compact" | "standard" }) {
   return (
     <FormSheet title={size === "compact" ? "Delete this event?" : "Edit reminder"} onDismiss={noop} size={size} primaryAction={<button type="button">{size === "compact" ? "Delete" : "Save"}</button>}>

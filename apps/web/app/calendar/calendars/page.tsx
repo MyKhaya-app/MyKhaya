@@ -453,7 +453,7 @@ export default function CalendarsPage() {
         )}
 
         {activeCalendar && (
-          <BottomSheet title={activeCalendar.name} onDismiss={closeSharePanel}>
+          <BottomSheet size="standard" title={activeCalendar.name} onDismiss={closeSharePanel}>
             <div className="calendar-sharing-sheet">
               <section className="calendar-sharing-section">
                 <h3 className="eyebrow">Shared with</h3>

@@ -98,9 +98,9 @@ describe("FormSection and FormRow", () => {
 });
 
 describe("FormSheet", () => {
-  it("has a size only when a form asks for one, so every other sheet stays as released", () => {
-    const { rerender } = render(<FormSheet title="Form" onDismiss={() => {}} primaryAction={<button>Save</button>}><p /></FormSheet>);
-    expect(screen.getByRole("dialog")).not.toHaveAttribute("data-size");
+  it("passes its size to the sheet, which is how the CSS finds it", () => {
+    const { rerender } = render(<FormSheet size="standard" title="Form" onDismiss={() => {}} primaryAction={<button>Save</button>}><p /></FormSheet>);
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-size", "standard");
     rerender(<FormSheet title="Form" onDismiss={() => {}} size="wide" primaryAction={<button>Save</button>}><p /></FormSheet>);
     expect(screen.getByRole("dialog")).toHaveAttribute("data-size", "wide");
   });
@@ -108,7 +108,7 @@ describe("FormSheet", () => {
   it("offers Cancel in the footer as well as the header close button", () => {
     const onDismiss = vi.fn();
     render(
-      <FormSheet title="Copy event" onDismiss={onDismiss} primaryAction={<button type="button">Copy event</button>}>
+      <FormSheet size="standard" title="Copy event" onDismiss={onDismiss} primaryAction={<button type="button">Copy event</button>}>
         <p>Body</p>
       </FormSheet>,
     );
@@ -125,7 +125,7 @@ describe("FormSheet", () => {
   it("ignores every dismissal path while busy", () => {
     const onDismiss = vi.fn();
     render(
-      <FormSheet title="Copy event" onDismiss={onDismiss} busy primaryAction={<button type="button">Copying…</button>}>
+      <FormSheet size="standard" title="Copy event" onDismiss={onDismiss} busy primaryAction={<button type="button">Copying…</button>}>
         <p>Body</p>
       </FormSheet>,
     );
