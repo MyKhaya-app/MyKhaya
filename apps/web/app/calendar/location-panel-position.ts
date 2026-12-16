@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useLayoutEffect, type RefObject } from "react";
-import { startKeyboardReadings } from "@/components/keyboard-readings";
 import { isNativeShell } from "@/components/native-runtime";
 import { KEYBOARD_THRESHOLD } from "@/components/use-native-keyboard";
 
@@ -186,8 +185,6 @@ export function useLocationPanelPosition(
     const body = input.closest<HTMLElement>(".sheet-content");
     const sheet = input.closest<HTMLElement>(".bottom-sheet");
 
-    const readings = startKeyboardReadings({ input, panel, body, sheet });
-
     const region = () => {
       const seen = visibleRegion(body);
       const reported = keyboardReported();
@@ -211,7 +208,6 @@ export function useLocationPanelPosition(
       const half = window.innerHeight / 2 - input.offsetHeight - PANEL_GAP - 2 * EDGE_GAP;
       const limit = isMobileLayout() && !reported ? Math.max(MIN_ABOVE, Math.floor(half)) : MAX_PANEL_HEIGHT;
       panel.style.maxHeight = `${Math.min(maxHeight, limit)}px`;
-      readings?.update();
     };
     // On opening, when the space itself changes (keyboard, rotation) and, on a
     // mobile layout, on typing. Never while the person is scrolling the sheet
@@ -274,7 +270,6 @@ export function useLocationPanelPosition(
       body?.removeEventListener("wheel", onPersonScroll);
       input.removeEventListener("input", onTyping);
       if (sheet) delete sheet.dataset.locationPanel;
-      readings?.stop();
     };
   }, [inputRef, open, panelRef, pickingCountry]);
 }

@@ -14,7 +14,6 @@ import type { User } from "@mykhaya/shared-types";
 import { SettingsPage } from "@/components/settings-page";
 import { Logo } from "@/components/logo";
 import { buildTimeText, shortCommit, useBuildInfo, webBuild } from "@/components/app-version";
-import { keyboardReadingsOn, setKeyboardReadings } from "@/components/keyboard-readings";
 import { isNativeShell, nativePlatform } from "@/components/native-runtime";
 import { useNotificationPermission } from "@/components/use-notification-permission";
 import { nativePushDiagnostics } from "@/components/native-push";
@@ -200,31 +199,6 @@ function versionText(value: string): string {
   return value === "unknown" || value === "Version unavailable" ? "Version unavailable" : value;
 }
 
-/** Development builds only: shows sizes and positions over any open form sheet
- *  and Calendar's location suggestions, for a screenshot from a physical device. */
-function KeyboardReadingsRow() {
-  const [on, setOn] = useState(keyboardReadingsOn);
-  return (
-    <div>
-      <dt>Keyboard readings</dt>
-      <dd>
-        <button
-          type="button"
-          className="secondary"
-          aria-pressed={on}
-          aria-label="Keyboard readings"
-          onClick={() => {
-            setKeyboardReadings(!on);
-            setOn(!on);
-          }}
-        >
-          {on ? "On" : "Off"}
-        </button>
-      </dd>
-    </div>
-  );
-}
-
 export default function About() {
   const build = useBuildInfo();
   const web = webBuild();
@@ -292,7 +266,6 @@ export default function About() {
                     <small>{buildTimeText(build.build_time)}</small>
                   </dd>
                 </div>
-                <KeyboardReadingsRow />
               </>
             )}
           </dl>

@@ -617,34 +617,6 @@ test.describe("with an iOS keyboard and accessory bar, suggestions open upwards 
     });
   }
 
-  test("the development readings show sizes only, never what was typed", async ({ page }) => {
-    await page.setViewportSize({ width: 393, height: 852 });
-    await page.addInitScript(() => localStorage.setItem("mykhaya.dev.keyboard-readings", "1"));
-    await mock(page);
-    const sheet = await openAdd(page);
-    const input = sheet.getByRole("combobox", { name: "Location" });
-    await input.tap();
-    await iosKeyboard(page, 291, "exactly");
-    await input.pressSequentially("river");
-    await expect(panelOf(page).getByRole("option")).toHaveCount(6);
-    const readings = page.locator("[data-keyboard-readings]");
-    await expect(readings).toContainText(/visual 516 top 0/);
-    // Clear of the status bar, so a screenshot shows every line.
-    await page.addStyleTag({ content: ":root { --safe-top: 59px }" });
-    expect((await readings.boundingBox())!.y).toBe(63);
-    await page.addStyleTag({ content: ":root { --safe-top: 0px }" });
-    await expect(readings).toContainText(/panel \d+-\d+ above/);
-    await expect(readings).not.toContainText(/river|Grandma|Leisure|megan/i);
-    // The text sizes follow the results in, and are kept apart from the inference.
-    await expect(readings).toContainText(/name css 15\.0\/18\.8 drawn [\d.]+ box [\d.]+/);
-    await expect(readings).toContainText(/detail css 12\.2\/15\.2 drawn [\d.]+ box [\d.]+/);
-    await expect(readings).toContainText(/field css 16\.0/);
-    await expect(readings).toContainText(/label css 13\.2/);
-    await expect(readings).toContainText(/INFERRED[^]*(no enlargement seen|cannot tell here)/);
-    await page.screenshot({ path: `test-results/location-panel/readings-${test.info().project.name}.png` });
-    await sheet.getByRole("button", { name: "Hide suggestions" }).tap();
-    await expect(readings).toHaveCount(0);
-  });
 });
 
 // Compact rows (§21.21): more suggestions in the same room, by spacing alone.
@@ -725,110 +697,6 @@ test.describe("compact suggestion rows", () => {
   }
 });
 
-test.describe("a web view that enlarges text", () => {
-  test.use({ hasTouch: true, isMobile: true });
-  test("is reported by the development readings", async ({ page }, info) => {
-    test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
-    await page.addInitScript(() => localStorage.setItem("mykhaya.dev.keyboard-readings", "1"));
-    await mock(page);
-    const sheet = await openAdd(page);
-    await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 125% }" });
-    await sheet.getByRole("combobox", { name: "Location" }).tap();
-    await expect(page.locator("[data-keyboard-readings]")).toContainText(/text adjust 100%[^]*panel x1\.00 page x1\.25/);
-  });
-});
-
-// The same switch, on the form itself (docs/design/responsive-forms.md): no
-// keyboard and no suggestions needed.
-test.describe("form readings", () => {
-  test.use({ hasTouch: true, isMobile: true });
-  const shown = (page: Page) => page.locator("[data-form-readings]");
-  const SCREENS = [
-    { name: "iphone-375x667", width: 375, height: 667 },
-    { name: "iphone-393x852", width: 393, height: 852 },
-    { name: "iphone-landscape-852x393", width: 852, height: 393 },
-    { name: "duo-outer-512x740", width: 512, height: 740 },
-    // Wide enough for the form's wide layout: a larger title, shorter rows.
-    { name: "duo-inner-900x740", width: 900, height: 740, roomy: true },
-    { name: "ipad-820x1180", width: 820, height: 1180, roomy: true },
-    { name: "ipad-1180x820", width: 1180, height: 820, roomy: true },
-  ];
-  const members = ["Megan", "Tom"].map((display_name, index) => ({
-    user_id: `u${index + 1}`, display_name, role: "member", colour: "teal", avatar_version: null, principal_type: "adult",
-  }));
-  test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem("mykhaya.dev.keyboard-readings", "1")));
-
-  for (const screen of SCREENS) {
-    test(`measure an open form with nothing focused, ${screen.name}`, async ({ page }) => {
-      await page.setViewportSize({ width: screen.width, height: screen.height });
-      await mock(page, { members });
-      const sheet = await openAdd(page);
-      await sheet.getByRole("combobox", { name: "Title" }).fill("Secret plan");
-      await expect(shown(page)).toContainText(
-        screen.roomy
-          ? /title +w\d+ css 18\.0\/[\d.]+ drawn [\d.]+ box [\d.]+ x(0\.9[89]|1\.0[0-2])/
-          : /title +w\d+ css 15\.8\/[\d.]+ drawn [\d.]+ box [\d.]+ x(0\.9[89]|1\.0[0-2])/,
-      );
-      await expect(shown(page)).toContainText(/label +w\d+ css 13\.2\/[\d.]+ drawn [\d.]+ box [\d.]+ x(0\.9[89]|1\.0[0-2])/);
-      for (const name of ["text", "date", "select"]) {
-        await expect(shown(page)).toContainText(new RegExp(`${name} +w\\d+ css 16\\.0/[^ ]+ drawn - box [\\d.]+ inner [\\d.]+`));
-      }
-      for (const line of [/member +w\d+ css 13\.2/, screen.roomy ? /row +\d+x46/ : /row +\d+x52/, /button +w\d+ css 15\.0/, /sheet \d+x\d+ body \d+x\d+ form \d+x\d+/, /shell /]) {
-        await expect(shown(page)).toContainText(line);
-      }
-      await expect(shown(page)).toContainText(/INFERRED[^]*(no enlargement seen|cannot tell here)/);
-      await expect(shown(page)).not.toContainText(/Secret|Megan|Tom|Home calendar/i);
-      // Every line is on the screen, for a screenshot.
-      const box = (await shown(page).boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(screen.width);
-      expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
-      await page.screenshot({ path: `test-results/location-panel/form-readings-${screen.name}-${test.info().project.name}.png` });
-      // It covers the Close button and must not block it.
-      await sheet.getByRole("button", { name: "Close dialog" }).tap();
-      await expect(shown(page)).toHaveCount(0);
-      await expect(page.locator("[data-text-samples]")).toHaveCount(0);
-    });
-  }
-
-  test("sit clear of the location readings, with the keyboard open", async ({ page }) => {
-    for (const screen of [{ width: 393, height: 852 }, { width: 900, height: 740 }]) {
-      await page.setViewportSize(screen);
-      await mock(page);
-      const sheet = await openAdd(page);
-      await sheet.getByRole("combobox", { name: "Location" }).tap();
-      await keyboard(page, 330);
-      const location = page.locator("[data-keyboard-readings]");
-      await expect(location).toBeVisible();
-      await expect.poll(async () => {
-        const [a, b] = [(await location.boundingBox())!, (await shown(page).boundingBox())!];
-        return b.x >= a.x + a.width || b.y >= a.y + a.height;
-      }).toBe(true);
-      await expect(shown(page)).not.toContainText(/pixel ratio/);
-    }
-  });
-
-  test("start when Edit opens a form", async ({ page }) => {
-    await mock(page);
-    await openEdit(page);
-    await expect(shown(page)).toContainText(/title +w\d+/);
-    await page.keyboard.press("Escape");
-  });
-
-  test("tell enlarged text from the size the app asked for", async ({ page }, info) => {
-    test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
-    await mock(page);
-    await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
-      document.documentElement.style.setProperty("-webkit-text-size-adjust", "125%");
-    }));
-    await openAdd(page);
-    // Chromium reports an enlarged size as the computed one. The page is
-    // enlarged; the form is not.
-    await expect(shown(page)).toContainText(/label +w\d+ css 13\.2/);
-    await expect(shown(page)).toContainText(/text adjust 100%[^]*sheet x1\.00 page x1\.25/);
-  });
-});
-
 // CP2 of docs/design/responsive-forms.md. Chromium enlarges text only when
 // told to, so this proves what the sheet refuses, not what an iPhone does.
 test.describe("a form sheet refuses the web view's own enlargement", () => {
@@ -882,38 +750,6 @@ test("the shipped stylesheet keeps the text correction iOS needs", async ({ page
   const links = await page.locator('link[rel="stylesheet"]').evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).href));
   const css = (await Promise.all(links.map(async (link) => (await request.get(link)).text()))).join("\n");
   expect(css).toMatch(/\.bottom-sheet[^{}]*:has\(\.form-layout\)[^{}]*\{[^}]*-webkit-text-size-adjust:\s*100%/);
-});
-
-// Looking must not change what is looked at.
-test("the development readings leave the app's own text and layout as they were", async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 740 });
-  await mock(page);
-  const look = async (on: boolean) => {
-    // Before the sheet opens, which is when the form's readings start.
-    await page.addInitScript((value) => {
-      if (value) localStorage.setItem("mykhaya.dev.keyboard-readings", "1");
-      else localStorage.removeItem("mykhaya.dev.keyboard-readings");
-    }, on);
-    const sheet = await openAdd(page);
-    const input = sheet.getByRole("combobox", { name: "Location" });
-    await input.click();
-    await keyboard(page, 330);
-    await input.pressSequentially("river");
-    await expect(panelOf(page).getByRole("option")).toHaveCount(6);
-    await expect(page.locator("[data-keyboard-readings]")).toHaveCount(on ? 1 : 0);
-    await expect(page.locator("[data-form-readings]")).toHaveCount(on ? 1 : 0);
-    return page.evaluate(() => ({
-      page: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
-      text: [document.documentElement, ...document.querySelectorAll(".bottom-sheet, .bottom-sheet *:not([data-text-samples], [data-text-samples] *)")].map((element) => {
-        const style = getComputedStyle(element);
-        const box = element.getBoundingClientRect();
-        const adjust = style.getPropertyValue("-webkit-text-size-adjust");
-        return [element.tagName, style.fontSize, style.lineHeight, adjust, box.top, box.width, box.height].join(" ");
-      }),
-    }));
-  };
-  const without = await look(false);
-  expect(await look(true)).toEqual(without);
 });
 
 test("with a mouse and no keyboard, suggestions still open below when there is room", async ({ page }, info) => {

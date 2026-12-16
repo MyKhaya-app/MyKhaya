@@ -57,40 +57,14 @@ Each of these is a device check in the list below.
      afterwards.
 4. Delete every disposable record when you finish.
 
-## Text size readings (development builds)
-
-For text that looks too large or too small on a device. They need a
-development build and stay off until switched on. They show sizes only, and
-nothing is stored or sent. What each line means:
-[Responsive forms](../design/responsive-forms.md) for forms, and
-[Location Services §21.22](../architecture/location-services.md) for location
-suggestions.
-
-1. Fully close and reopen the app, and check **Web build** as above.
-2. In About, turn **Keyboard readings** on.
-3. In Calendar, open **Add event**. The form readings appear at once, with
-   the keyboard closed. Take a screenshot before touching anything.
-4. Type a made-up place in Location until suggestions appear, and take a
-   second screenshot. It shows both sets of readings, with the keyboard open.
-   A screenshot also shows the form, including member names: use the synthetic
-   test account.
-5. Close the keyboard, scroll to the top and take a third, to compare with the
-   first.
-6. Repeat on each screen being compared, with the same text: for the Duo the
-   outer and the inner screen, for an iPad portrait and landscape, and a
-   standard iPhone in portrait and landscape.
-7. Note the device's Text Size and Display Zoom settings with the result.
-8. Turn **Keyboard readings** off.
-
-### Form text size and wide layout
+## Form text size and wide layout
 
 For CP2 to CP4 of [Responsive forms](../design/responsive-forms.md). Use the
-steps above for the screenshots, on Add event and then Edit event.
+synthetic test account, on Add event and then Edit event.
 
 **Text size, on every device and orientation:**
 
-- [ ] `text adjust 100%` and `sheet x1.00`; every label and member name 13.2.
-- [ ] With the readings **off**, the text looks the same as with them on.
+- [ ] Wide and narrow labels are the same size, and smaller than the title.
 - [ ] With a larger system text size (Android), or a larger page text size in
       Safari, the form's text still grows, nothing is cut off, and at the
       largest sizes the form returns to one column.

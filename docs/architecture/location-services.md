@@ -1466,7 +1466,7 @@ The first reproduces what the Owner saw. With a longer form and an unreported ke
 - Under the landscape exception (D-30) there is no footer between the panel and the keyboard, so up to 56 px is left for the accessory bar once the input and one suggestion have their room. On a small phone in landscape little or none is left.
 - `BottomSheet`, other forms, the API, search, dependencies and native code are unchanged.
 
-**Keyboard readings (development builds only).** About has a "Keyboard readings" switch, off by default. When on, it draws over the location suggestions: the web commit, layout and visual viewport sizes, the positions of the sheet body, footer, input and panel, the last six viewport events, and a dashed line where the page believes the visible area ends. A gap between that line and the real keyboard on a screenshot shows a misreport. It contains no typed text, results or personal data, and stores and sends nothing. A stable build can neither show nor enable it: checked on a real stable build with the switch already stored as on. The PROD release script and workflow build the stable channel.
+**Keyboard readings (development builds only). [Removed on 16 December 2026 at the Owner's direction, with AC-101: see §21.22.]** About had a "Keyboard readings" switch, off by default. When on, it draws over the location suggestions: the web commit, layout and visual viewport sizes, the positions of the sheet body, footer, input and panel, the last six viewport events, and a dashed line where the page believes the visible area ends. A gap between that line and the real keyboard on a screenshot shows a misreport. It contains no typed text, results or personal data, and stores and sends nothing. A stable build can neither show nor enable it: checked on a real stable build with the switch already stored as on. The PROD release script and workflow build the stable channel.
 
 | ID | Scenario |
 |---|---|
@@ -1490,7 +1490,7 @@ The first reproduces what the Owner saw. With a longer form and an unreported ke
 
 #### 21.20 Second physical-device acceptance failure: upwards first on mobile (15 December 2026)
 
-**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction below was pushed to `dev` as `64c7b750` on 15 December 2026, with the Quality and Security workflows passing. The Owner reports that the suggestions now open upwards on physical devices, and asked for more compact suggestions (§21.21). Passing browser tests is not acceptance. The DEV keyboard readings stay until physical-device acceptance is complete.
+**Status:** **Release B.1.1 is not accepted. Physical-device acceptance is outstanding.** The correction below was pushed to `dev` as `64c7b750` on 15 December 2026, with the Quality and Security workflows passing. The Owner reports that the suggestions now open upwards on physical devices, and asked for more compact suggestions (§21.21). Passing browser tests is not acceptance. The DEV keyboard readings stay until physical-device acceptance is complete. **[Amended: removed, §21.22.]**
 
 **Observed by the Owner, after `162d64ca` was deployed to DEV:** on the standard iPhone and the Duo, the floating panel and the Hide button appeared, but the panel opened downwards with considerable visible space above the field.
 
@@ -1592,9 +1592,11 @@ AC-97 and AC-98 now hold without "with the keyboard open".
 
 The DEV readings in §21.22 are for collecting that evidence.
 
-#### 21.22 DEV readings: text size and scaling (Owner approved, 15 December 2026)
+#### 21.22 DEV readings: text size and scaling (Owner approved, 15 December 2026; removed, 16 December 2026)
 
-**Status:** implemented and validated locally. The Owner approved pushing it to `dev` on 15 December 2026, as its own commit. Not deployed. Device readings have since been taken on the Duo's inner screen and show that the web view enlarges text: see [Responsive forms](../design/responsive-forms.md#cause).
+**Removed.** The readings did their job: they showed that the web view enlarged text ([Responsive forms](../design/responsive-forms.md#text-size)). At the Owner's direction the About switch, overlays, measuring code and their tests were removed on 16 December 2026. AC-101 and AC-113 to AC-116 no longer apply. The correction they led to, the panel's placement and all its regression tests remain. The rest of this section is the record of what they were.
+
+**Status:** implemented and validated locally. The Owner approved pushing it to `dev` on 15 December 2026, as its own commit. Not deployed. Device readings have since been taken on the Duo's inner screen and show that the web view enlarges text: see [Responsive forms](../design/responsive-forms.md#text-size).
 
 **Purpose:** evidence for the separate text-size investigation (§21.21). This adds measurements only. It changes no typography and fixes nothing.
 
@@ -1626,7 +1628,5 @@ The "Keyboard readings" switch (§21.19) now also shows the lines below, in two 
 | Text enlargement forced to 125% in Chromium | Reported as x1.25; x1.00 without it. Desktop WebKit cannot refuse the adjustment and says "cannot tell here", so the iOS result can only come from a device |
 | Stable (production channel) build with the switch already stored as on | No switch, readout or samples in any of the three browsers, and no commit in the bundle |
 | Unit tests, ESLint, typecheck, production build | 3,211 passed, 14 skipped, 0 failed; clean. Layout harness: 314 states, 0 failing |
-
-How to collect them: [Native UI acceptance checklist](../engineering/native-ui-acceptance.md#text-size-readings-development-builds).
 
 **Extended, 16 December 2026:** the same switch now also measures any open form sheet, without the suggestions or the keyboard. That belongs to a separate workstream: [Responsive forms](../design/responsive-forms.md). The location readings above gain one line, `text adjust`, and their sample now sits inside the sheet, as the suggestions do. That workstream then made the sheet refuse the enlargement (CP2), so the suggestions keep the sizes in §21.21, and its wide event form moves the Location field without changing how the suggestions behave.
