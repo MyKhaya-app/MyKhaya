@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { keyboardReadingsOn, setKeyboardReadings, startKeyboardReadings } from "./keyboard-readings";
+import { keyboardReadingsOn, setKeyboardReadings, startFormReadings, startKeyboardReadings } from "./keyboard-readings";
 
 const parts = () => {
   const input = document.createElement("input");
@@ -96,5 +96,55 @@ describe("keyboard readings", () => {
     expect(send).not.toHaveBeenCalled();
     expect(Object.keys(window.localStorage)).toEqual(["mykhaya.dev.keyboard-readings"]);
     vi.unstubAllGlobals();
+  });
+
+  describe("in a form sheet", () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    const sheetWith = (content: string) => {
+      const sheet = document.createElement("div");
+      sheet.innerHTML = `<h2 id="sheet-title">Private title</h2><div class="sheet-content">${content}</div>`;
+      document.body.append(sheet);
+      return sheet;
+    };
+    const FORM = '<div class="form-layout"><div class="form-field"><input value="Typed secret"></div><label class="member-row"><span class="member-row-name">Megan</span></label></div>';
+    const readings = () => document.querySelector<HTMLElement>("[data-form-readings]");
+    afterEach(() => document.body.replaceChildren());
+
+    it("cannot be shown in a stable build, or before it is switched on", () => {
+      const sheet = sheetWith(FORM);
+      vi.stubEnv("MYKHAYA_WEB_COMMIT", "abc1234");
+      expect(startFormReadings(sheet)).toBeNull();
+      setKeyboardReadings(true);
+      vi.stubEnv("MYKHAYA_WEB_COMMIT", "");
+      expect(startFormReadings(sheet)).toBeNull();
+      expect(readings()).toBeNull();
+      expect(document.querySelector("[data-text-samples]")).toBeNull();
+    });
+
+    it("shows sizes without any text from the form, and cleans up", async () => {
+      vi.stubEnv("MYKHAYA_WEB_COMMIT", "abc1234");
+      setKeyboardReadings(true);
+      const stop = startFormReadings(sheetWith(FORM))!;
+      await frame();
+      expect(readings()?.textContent).toMatch(/^MEASURED form[^]*\ntitle [^]*\ntext [^]*\nmember [^]*INFERRED/);
+      expect(readings()?.textContent).not.toMatch(/Private|secret|Megan/);
+      stop();
+      expect(readings()).toBeNull();
+      expect(document.querySelector("[data-text-samples]")).toBeNull();
+    });
+
+    it("waits for a form, such as Edit in an event's details", async () => {
+      vi.stubEnv("MYKHAYA_WEB_COMMIT", "abc1234");
+      setKeyboardReadings(true);
+      const sheet = sheetWith("<p>Details</p>");
+      const stop = startFormReadings(sheet)!;
+      await frame();
+      expect(readings()?.hidden).toBe(true);
+      sheet.querySelector(".sheet-content")!.innerHTML = FORM;
+      await frame();
+      await frame();
+      expect(readings()?.hidden).toBe(false);
+      stop();
+    });
   });
 });

@@ -200,8 +200,8 @@ function versionText(value: string): string {
   return value === "unknown" || value === "Version unavailable" ? "Version unavailable" : value;
 }
 
-/** Development builds only: shows sizes and positions over Calendar's location
- *  suggestions, for a screenshot from a physical device. */
+/** Development builds only: shows sizes and positions over any open form sheet
+ *  and Calendar's location suggestions, for a screenshot from a physical device. */
 function KeyboardReadingsRow() {
   const [on, setOn] = useState(keyboardReadingsOn);
   return (

@@ -1628,3 +1628,5 @@ The "Keyboard readings" switch (§21.19) now also shows the lines below, in two 
 | Unit tests, ESLint, typecheck, production build | 3,211 passed, 14 skipped, 0 failed; clean. Layout harness: 314 states, 0 failing |
 
 How to collect them: [Native UI acceptance checklist](../engineering/native-ui-acceptance.md#text-size-readings-development-builds).
+
+**Extended, 16 December 2026:** the same switch now also measures any open form sheet, without the suggestions or the keyboard. That belongs to a separate workstream: [Responsive forms](../design/responsive-forms.md). The location readings above are unchanged.

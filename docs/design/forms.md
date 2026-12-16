@@ -8,6 +8,9 @@ forms use these primitives by default. Calendar Copy Event
 (`apps/web/app/calendar/copy-event-sheet.tsx`) is the reference
 implementation.
 
+Text size and layout on wide sheets are under review: see
+[Responsive forms](responsive-forms.md).
+
 ## The primitives
 
 | Component | Use it for | Renders |

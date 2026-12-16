@@ -3,8 +3,9 @@ import { isNativeShell } from "./native-runtime";
 
 /**
  * On-screen measurements of the keyboard, viewport, text and Calendar location
- * panel, for checking a physical device with a screenshot
- * (docs/architecture/location-services.md §21.19 and §21.22).
+ * panel, and of the text in any open form sheet, for checking a physical
+ * device with a screenshot (docs/architecture/location-services.md §21.19 and
+ * §21.22, docs/design/responsive-forms.md).
  *
  * Development builds only: `webBuild()` is null in a stable build, so there it
  * can be neither switched on nor shown. Off until switched on in About.
@@ -41,7 +42,7 @@ const ENLARGED = 1.03;
  * refused, and one word is measured in each. It depends on how wide the text
  * runs, so it is done at the panel's width and at the page's.
  */
-function startEnlargementSamples() {
+function startEnlargementSamples(parent: HTMLElement = document.body) {
   const supported = Boolean(window.CSS?.supports?.("-webkit-text-size-adjust", "none"));
   const holder = document.createElement("div");
   holder.dataset.textSamples = "";
@@ -60,7 +61,7 @@ function startEnlargementSamples() {
   };
   const asIs = sample("");
   const refused = sample("none");
-  document.body.append(holder);
+  parent.append(holder);
   return {
     /** Drawn size with the page's own setting over the size asked for. */
     ratio(width: number): number | null {
@@ -89,10 +90,34 @@ function textSizes(element: Element | null | undefined): string {
   ].join(" ");
 }
 
-function enlargement(panel: number | null, page: number | null): string {
-  if (panel === null || page === null) return "cannot tell here";
-  const seen = Math.max(panel, page) >= ENLARGED ? "web view seems to enlarge text" : "no enlargement seen";
-  return `panel x${panel.toFixed(2)} page x${page.toFixed(2)}\n${seen}`;
+function enlargement(near: number | null, page: number | null, where = "panel"): string {
+  if (near === null || page === null) return "cannot tell here";
+  const seen = Math.max(near, page) >= ENLARGED ? "web view seems to enlarge text" : "no enlargement seen";
+  return `${where} x${near.toFixed(2)} page x${page.toFixed(2)}\n${seen}`;
+}
+
+function readout(name: "keyboardReadings" | "formReadings"): HTMLPreElement {
+  const text = document.createElement("pre");
+  text.dataset[name] = "";
+  text.setAttribute("aria-hidden", "true");
+  text.style.cssText =
+    "position:fixed;z-index:2147483647;margin:0;padding:4px 6px;background:rgb(0 0 0 / 92%);color:#fff;font:10px/1.3 monospace;pointer-events:none;white-space:pre";
+  text.style.setProperty("-webkit-text-size-adjust", "none");
+  return text;
+}
+
+/** The build, screen and scaling lines both readouts start with. */
+function screenLines(): string[] {
+  const viewport = window.visualViewport;
+  return [
+    `web ${shortCommit(webBuild()?.commit ?? "")} ${isNativeShell() ? "app" : "browser"} coarse ${window.matchMedia?.("(pointer: coarse)").matches}`,
+    `layout ${window.innerWidth}x${window.innerHeight} screen ${window.screen.width}x${window.screen.height}`,
+    `visual ${Math.round(viewport?.height ?? window.innerHeight)} top ${Math.round(viewport?.offsetTop ?? 0)} scale ${viewport?.scale.toFixed(2)} page ${Math.round(window.scrollY)}`,
+  ];
+}
+
+function pixelLine(): string {
+  return `pixel ratio ${window.devicePixelRatio} root ${getComputedStyle(document.documentElement).fontSize}`;
 }
 
 type Parts = { input: HTMLElement; panel: HTMLElement; body: HTMLElement | null; sheet: HTMLElement | null };
@@ -103,12 +128,8 @@ export function startKeyboardReadings({ input, panel, body, sheet }: Parts) {
   const reports: string[] = [];
   const viewport = window.visualViewport;
 
-  const text = document.createElement("pre");
-  text.dataset.keyboardReadings = "";
-  text.setAttribute("aria-hidden", "true");
-  text.style.cssText =
-    "position:fixed;left:calc(4px + var(--safe-left, 0px));z-index:2147483647;margin:0;padding:4px 6px;background:rgb(0 0 0 / 92%);color:#fff;font:10px/1.3 monospace;pointer-events:none;white-space:pre";
-  text.style.setProperty("-webkit-text-size-adjust", "none");
+  const text = readout("keyboardReadings");
+  text.style.left = "calc(4px + var(--safe-left, 0px))";
   // Where the page believes the visible area ends.
   const line = document.createElement("div");
   line.setAttribute("aria-hidden", "true");
@@ -131,12 +152,10 @@ export function startKeyboardReadings({ input, panel, body, sheet }: Parts) {
     const label = input.id ? sheet?.querySelector(`label[for="${CSS.escape(input.id)}"]`) : null;
     text.textContent = [
       "MEASURED",
-      `web ${shortCommit(webBuild()?.commit ?? "")} ${isNativeShell() ? "app" : "browser"} coarse ${window.matchMedia?.("(pointer: coarse)").matches}`,
-      `layout ${window.innerWidth}x${window.innerHeight} screen ${window.screen.width}x${window.screen.height}`,
-      `visual ${Math.round(height)} top ${Math.round(top)} scale ${viewport?.scale.toFixed(2)} page ${Math.round(window.scrollY)}`,
+      ...screenLines(),
       `body ${span(body)} scroll ${Math.round(body?.scrollTop ?? 0)} footer ${span(sheet?.querySelector(".sheet-footer"))}`,
       `input ${span(input)} panel ${span(panel)} ${panel.dataset.placement} max ${panel.style.maxHeight}`,
-      `pixel ratio ${window.devicePixelRatio} root ${getComputedStyle(document.documentElement).fontSize}`,
+      pixelLine(),
       `label ${textSizes(label)}`,
       `field ${textSizes(input)}`,
       `name ${textSizes(option?.querySelector("strong"))}`,
@@ -168,5 +187,143 @@ export function startKeyboardReadings({ input, panel, body, sheet }: Parts) {
       text.remove();
       line.remove();
     },
+  };
+}
+
+let pen: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * How wide an element's own text is drawn, over how wide its computed font
+ * should draw it. A canvas is not subject to text autosizing, so this shows
+ * enlargement of the real text rather than of a sample. Some engines report the
+ * enlarged size as the computed one (Chromium does). This then stays at 1 and
+ * `css` is larger than the stylesheet's size instead, so read both. Null where
+ * the text is wrapped or cannot be measured. The text goes no further than here.
+ */
+function drawnOverExpected(element: Element): number | null {
+  const node = [...element.childNodes].find((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim());
+  if (!node) return null;
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const lines = range.getClientRects?.();
+  if (lines?.length !== 1) return null;
+  pen ??= document.createElement("canvas").getContext("2d");
+  if (!pen) return null;
+  const style = getComputedStyle(element);
+  pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const expected = pen.measureText((node.textContent ?? "").trim().replace(/\s+/g, " ")).width;
+  return expected ? lines[0]!.width / expected : null;
+}
+
+/** One line for an element: its width, text sizes and drawn/expected ratio. */
+function formLine(name: string, element: Element | null | undefined): string | null {
+  if (!element) return null;
+  const box = element.getBoundingClientRect();
+  const line = `${name.padEnd(8)}w${Math.round(box.width)} ${textSizes(element)}`;
+  if (element.matches("input, select, textarea")) {
+    // The height its text takes up, which grows with the text unless the
+    // control has a fixed height.
+    const style = getComputedStyle(element);
+    const inner = element.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+    return `${line} inner ${inner.toFixed(1)}`;
+  }
+  const ratio = drawnOverExpected(element);
+  return `${line} x${ratio === null ? "-" : ratio.toFixed(2)}`;
+}
+
+const fields = (...types: string[]) => types.map((type) => `.form-field input[type="${type}"]`).join(", ");
+
+/** The widest and narrowest labels: web views that enlarge text do so by width. */
+function labelRange(sheet: HTMLElement): [Element | undefined, Element | undefined] {
+  const labels = [...sheet.querySelectorAll(".form-field-label")]
+    .map((label) => ({ label, width: label.getBoundingClientRect().width }))
+    .filter(({ width }) => width > 0)
+    .sort((a, b) => b.width - a.width);
+  const widest = labels[0];
+  const narrowest = labels.at(-1);
+  return [widest?.label, widest && narrowest && narrowest.width < widest.width - 1 ? narrowest.label : undefined];
+}
+
+/**
+ * Text and layout sizes of the form in an open sheet, whether or not the
+ * keyboard or the location suggestions are open. Nothing is shown while the
+ * sheet holds no form (an event's details, before Edit).
+ */
+export function startFormReadings(sheet: HTMLElement) {
+  if (!keyboardReadingsOn()) return null;
+  const text = readout("formReadings");
+  document.body.append(text);
+  const inSheet = startEnlargementSamples(sheet);
+  const onPage = startEnlargementSamples();
+  const viewport = window.visualViewport;
+  const size = (element: Element | null) => {
+    const box = element?.getBoundingClientRect();
+    return box ? `${Math.round(box.width)}x${Math.round(box.height)}` : "none";
+  };
+
+  const update = () => {
+    const form = sheet.querySelector<HTMLElement>(".form-layout");
+    text.hidden = !form;
+    if (!form) return;
+    const first = (selector: string) => sheet.querySelector(selector);
+    const body = first(".sheet-content");
+    const location = document.querySelector("[data-keyboard-readings]");
+    const states = [...(document.querySelector(".app-shell")?.classList ?? [])]
+      .filter((name) => /^native-(wide|compact|right|status|keyboard)/.test(name))
+      .map((name) => name.replace("native-", ""));
+    const [wide, narrow] = labelRange(sheet);
+    text.textContent = [
+      "MEASURED form",
+      // The location readings already show these.
+      ...(location ? [] : [...screenLines(), pixelLine()]),
+      `shell ${states.join(" ") || "none"}`,
+      `sheet ${size(sheet)} body ${size(body)} form ${size(form)}`,
+      formLine("title", first("#sheet-title")),
+      formLine("section", first(".form-section-title")),
+      formLine("label", wide),
+      formLine("label", narrow),
+      formLine("text", first(`.form-field input:not([type]), ${fields("text", "number", "url", "email")}`)),
+      formLine("date", first(fields("date", "time", "month"))),
+      formLine("select", first(".form-field select")),
+      formLine("member", first(".member-row-name")),
+      first(".member-row") ? `row     ${size(first(".member-row"))}` : null,
+      formLine("button", first(".sheet-footer button") ?? first(".form-layout button")),
+      "INFERRED from hidden samples",
+      enlargement(inSheet.ratio(body?.clientWidth ?? sheet.clientWidth), onPage.ratio(window.innerWidth), "sheet"),
+    ].filter((line) => line !== null).join("\n");
+    // On the right, so that a wide form's title and labels stay in view. Where
+    // the location readings leave no room beside them, underneath.
+    const other = location?.getBoundingClientRect();
+    const top = (viewport?.offsetTop ?? 0) + 4;
+    text.style.right = "calc(4px + var(--safe-right, 0px))";
+    text.style.top = `calc(${top}px + var(--safe-top, 0px))`;
+    if (other && text.getBoundingClientRect().left < other.right) text.style.top = `${other.bottom + 4}px`;
+  };
+
+  // Once per frame at most, after the sheet has laid itself out.
+  let frame = 0;
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  };
+  viewport?.addEventListener("resize", schedule);
+  viewport?.addEventListener("scroll", schedule);
+  window.addEventListener("resize", schedule);
+  sheet.addEventListener("toggle", schedule, true);
+  // The form's own changes, and the location readings coming and going.
+  const changes = new MutationObserver(schedule);
+  changes.observe(sheet, { childList: true, subtree: true });
+  changes.observe(document.body, { childList: true });
+  schedule();
+  return () => {
+    cancelAnimationFrame(frame);
+    viewport?.removeEventListener("resize", schedule);
+    viewport?.removeEventListener("scroll", schedule);
+    window.removeEventListener("resize", schedule);
+    sheet.removeEventListener("toggle", schedule, true);
+    changes.disconnect();
+    inSheet.remove();
+    onPage.remove();
+    text.remove();
   };
 }

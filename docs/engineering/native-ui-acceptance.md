@@ -62,14 +62,18 @@ Each of these is a device check in the list below.
 For text that looks too large or too small on a device. They need a
 development build and stay off until switched on. They show sizes only, and
 nothing is stored or sent. What each line means:
-[Location Services §21.22](../architecture/location-services.md).
+[Responsive forms](../design/responsive-forms.md) for forms, and
+[Location Services §21.22](../architecture/location-services.md) for location
+suggestions.
 
 1. Fully close and reopen the app, and check **Web build** as above.
 2. In About, turn **Keyboard readings** on.
-3. In Calendar, add an event and type a made-up place in Location until
-   suggestions appear. The readings cover part of the screen.
-4. Take a screenshot, or copy down every line from `layout` to the end. Use
-   made-up text: a screenshot also shows the form behind the readings.
+3. In Calendar, open **Add event**. The form readings appear at once, with
+   the keyboard closed. Take a screenshot before touching anything.
+4. Type a made-up place in Location until suggestions appear, and take a
+   second screenshot. It shows both sets of readings, with the keyboard open.
+   A screenshot also shows the form, including member names: use the synthetic
+   test account.
 5. Repeat on each screen being compared, with the same text: for the Duo the
    outer and the inner screen, for an iPad portrait and landscape, and a
    standard iPhone.

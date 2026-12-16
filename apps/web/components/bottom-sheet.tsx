@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { isNativeShell } from "./native-runtime";
 import { registerDismissible } from "./dismissal-stack";
+import { startFormReadings } from "./keyboard-readings";
 import { KEYBOARD_THRESHOLD } from "./use-native-keyboard";
 
 /**
@@ -73,6 +74,9 @@ export function BottomSheet({
       viewport.removeEventListener("scroll", sync);
     };
   }, []);
+
+  // Development builds only, and only once switched on in About.
+  useEffect(() => (dialog.current && startFormReadings(dialog.current)) || undefined, []);
 
   useLayoutEffect(() => {
     restoreFocus.current = document.activeElement as HTMLElement | null;
