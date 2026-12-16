@@ -5428,6 +5428,19 @@ body.sheet-open {
 .bottom-sheet.full-height {
   height: min(94dvh, 900px);
 }
+/* A sheet that holds a form is drawn at the text sizes set here. Without this
+   a web view may enlarge the wider blocks by itself: on the iPhone Duo's inner
+   screen full-width labels were drawn at 20px and narrow ones at 13.2px
+   (docs/design/responsive-forms.md). Inherited by everything in the sheet,
+   suggestions and pickers included. Use 100%, never `none`: 100% refuses only
+   the automatic enlargement and keeps the person's own text size and zoom.
+   iPhone and iPad only know the -webkit- property, which the build's
+   Autoprefixer would otherwise remove as out of date. */
+.bottom-sheet:has(.form-layout) {
+  /* autoprefixer: ignore next */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 /* Short screens: a phone in landscape (the same 520px boundary as the
    short-screen shell rules; the Duo, tablets and desktop are taller). The
    portrait allowances above stacked up there: the 88dvh cap left a gap above

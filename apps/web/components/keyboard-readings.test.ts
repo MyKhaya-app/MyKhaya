@@ -118,7 +118,7 @@ describe("keyboard readings", () => {
       vi.stubEnv("MYKHAYA_WEB_COMMIT", "");
       expect(startFormReadings(sheet)).toBeNull();
       expect(readings()).toBeNull();
-      expect(document.querySelector("[data-text-samples], [data-compare-text]")).toBeNull();
+      expect(document.querySelector("[data-text-samples]")).toBeNull();
     });
 
     it("shows sizes without any text from the form, and cleans up", async () => {
@@ -131,32 +131,6 @@ describe("keyboard readings", () => {
       stop();
       expect(readings()).toBeNull();
       expect(document.querySelector("[data-text-samples]")).toBeNull();
-    });
-
-    it("compares text sizes only when asked, keeps the form as it was, and leaves nothing behind", async () => {
-      vi.stubEnv("MYKHAYA_WEB_COMMIT", "abc1234");
-      setKeyboardReadings(true);
-      const sheet = sheetWith(FORM);
-      const input = sheet.querySelector("input")!;
-      const set = vi.spyOn(sheet.style, "setProperty");
-      const remove = vi.spyOn(sheet.style, "removeProperty");
-      const button = () => document.querySelector<HTMLButtonElement>("[data-compare-text]");
-      const stop = startFormReadings(sheet)!;
-      await frame();
-      expect(button()).toHaveAttribute("aria-pressed", "false");
-      expect(set).not.toHaveBeenCalled();
-      input.value = "Draft";
-      button()!.click();
-      await frame();
-      expect(button()).toHaveAttribute("aria-pressed", "true");
-      expect(set.mock.calls).toEqual([["-webkit-text-size-adjust", "100%"], ["text-size-adjust", "100%"]]);
-      expect(sheet.querySelector("input")).toBe(input);
-      expect(input.value).toBe("Draft");
-      remove.mockClear();
-      stop();
-      expect(remove.mock.calls).toEqual([["-webkit-text-size-adjust"], ["text-size-adjust"]]);
-      expect(button()).toBeNull();
-      expect(Object.keys(window.localStorage)).toEqual(["mykhaya.dev.keyboard-readings"]);
     });
 
     it("waits for a form, such as Edit in an event's details", async () => {

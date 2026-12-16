@@ -10,9 +10,7 @@ import { isNativeShell } from "./native-runtime";
  * Development builds only: `webBuild()` is null in a stable build, so there it
  * can be neither switched on nor shown. Off until switched on in About.
  * Sizes and positions only: never typed text, results or anything personal.
- * Nothing is stored or sent. It only reads the app's own text styles, except
- * while the person has switched on "Compare text" in an open form
- * (startComparison), which ends with that form.
+ * Nothing is stored or sent, and the app's own styles are only read.
  */
 const STORAGE_KEY = "mykhaya.dev.keyboard-readings";
 
@@ -122,53 +120,11 @@ function pixelLine(): string {
   return `pixel ratio ${window.devicePixelRatio} root ${getComputedStyle(document.documentElement).fontSize}`;
 }
 
-/** The text adjustment a sheet really has: "auto" lets the web view enlarge. */
+/** The text adjustment a sheet really has: "100%" for a form, while "auto"
+ *  lets the web view enlarge it. */
 function adjustLine(sheet: HTMLElement | null): string {
   const value = sheet && getComputedStyle(sheet).getPropertyValue("-webkit-text-size-adjust");
   return `text adjust ${value || "cannot tell here"}`;
-}
-
-const ADJUST = ["-webkit-text-size-adjust", "text-size-adjust"];
-
-/**
- * "Compare text": draws one open sheet, and everything inside it, at the sizes
- * the app asked for (`text-size-adjust: 100%`) instead of letting the web view
- * enlarge them. Off whenever a form opens. It only sets a style on the sheet,
- * so the form keeps its values, focus and scrolling, and nothing is remembered.
- */
-function startComparison(sheet: HTMLElement) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.dataset.compareText = "";
-  button.style.cssText =
-    "position:fixed;z-index:2147483647;margin:0;min-height:44px;width:132px;padding:0 8px;border:2px solid #fff;border-radius:8px;background:#000;color:#fff;font:700 12px/1.2 monospace";
-  button.style.setProperty("-webkit-text-size-adjust", "none");
-  const show = (on: boolean) => {
-    for (const name of ADJUST) {
-      if (on) sheet.style.setProperty(name, "100%");
-      else sheet.style.removeProperty(name);
-    }
-    button.setAttribute("aria-pressed", String(on));
-    button.textContent = `Compare text: ${on ? "100%" : "off"}`;
-  };
-  show(false);
-  // The field being typed in keeps its focus, and so its keyboard.
-  button.addEventListener("pointerdown", (event) => event.preventDefault());
-  button.addEventListener("mousedown", (event) => event.preventDefault());
-  button.addEventListener("click", () => {
-    show(button.getAttribute("aria-pressed") !== "true");
-    // Text sizes have changed the room there is, as a rotation would: the
-    // suggestions are placed again and both readouts are measured again.
-    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-  });
-  document.body.append(button);
-  return {
-    button,
-    stop() {
-      show(false);
-      button.remove();
-    },
-  };
 }
 
 type Parts = { input: HTMLElement; panel: HTMLElement; body: HTMLElement | null; sheet: HTMLElement | null };
@@ -187,7 +143,7 @@ export function startKeyboardReadings({ input, panel, body, sheet }: Parts) {
   line.style.cssText =
     "position:fixed;left:0;right:0;z-index:2147483647;border-top:2px dashed red;pointer-events:none";
   document.body.append(text, line);
-  // In the sheet, so that they follow "Compare text" as the suggestions do.
+  // In the sheet, so that they are adjusted as the suggestions are.
   const samples = startEnlargementSamples(sheet ?? undefined);
   const onPage = startEnlargementSamples();
 
@@ -286,29 +242,6 @@ function formLine(name: string, element: Element | null | undefined): string | n
   return `${line} x${ratio === null ? "-" : ratio.toFixed(2)}`;
 }
 
-/** Puts the button where it hides no reading: under a readout, or else to its
- *  left or right. With no such place, at the bottom right of what can be seen. */
-function placeBeside(button: HTMLElement, readouts: (Element | null)[]) {
-  const taken = readouts.flatMap((readout) => (readout ? [readout.getBoundingClientRect()] : []));
-  const viewport = window.visualViewport;
-  const top = viewport?.offsetTop ?? 0;
-  const bottom = top + (viewport?.height ?? window.innerHeight);
-  const { offsetWidth: width, offsetHeight: height } = button;
-  const free = taken
-    .flatMap((box) => [
-      { left: box.right - width, top: box.bottom + 4 },
-      { left: box.left - width - 4, top: box.top },
-      { left: box.right + 4, top: box.top },
-    ])
-    .find((spot) =>
-      spot.left >= 0 && spot.left + width <= window.innerWidth && spot.top >= top && spot.top + height <= bottom
-      && taken.every((box) =>
-        spot.left >= box.right || spot.left + width <= box.left || spot.top >= box.bottom || spot.top + height <= box.top));
-  const spot = free ?? { left: window.innerWidth - width - 4, top: bottom - height - 4 };
-  button.style.left = `${spot.left}px`;
-  button.style.top = `${spot.top}px`;
-}
-
 const fields = (...types: string[]) => types.map((type) => `.form-field input[type="${type}"]`).join(", ");
 
 /** The widest and narrowest labels: web views that enlarge text do so by width. */
@@ -331,7 +264,6 @@ export function startFormReadings(sheet: HTMLElement) {
   if (!keyboardReadingsOn()) return null;
   const text = readout("formReadings");
   document.body.append(text);
-  const comparison = startComparison(sheet);
   const inSheet = startEnlargementSamples(sheet);
   const onPage = startEnlargementSamples();
   const viewport = window.visualViewport;
@@ -343,7 +275,6 @@ export function startFormReadings(sheet: HTMLElement) {
   const update = () => {
     const form = sheet.querySelector<HTMLElement>(".form-layout");
     text.hidden = !form;
-    comparison.button.hidden = !form;
     if (!form) return;
     const first = (selector: string) => sheet.querySelector(selector);
     const body = first(".sheet-content");
@@ -379,7 +310,6 @@ export function startFormReadings(sheet: HTMLElement) {
     text.style.right = "calc(4px + var(--safe-right, 0px))";
     text.style.top = `calc(${top}px + var(--safe-top, 0px))`;
     if (other && text.getBoundingClientRect().left < other.right) text.style.top = `${other.bottom + 4}px`;
-    placeBeside(comparison.button, [text, location]);
   };
 
   // Once per frame at most, after the sheet has laid itself out.
@@ -406,7 +336,6 @@ export function startFormReadings(sheet: HTMLElement) {
     changes.disconnect();
     inSheet.remove();
     onPage.remove();
-    comparison.stop();
     text.remove();
   };
 }

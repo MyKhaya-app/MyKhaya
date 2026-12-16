@@ -1629,4 +1629,4 @@ The "Keyboard readings" switch (§21.19) now also shows the lines below, in two 
 
 How to collect them: [Native UI acceptance checklist](../engineering/native-ui-acceptance.md#text-size-readings-development-builds).
 
-**Extended, 16 December 2026:** the same switch now also measures any open form sheet, without the suggestions or the keyboard. That belongs to a separate workstream: [Responsive forms](../design/responsive-forms.md). The location readings above gain one line, `text adjust`, and their sample now sits inside the sheet, so that both follow that workstream's "Compare text" button.
+**Extended, 16 December 2026:** the same switch now also measures any open form sheet, without the suggestions or the keyboard. That belongs to a separate workstream: [Responsive forms](../design/responsive-forms.md). The location readings above gain one line, `text adjust`, and their sample now sits inside the sheet, as the suggestions do. That workstream then made the sheet refuse the enlargement (CP2), so the suggestions keep the sizes in §21.21, and its wide event form moves the Location field without changing how the suggestions behave.

@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { keyboard, mock, openAdd, openEdit, type Outcome } from "./support/calendar";
 
 // The Calendar location suggestions on the real Calendar page, with every API
 // answer mocked (docs/architecture/location-services.md §21.18): the floating
@@ -6,127 +7,6 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 // whichever way there is room, and never sends a search by moving.
 // The keyboard is simulated through the visual viewport; this is not evidence
 // of behaviour on a physical device.
-
-const json = (route: Route, body: unknown, status = 200) =>
-  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-
-const OSM = [{ text: "© OpenStreetMap contributors", url: "https://www.openstreetmap.org/copyright" }];
-const GB = { code: "GB", name: "United Kingdom" };
-const USER = {
-  id: "u1", email: "megan@example.com", display_name: "Megan", email_verified: true, birth_month: null,
-  birth_day: null, birth_year: null, avatar_version: null, principal_type: "adult",
-};
-const HOME = {
-  id: "home-1", name: "Test Home", role: "owner", relationship: "home_admin", permission_profile: "full",
-  capabilities: ["members.invite", "calendar.create", "calendar.edit_all", "calendar.delete"],
-  member_count: 1, child_login_code: "ABC123",
-};
-const usage = { count: 1, limit: null, over_limit: false };
-
-function place(index: number) {
-  return {
-    reference: `ref-${index}`,
-    name: `Riverside Community Leisure Centre ${index}`,
-    address: `${index} Long Meadow Lane, Little Hadham, Hertfordshire SG11 2AB, United Kingdom`,
-    country: "United Kingdom", precision: index === 5 ? "approximate" : "exact", latitude: 53.8, longitude: -1.55,
-  };
-}
-
-type Outcome = "results" | "none" | "unavailable";
-
-async function mock(page: Page, { theme = "classic", outcome = "results" as Outcome, members = [] as Record<string, unknown>[] } = {}) {
-  const searches: URL[] = [];
-  const bodies: Record<string, unknown>[] = [];
-  const saved: Record<string, unknown>[] = [];
-  const at = new Date();
-  at.setUTCHours(12, 0, 0, 0);
-  const event = {
-    occurrence_id: "occ-1", event_id: "occ-1", calendar_id: "cal-1", title: "Swimming lesson",
-    start_at: at.toISOString(), end_at: new Date(at.getTime() + 3_600_000).toISOString(), is_all_day: false,
-    timezone: "UTC", description: null, location_text: null, label: null, calendar_color: "teal", member_ids: [],
-    recurrence: "none", reminder_minutes: null, created_by: "u1", updated_at: at.toISOString(),
-  };
-  await page.route("**/api/v1/**", async (route) => {
-    const url = new URL(route.request().url());
-    const path = url.pathname.replace(/^\/api\/v1/, "");
-    if (path === "/users/me") return json(route, USER);
-    if (path === "/users/me/appearance") {
-      return json(route, {
-        seasonal_themes_enabled: true, seasonal_themes_entitled: true, selected_theme: theme, effective_theme: theme,
-        themes: [], evaluated_at: new Date().toISOString(), valid_until: new Date(Date.now() + 600_000).toISOString(),
-        timezone: "UTC", activation: theme === "classic" ? null : "selection", welcome: null,
-      });
-    }
-    if (path === "/legal/status") return json(route, { action_required: false, documents: [], children: [], child_self: null });
-    if (path === "/groups") return json(route, [HOME]);
-    if (path === "/groups/home-1/billing") {
-      return json(route, {
-        stored_plan: "family", effective_plan: "family", family_access: true, can_manage_billing: true,
-        calendar_usage: usage, category_usage: usage, member_usage: usage, nudges_enabled: true, meals_enabled: true,
-        wishlists_enabled: true, lists_enabled: true, budget_enabled: false, driveway_enabled: false, shared_events_enabled: true,
-      });
-    }
-    if (path === "/features/home-1") {
-      return json(route, { features: ["calendar", "location_search", "app_themes"].map((feature) => ({ feature, enabled: true })) });
-    }
-    if (path === "/groups/home-1/members" && members.length) return json(route, members);
-    if (path === "/notifications/unread-count") return json(route, { unread_count: 0 });
-    if (path.endsWith("/locations/availability")) {
-      return json(route, {
-        available: true, min_query_length: 3, debounce_ms: 100, max_results: 5, max_results_expanded: 15,
-        preferred_country: GB, previous_locations: true, coverage: "worldwide", attribution: OSM,
-      });
-    }
-    if (path.endsWith("/locations/previous")) {
-      return json(route, { items: [{ kind: "manual", label: "Grandma's house", name: null, address: null, source_event_id: "e1", source_exception_id: null }] });
-    }
-    if (path.endsWith("/locations/search")) {
-      searches.push(url);
-      const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
-      bodies.push(body);
-      if (outcome === "unavailable") return json(route, { detail: "unavailable" }, 503);
-      const count = outcome === "none" ? 0 : body.expanded ? 15 : 5;
-      return json(route, {
-        state: count ? "ok" : "no_results", results: Array.from({ length: count }, (_, index) => place(index + 1)),
-        attribution: OSM, retry_after: null, more_available: count === 5, country: GB,
-      });
-    }
-    if (/\/events\/occ-1\/detail|\/events\/occ-1$/.test(path)) {
-      return json(route, { event: null, activity: [], history: { status: "never_edited", created_by_display_name: "Megan", created_at: at.toISOString(), last_edited_by_display_name: null, last_edited_at: null } });
-    }
-    if (path.endsWith("/suggestions")) return json(route, { items: [] });
-    if (path === "/homes/home-1/events" && route.request().method() === "POST") {
-      saved.push(route.request().postDataJSON() as Record<string, unknown>);
-      return json(route, event, 201);
-    }
-    if (path.endsWith("/events")) return json(route, { items: [event] });
-    if (path.endsWith("/calendars")) return json(route, { items: [{ id: "cal-1", name: "Home", is_primary: true, timezone: "UTC" }], personal_calendar: null });
-    if (path.endsWith("/members") || path.endsWith("/labels") || path.endsWith("/event-labels")) return json(route, []);
-    return json(route, { items: [] });
-  });
-  return { searches, bodies, saved };
-}
-
-async function keyboard(page: Page, height: number) {
-  await page.evaluate((keys) => {
-    const viewport = window.visualViewport!;
-    Object.defineProperty(viewport, "height", { configurable: true, get: () => window.innerHeight - keys });
-    viewport.dispatchEvent(new Event("resize"));
-    document.getElementById("simulated-keyboard")?.remove();
-    if (!keys) return;
-    const drawn = document.createElement("div");
-    drawn.id = "simulated-keyboard";
-    drawn.textContent = "Simulated keyboard";
-    drawn.style.cssText = `position:fixed;inset:auto 0 0;height:${keys}px;background:#c9ccd3;z-index:99999;display:grid;place-items:center;font:600 14px system-ui;color:#555`;
-    document.body.append(drawn);
-  }, height);
-}
-
-async function openAdd(page: Page) {
-  await page.goto("/calendar");
-  await page.getByRole("button", { name: "Add calendar event" }).first().click();
-  return page.getByRole("dialog", { name: "Add event" });
-}
 
 const panelOf = (page: Page) => page.locator(".location-field-search");
 
@@ -494,15 +374,6 @@ async function expectClearOfKeyboard(page: Page) {
   expect(state).toEqual({ opensUp: true, panelClear: true, inputClear: true, usable: true, tappable: true });
 }
 
-async function openEdit(page: Page) {
-  await page.goto("/calendar");
-  await page.getByText("Swimming lesson").first().click();
-  const edit = page.getByRole("dialog").getByRole("button", { name: "Edit" });
-  if (!(await edit.isVisible())) await page.getByRole("dialog").getByRole("button", { name: /Swimming lesson/ }).click();
-  await edit.click();
-  return page.getByRole("dialog", { name: "Edit event" });
-}
-
 const TOUCH_SCREENS = [
   { name: "iphone-375x667", width: 375, height: 667, keys: 215 },
   { name: "iphone-393x852", width: 393, height: 852, keys: 291 },
@@ -863,7 +734,7 @@ test.describe("a web view that enlarges text", () => {
     const sheet = await openAdd(page);
     await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 125% }" });
     await sheet.getByRole("combobox", { name: "Location" }).tap();
-    await expect(page.locator("[data-keyboard-readings]")).toContainText(/panel x1\.25 page x1\.25\s*web view seems to enlarge text/);
+    await expect(page.locator("[data-keyboard-readings]")).toContainText(/text adjust 100%[^]*panel x1\.00 page x1\.25/);
   });
 });
 
@@ -908,12 +779,6 @@ test.describe("form readings", () => {
       expect(box.x + box.width).toBeLessThanOrEqual(screen.width);
       expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
       await page.screenshot({ path: `test-results/location-panel/form-readings-${screen.name}-${test.info().project.name}.png` });
-      // The comparison can be tapped and hides none of the lines.
-      const compare = (await page.locator("[data-compare-text]").boundingBox())!;
-      expect(compare.height).toBeGreaterThanOrEqual(44);
-      expect(compare.x >= box.x + box.width || compare.x + compare.width <= box.x || compare.y >= box.y + box.height).toBe(true);
-      expect(compare.x).toBeGreaterThanOrEqual(0);
-      expect(compare.y + compare.height).toBeLessThanOrEqual(screen.height);
       // It covers the Close button and must not block it.
       await sheet.getByRole("button", { name: "Close dialog" }).tap();
       await expect(shown(page)).toHaveCount(0);
@@ -952,76 +817,66 @@ test.describe("form readings", () => {
       document.documentElement.style.setProperty("-webkit-text-size-adjust", "125%");
     }));
     await openAdd(page);
-    // Chromium reports the enlarged size as the computed one: 13.2px x 1.25.
-    await expect(shown(page)).toContainText(/label +w\d+ css 16\.5/);
-    await expect(shown(page)).toContainText(/sheet x1\.25 page x1\.25\s*web view seems to enlarge text/);
+    // Chromium reports an enlarged size as the computed one. The page is
+    // enlarged; the form is not.
+    await expect(shown(page)).toContainText(/label +w\d+ css 13\.2/);
+    await expect(shown(page)).toContainText(/text adjust 100%[^]*sheet x1\.00 page x1\.25/);
   });
 });
 
-// CP1 of docs/design/responsive-forms.md. Chromium enlarges text only when
-// told to, so this proves the switch, not what an iPhone or iPad does.
-test.describe("comparing text sizes", () => {
+// CP2 of docs/design/responsive-forms.md. Chromium enlarges text only when
+// told to, so this proves what the sheet refuses, not what an iPhone does.
+test.describe("a form sheet refuses the web view's own enlargement", () => {
   test.use({ hasTouch: true, isMobile: true });
-  const sizes = (page: Page) => page.evaluate(() => {
-    const size = (selector: string) => Number.parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize);
-    return {
-      root: size("html"), title: size("#sheet-title"), label: size(".form-field-label"),
-      name: size("[data-anchored-panel] [role=option]:last-child strong"),
-      detail: size("[data-anchored-panel] [role=option]:last-child span"),
-    };
-  });
+  const size = (page: Page, selector: string) =>
+    page.locator(selector).first().evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
 
-  for (const screen of [{ width: 393, height: 852 }, { width: 951, height: 740 }]) {
-    test(`keeps the draft, the focus and the suggestions, ${screen.width}x${screen.height}`, async ({ page }, info) => {
-      await page.setViewportSize(screen);
-      await page.addInitScript(() => localStorage.setItem("mykhaya.dev.keyboard-readings", "1"));
-      const { searches } = await mock(page);
-      const sheet = await openAdd(page);
-      await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 125% }" });
-      await sheet.getByRole("combobox", { name: "Title" }).fill("My draft");
-      const input = sheet.getByRole("combobox", { name: "Location" });
-      await input.tap();
-      await keyboard(page, 330);
-      await input.pressSequentially("river");
-      await expect(panelOf(page).getByRole("option")).toHaveCount(6);
-      const before = await sizes(page);
-      const searched = searches.length;
-      const compare = page.locator("[data-compare-text]");
-      await expect(compare).toHaveText("Compare text: off");
-
-      await compare.tap();
-      await expect(compare).toHaveText("Compare text: 100%");
-      await expect(input).toBeFocused();
-      await expect(input).toHaveValue("river");
-      await expect(sheet.getByRole("combobox", { name: "Title" })).toHaveValue("My draft");
-      await expect(panelOf(page).getByRole("option")).toHaveCount(6);
-      if (info.project.name === "chromium") {
-        for (const shown of ["[data-form-readings]", "[data-keyboard-readings]"]) {
-          await expect(page.locator(shown)).toContainText(/text adjust 100%/);
-          await expect(page.locator(shown)).toContainText(/(sheet|panel) x1\.00 page x1\.25/);
-        }
-        const during = await sizes(page);
-        expect(during.title).toBeCloseTo(15.75, 1);
-        expect(during.label).toBeCloseTo(13.2, 1);
-        expect(during.name).toBeCloseTo(15, 1);
-        expect(during.detail).toBeCloseTo(12.2, 1);
-        expect(during.root).toBe(before.root);
-      }
-      await page.screenshot({ path: `test-results/location-panel/compare-${screen.width}-${info.project.name}.png` });
-
-      await compare.tap();
-      await expect(compare).toHaveText("Compare text: off");
-      expect(await sizes(page)).toEqual(before);
-      await expect(input).toBeFocused();
-      expect(searches.length).toBe(searched);
-
-      // Never carried over to the next form.
-      await compare.tap();
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
-      await expect(compare).toHaveCount(0);
-    });
+  for (const screen of [{ width: 393, height: 852 }, { width: 852, height: 393 }, { width: 951, height: 740 }, { width: 1180, height: 820 }]) {
+    for (const editor of ["Add", "Edit"] as const) {
+      test(`${editor} event with its suggestions, ${screen.width}x${screen.height}`, async ({ page }, info) => {
+        test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
+        await page.setViewportSize(screen);
+        // No diagnostics: the correction does not depend on them.
+        await mock(page);
+        const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+        await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 150% }" });
+        await expect(page.locator("[data-form-readings]")).toHaveCount(0);
+        await sheet.getByRole("combobox", { name: "Location" }).tap();
+        await sheet.getByRole("combobox", { name: "Location" }).pressSequentially("river");
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        expect(await size(page, ".form-field-label")).toBeCloseTo(13.2, 1);
+        expect(await size(page, ".form-section-title")).toBeCloseTo(15, 1);
+        expect(await size(page, ".sheet-footer button")).toBeCloseTo(15, 1);
+        expect(await size(page, "[data-anchored-panel] [role=option]:last-child strong")).toBeCloseTo(15, 1);
+        expect(await size(page, "[data-anchored-panel] [role=option]:last-child span")).toBeCloseTo(12.2, 1);
+        // Only the sheet: the page behind it is still the web view's to adjust.
+        expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("-webkit-text-size-adjust"))).toBe("150%");
+        // The person's own, larger text still reaches the form.
+        await page.addStyleTag({ content: "html { font-size: 22.5px }" });
+        expect(await size(page, ".form-field-label")).toBeCloseTo(19.8, 1);
+      });
+    }
   }
+
+  test("a sheet without a form is left alone", async ({ page }, info) => {
+    test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
+    await mock(page);
+    await page.goto("/calendar");
+    await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 150% }" });
+    await page.getByRole("button", { name: "Calendars", exact: true }).first().click();
+    await expect(page.getByRole("dialog", { name: "Calendars" })).toBeVisible();
+    expect(await page.locator(".bottom-sheet").evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-text-size-adjust"))).toBe("150%");
+  });
+});
+
+// The build once removed this property's -webkit- form, the only one iPhone and
+// iPad know. Chromium knows the other, so nothing else here would notice.
+test("the shipped stylesheet keeps the text correction iOS needs", async ({ page, request }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  const links = await page.locator('link[rel="stylesheet"]').evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).href));
+  const css = (await Promise.all(links.map(async (link) => (await request.get(link)).text()))).join("\n");
+  expect(css).toMatch(/\.bottom-sheet[^{}]*:has\(\.form-layout\)[^{}]*\{[^}]*-webkit-text-size-adjust:\s*100%/);
 });
 
 // Looking must not change what is looked at.

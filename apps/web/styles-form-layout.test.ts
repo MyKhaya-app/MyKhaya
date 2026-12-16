@@ -58,6 +58,14 @@ describe("shared form layout CSS", () => {
     expect(rule(".bottom-sheet")).toContain("max-height: min(88dvh, 820px);");
   });
 
+  it("draws a form sheet at its own text sizes without switching off the person's", () => {
+    const correction = rule(".bottom-sheet:has(.form-layout)");
+    // Without the comment the build drops the only property iOS knows.
+    expect(correction).toMatch(/\/\* autoprefixer: ignore next \*\/\s*-webkit-text-size-adjust: 100%;\s*text-size-adjust: 100%;/);
+    expect(css.match(/^\s*(-webkit-)?text-size-adjust:/gm)).toHaveLength(2);
+    expect(css).not.toMatch(/text-size-adjust:\s*none/);
+  });
+
   it("gives the sheet close button a 44px hit area", () => {
     expect(rule(".bottom-sheet-close::after")).toContain("inset: -5px;");
   });

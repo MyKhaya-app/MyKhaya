@@ -74,15 +74,50 @@ suggestions.
    second screenshot. It shows both sets of readings, with the keyboard open.
    A screenshot also shows the form, including member names: use the synthetic
    test account.
-5. Tap **Compare text** so that it reads `100%`, and take a third screenshot.
-   What you typed, the keyboard and the suggestions should stay. Close the
-   keyboard, scroll to the top and take a fourth, to compare with the first.
-   Tap it again and check that the text goes back.
+5. Close the keyboard, scroll to the top and take a third, to compare with the
+   first.
 6. Repeat on each screen being compared, with the same text: for the Duo the
    outer and the inner screen, for an iPad portrait and landscape, and a
    standard iPhone in portrait and landscape.
 7. Note the device's Text Size and Display Zoom settings with the result.
 8. Turn **Keyboard readings** off.
+
+### Form text size and wide layout
+
+For CP2 to CP4 of [Responsive forms](../design/responsive-forms.md). Use the
+steps above for the screenshots, on Add event and then Edit event.
+
+**Text size, on every device and orientation:**
+
+- [ ] `text adjust 100%` and `sheet x1.00`; every label and member name 13.2.
+- [ ] With the readings **off**, the text looks the same as with them on.
+- [ ] With a larger system text size (Android), or a larger page text size in
+      Safari, the form's text still grows, nothing is cut off, and at the
+      largest sizes the form returns to one column.
+
+**Layout:**
+
+- [ ] iPhone portrait and landscape, and the Duo's outer screen: one column,
+      as before.
+- [ ] Duo inner screen and iPad portrait: date and times on one row, two people
+      per row, Calendar beside Calendar Tag.
+- [ ] iPad landscape: also When beside People.
+- [ ] iPad split view and Stage Manager: one column when narrow, and the layout
+      follows as the window is resized.
+- [ ] Opening an event and pressing **Edit**, then **Cancel**: the sheet does not
+      move or change size, and its text does not change size.
+- [ ] An event's details: one column on phones; on wider screens two people per
+      row and the short facts side by side.
+- [ ] A very long member name shows in full in People, and its tick box stays in
+      line.
+- [ ] Folding, unfolding and rotating with an unsaved draft keep every value.
+- [ ] Opening the keyboard does not change the layout, and Save and Cancel stay
+      above it.
+- [ ] Location suggestions are visible, scroll and can be chosen above the
+      keyboard.
+- [ ] Desktop browser: a centred dialog; Tab follows the reading order and
+      Escape closes it.
+- [ ] Classic and Christmas themes.
 
 ## Presentations to cover
 
@@ -222,6 +257,7 @@ out of screenshots.
 | 2026-11-02 | `78d2105` + Phase 3 and Calendar toolbar changes, local | Full responsive audit including the Calendar toolbar section; layout harness | Browser automation | See the Phase 3 toolbar report. Not deployed to DEV. |
 | 2026-11-01 | — | Android emulator (Pixel 6 AVD, Android 16, Google APIs image) | Emulator | **Not run.** The image has no usable browser (Chrome is a library stub), and the Android shell only loads the live DEV or PROD frontend, so local changes cannot be shown in it. A Google Play image, or a DEV deployment, is needed. |
 | — | — | iOS Simulator | Simulator | **Not run.** Needs a Mac with Xcode. |
+| 2026-12-16 | `a19cdfb` | DEV text comparison on the Duo's inner screen: with `100%`, sheet enlargement x1.57 → x1.00, full-width labels 20 → 13.2px, section headings 22 → 15px, member names 19 → 13.2px | Physical device (Owner) | **Passed** for that comparison only. The permanent correction and the wide layout are not yet device-tested. |
 | — | — | Every presentation above | Physical device | **Not run.** Native acceptance is not complete. |
 ## Subsequent user-reported evidence
 
