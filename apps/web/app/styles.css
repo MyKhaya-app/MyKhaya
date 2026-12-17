@@ -8366,19 +8366,23 @@ button.danger,
 
    Top to bottom: the system status indicator (iOS draws it; the column only
    clears it), one upper group (the notifications/profile pill, or the
-   page's tools: Calendar on the outer screen), floating Add buttons, and the
-   navigation rail anchored to the bottom. Every element shares
-   --native-rail-centre and is positioned only from these variables; the
-   upper group is capped so it always keeps --native-rail-gap above the
-   rail. Page content clears the column by the same gap. */
+   page's tools: Calendar on the outer screen), the page actions (Back, Add:
+   ConsumerActionDock), and the navigation rail anchored to the bottom. Every
+   element shares --native-rail-centre and is positioned only from these
+   variables. The page actions keep --native-rail-gap above the rail; the
+   upper group is capped so it keeps the same gap above the page actions
+   (or above the rail when there are none), and scrolls when that leaves it
+   too little room. Page content clears the column by the same gap. */
 .app-shell.native-shell-app.native-right-column {
   /* Room for the Calendar label (the widest, in SF Pro) and its active
      background without either touching the rail's rounded edge. */
   --native-rail-width: 4.25rem;
   --native-rail-gap: 12px;
   /* How far down the status indicator reaches: ~106pt on the unfolded Duo
-     (measured on device). */
-  --native-status-clearance: 8rem;
+     (measured on device). In px: the indicator is drawn by iOS and does not
+     grow with the app's text size, so larger text must not push the column
+     down. */
+  --native-status-clearance: 120px;
   /* The status indicator's centre, taken as the middle of the right
      safe-area inset (the only native signal for where iOS draws it). The
      one value to correct if device screenshots show otherwise. */
@@ -8394,17 +8398,33 @@ button.danger,
      is the rail's measured height (AppShell); the fallback is four 56px
      destinations, gaps, padding and border. */
   --native-dock-top: calc(var(--native-dock-bottom) + var(--native-dock-height, calc(4 * 56px + 1.4rem + 2px)));
+  /* The page actions: the 44px touch-target minimum every button keeps, as
+     a fixed size so the room they take never depends on the upper group's
+     (which is sized from what they leave). */
+  --native-action-size: 44px;
+  --native-action-gap: 0.5rem;
+  /* The room the page actions take above the rail, gap included: none, one
+     or two actions, set from the actions ConsumerActionDock renders, so it
+     follows them as pages register and withdraw actions. */
+  --native-action-reserve: 0px;
   /* The most the upper group may take. */
-  --native-upper-max: calc(100dvh - var(--native-rail-top) - var(--native-dock-top) - var(--native-rail-gap));
+  --native-upper-max: calc(100dvh - var(--native-rail-top) - var(--native-dock-top) - var(--native-rail-gap) - var(--native-action-reserve));
+}
+.app-shell.native-shell-app.native-right-column:has(> .consumer-action-dock > .consumer-action) {
+  --native-action-reserve: calc(var(--native-action-size) + var(--native-rail-gap));
+}
+.app-shell.native-shell-app.native-right-column:has(> .consumer-action-dock > .consumer-action + .consumer-action) {
+  --native-action-reserve: calc(2 * var(--native-action-size) + var(--native-action-gap) + var(--native-rail-gap));
 }
 .app-shell.native-shell-app.native-right-column.native-compact-rail {
   --native-rail-width: 4rem;
   /* The outer screen's status indicator reaches ~165pt (measured on
-     device); this is ~184pt. */
-  --native-status-clearance: 12.25rem;
-  /* Calendar's five tools share what the upper group may take, between
-     36px and their usual 40px (pill padding, border and gaps aside). */
-  --native-tool-size: clamp(36px, calc((var(--native-upper-max) - 0.75rem - 2px - 8px) / 5), 40px);
+     device); this is 184pt. */
+  --native-status-clearance: 184px;
+  /* Calendar's four tools (its Add is the page action below them) share
+     what the upper group may take, between 36px and their usual 40px (pill
+     padding, border and three 2px gaps aside). */
+  --native-tool-size: clamp(36px, calc((var(--native-upper-max) - 0.75rem - 2px - 6px) / 4), 40px);
 }
 .app-shell.native-shell-app.native-right-column .app-header-actions {
   max-height: var(--native-upper-max);
@@ -8412,6 +8432,9 @@ button.danger,
 }
 .app-shell.native-shell-app.native-right-column.native-compact-rail .calendar-page .calendar-month-row-actions {
   max-height: var(--native-upper-max);
+  /* At least one tool stays in view, the rest a scroll away, however
+     little room large text leaves. */
+  min-height: calc(var(--native-tool-size) + 0.75rem + 2px);
   overflow-y: auto;
   right: var(--native-rail-inset);
   top: var(--native-rail-top);
@@ -12010,7 +12033,7 @@ html.native-shell .app-shell.native-shell-app:not(.native-wide-viewport, .native
   bottom: calc(var(--native-dock-top) + var(--native-rail-gap));
   flex-direction: column-reverse;
   justify-content: flex-start;
-  gap: 0.5rem;
+  gap: var(--native-action-gap);
   left: auto;
   right: var(--native-rail-inset);
   width: var(--native-rail-width);
@@ -12022,10 +12045,13 @@ html.native-shell .app-shell.native-shell-app:not(.native-wide-viewport, .native
 .app-shell.native-right-column .consumer-action-dock > .consumer-primary-action {
   margin-left: 0;
 }
+/* A fixed size the upper group's room is reserved from: see
+   --native-action-reserve. */
 .app-shell.native-right-column .consumer-action {
-  height: var(--native-tool-size, 40px);
-  min-width: var(--native-tool-size, 40px);
-  width: var(--native-tool-size, 40px);
+  height: var(--native-action-size);
+  min-height: var(--native-action-size);
+  min-width: var(--native-action-size);
+  width: var(--native-action-size);
 }
 .app-shell.native-right-column .consumer-action span {
   clip: rect(0 0 0 0);
