@@ -172,6 +172,24 @@ worked on; **P3**, when convenient.
     have a related item in the
     [iOS standards](ios-engineering-standards.md#9-known-open-issues).
 
+## Native layout browser tests are not run in CI (recorded 2026-12-17)
+
+The specs that measure the native and responsive layouts on the real app run
+only when someone runs them by hand:
+
+- `native-right-column`: the right-hand column on the Duo, iPad, iPhone,
+  Android and desktop;
+- `sheet-sizes`, `event-form-layout`: sheet sizes and the wide form layout;
+- `location-suggestions-panel`: the Location field above the keyboard.
+
+They mock every API answer and need only a production build, not a stack. CI
+runs the unit tests instead. Those read the stylesheet's text: they catch a
+changed rule, but not two controls that overlap.
+
+- Impact: a layout regression in a native presentation can pass CI.
+- Fix: a CI job that builds `apps/web` and runs these specs in Chromium. This
+  changes a CI gate, so it needs Owner approval first.
+
 ## Browser tests that do not match the app (recorded 2026-12-16)
 
 CI does not run `apps/web/e2e`. On a disposable stack these fail in the same way

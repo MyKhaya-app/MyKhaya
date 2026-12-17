@@ -151,7 +151,14 @@ bottom-right, on the same line and at one compact circular size, each keeping
 its side when the other is absent. The visible label is always `Add`; the
 action's `label` (for example "Add vehicle") is its accessible name and
 tooltip only. On the iPhone Duo / iPad right-hand column the same buttons are
-icon-only rail controls instead. Page tests render through `renderWithConsumerActions()`
+icon-only 44px circles stacked on the rail's centre line above the rail (Back
+below Add). The column reserves their room (`--native-action-reserve`, set from
+the actions the dock renders), so the tools or pill above never cover them;
+`e2e/native-right-column.spec.ts` measures this on every column layout. A
+module never places its own control in the column: it registers its action
+here, and anything new that must live in the column is added to the shared
+reserve in `app/styles.css`, keeping the 12px `--native-rail-gap` and 44×44px
+targets, never a page- or device-specific offset. Page tests render through `renderWithConsumerActions()`
 (`components/consumer-action-dock.testing.tsx`), which composes the page with
 the provider and dock the way `AppShell` does. Do not introduce an inline
 module-specific `+ New` variant when the module has a single primary creation

@@ -166,6 +166,7 @@ For each form below, on each presentation:
 | Members and Support | Member invitation with the Family access checkbox, Contact support, Report a bug, a request reply (validation only) |
 | Sign-in MFA challenge | With consumer MFA Required: native password, Apple and Google sign-in each show only the "Additional verification required" challenge. No email/password form or provider buttons are underneath. The code field stays visible above the keyboard, errors appear inside the challenge, and "Use a different sign-in method" brings the form back. See [Consumer MFA enforcement](consumer-mfa-enforcement.md). |
 | Calendar toolbar (not a form) | The Everyone and view pickers and the Tags pill: no zoom when opened, each picker's native list opens and applies, the pills wrap to a second row only when there is no room, month navigation stays on one row, and nothing is cut off. Check portrait, landscape, both Duo screens and after folding. |
+| Right-hand column (not a form) | Duo outer and inner screens, iPad and Android tablet: Calendar's tools, the green Add, Back (iOS) and the rail never overlap, with an even gap above and below the Back/Add stack, and Add centred on the rail. Check Calendar (tools and Add), Nudges (Back and Add), a settings page (Back), Settings (neither), with larger text, and after folding, unfolding and rotating. If the tools scroll on a short screen, every tool is still reachable. |
 
 ## Sign-up, provider sign-in and linking
 
