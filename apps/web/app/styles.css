@@ -15494,12 +15494,15 @@ a.family-feed-row {
      12-column grid overlaps the hero: Today (5) and This week (7), then
      Nudges and Coming up (4 each, two rows tall) beside Today's meals and
      Household lists stacked (4). Sections a Home does not have leave no
-     hole: the neighbours widen (:has rules below). */
+     hole: the neighbours widen (:has rules below). The hero's content is
+     not centred with the grid: the greeting group keeps the module pages'
+     side padding from the rail, the tree and glance tiles the same padding
+     from the right edge, at every width. */
   .app-shell:not(.native-shell-app) .home-hero {
     column-gap: 2rem;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    padding: 1.75rem max(clamp(2rem, 5vw, 5rem), calc((100% - 1680px) / 2 + 3rem)) 5rem;
+    padding: 1.75rem clamp(1.25rem, 4vw, 4rem) 5rem;
   }
   .app-shell:not(.native-shell-app) .home-hero > * {
     grid-column: 1;

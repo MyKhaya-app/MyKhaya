@@ -113,7 +113,11 @@ The same Home sections, recomposed, plus four that exist only here
 today, nudges due, items on household lists), This week (seven day tiles;
 a day opens Calendar's Week view on it), Today's meals (every slot, from the
 Meals card's own request; the Meals card is hidden here) and Household
-lists. Today gains a "Now" line in the Home's timezone. Rules:
+lists. Today gains a "Now" line in the Home's timezone. The hero's content
+is not centred with the card grid below it: the greeting, date, countdown
+and family row sit at the module pages' side padding from the rail, and the
+seasonal tree and glance tiles at the same padding from the right edge.
+Rules:
 
 - These sections and their requests (the week's events, the week-start
   preference, the household lists) exist only in the desktop layer: never
