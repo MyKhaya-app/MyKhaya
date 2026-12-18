@@ -120,24 +120,43 @@ export async function keyboard(page: Page, height: number) {
   }, height);
 }
 
+/** Opens Add event with the control a person would use: the floating Add
+ *  where it is shown; from 1280px in the browser (where it is not), the
+ *  toolbar's Add. */
+export async function clickAddEvent(page: Page) {
+  const shown = page
+    .getByRole("button", { name: "Add calendar event" })
+    .filter({ visible: true })
+    .or(page.locator("button.calendar-add-desktop").filter({ visible: true }))
+    .first();
+  await shown.click();
+}
+
 export async function openAdd(page: Page) {
   await page.goto("/calendar");
-  await page.getByRole("button", { name: "Add calendar event" }).first().click();
+  await clickAddEvent(page);
   return page.getByRole("dialog", { name: "Add event" });
 }
 
+/** The browser's side panel from 1280px (the desktop layer). */
+export const deskSide = (page: Page) => page.getByRole("complementary", { name: "Calendar details and filters" });
+
+/** Opens the event's details: its sheet, or from 1280px in the browser the
+ *  side panel's card. A narrow calendar, and the desktop Month grid, open the
+ *  day first; its list then opens the event. */
 export async function openDetails(page: Page) {
   await page.goto("/calendar");
   await page.getByText("Swimming lesson").first().click();
-  const details = page.getByRole("dialog", { name: "Swimming lesson" });
-  // A narrow calendar opens the day first.
-  const inDay = page.getByRole("dialog").getByRole("button", { name: /Swimming lesson/ });
+  const details = page.getByRole("dialog", { name: "Swimming lesson" })
+    .or(deskSide(page).getByRole("region", { name: "Swimming lesson" }));
+  const inDay = page.getByRole("dialog").or(deskSide(page)).getByRole("button", { name: /Swimming lesson/ });
   await details.or(inDay).first().waitFor();
   if (!(await details.isVisible())) await inDay.first().click();
   await details.waitFor();
   return details;
 }
 
+/** Edit is the released sheet everywhere, the desktop layer included. */
 export async function openEdit(page: Page) {
   await (await openDetails(page)).getByRole("button", { name: "Edit", exact: true }).click();
   return page.getByRole("dialog", { name: "Edit event" });

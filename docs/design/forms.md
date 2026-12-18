@@ -165,6 +165,16 @@ is the full-size example:
 - Add event is a `FormSheet`. Edit event stays a `BottomSheet` because the
   same sheet first shows the read-only event; its edit-mode footer is
   `FormActions` with Save changes and Cancel (back to the event).
+- In the browser at 1280px and wider, with a mouse or trackpad (a centred
+  dialog there), the Add event form is two columns:
+  People on the right beside Title and When; every other field (Calendar and
+  Tag, Location, the advanced section) stays in the left column in its source
+  order, so focus moves down the left column, through People, and on down the
+  left column. A single day's date has its own row there; Starts and Ends still
+  share one. CSS only (`#calendar-new-event-form` in the "Desktop web" section
+  of `app/styles.css`), and Ctrl+Enter (Cmd+Enter) saves it from any field.
+  Below 1280px, on a touch screen at any width, in the native app, and in
+  Edit, the form is unchanged.
 - The form is a `FormLayout` that keeps browser validation and takes focus
   itself when it opens (`tabIndex={-1}`), so iOS does not zoom into a field.
 - When is a `FormSection`: the All day switch, the date on its own row

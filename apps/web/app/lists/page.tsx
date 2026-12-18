@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ChevronRight, ListChecks, MoreVertical, Plus, Search, Trash2 } from "lucide-react";
-import type { BillingStatus, HouseholdList, ListIcon, ListTemplate, ListTemplateScope } from "@mykhaya/shared-types";
+import type { BillingStatus, HouseholdList, HouseholdListDetail, ListIcon, ListTemplate, ListTemplateScope } from "@mykhaya/shared-types";
 import { ApiError, api } from "@mykhaya/api-client";
 import { AppShellContent } from "@/components/app-shell";
 import { BottomSheet } from "@/components/bottom-sheet";
@@ -19,7 +19,9 @@ import {
 } from "@/components/lists-entitlement-logic";
 import { useActiveHome } from "@/components/use-active-home";
 import { useConsumerPrimaryAction } from "@/components/consumer-action-dock";
+import { useDeskSelection } from "@/components/use-desk-selection";
 import { LIST_ICON_OPTIONS, listIconImage } from "./list-icons";
+import { ListDetail } from "./[id]/list-detail";
 
 // Lists is a native MyKhaya module built on the HouseholdList/HouseholdListItem
 // primitive introduced for Meal Plans' "Add ingredients to list" — this page
@@ -56,6 +58,10 @@ export default function ListsPage() {
   const [movingBusy, setMovingBusy] = useState(false);
   const [moveError, setMoveError] = useState("");
   const [error, setError] = useState("");
+  // The browser's desktop layer (1280px and wider): the open list beside the
+  // index, chosen in the URL (?list=). See useDeskSelection.
+  // With nothing chosen, the first list shown (not while searching).
+  const desk = useDeskSelection("list", "/lists", "/lists", query ? null : (lists[0]?.id ?? null));
 
   const primaryAction = useMemo(() => ({
     label: "Add",
@@ -112,6 +118,7 @@ export default function ListsPage() {
     try {
       await api.deleteList(activeHomeId, list.id);
       setActionsFor(null);
+      if (desk.selectedId === list.id) desk.replaceWith(null);
       await load();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not delete that list.");
@@ -166,6 +173,17 @@ export default function ListsPage() {
     }
   }
 
+  // The open list's latest counts and name, without asking the server again.
+  function listChanged(detail: HouseholdListDetail) {
+    setLists((current) =>
+      current.map((row) =>
+        row.id === detail.id
+          ? { ...row, name: detail.name, icon: detail.icon, item_count: detail.item_count, remaining_count: detail.remaining_count }
+          : row,
+      ),
+    );
+  }
+
   if (!activeHomeId || !billing || moduleReleased === null) {
     return (
       <AppShellContent>
@@ -203,6 +221,13 @@ export default function ListsPage() {
             <h1>Lists</h1>
             <p className="muted">Keep track of the things that matter, together.</p>
           </div>
+          {desk.desktopLayer && (
+            <div className="lists-desk-actions">
+              <button type="button" onClick={() => (showTemplates ? setCreatingTemplate(true) : setCreating(true))}>
+                <Plus size={16} aria-hidden="true" /> {showTemplates ? "New template" : "New list"}
+              </button>
+            </div>
+          )}
           <img
             className="module-hero-art"
             src="/images/lists-hero.png"
@@ -313,8 +338,13 @@ export default function ListsPage() {
                   const complete = list.item_count > 0 && list.remaining_count === 0;
                   const badge = listBadgeLabel(list);
                   return (
-                    <article className="card lists-card" key={list.id}>
-                      <Link className="lists-card-body" href={`/lists/${list.id}`}>
+                    <article className={`card lists-card${desk.desktopLayer && desk.openId === list.id ? " is-selected" : ""}`} key={list.id}>
+                      <Link
+                        className="lists-card-body"
+                        href={desk.desktopLayer ? desk.hrefFor(list.id) : `/lists/${list.id}`}
+                        scroll={desk.desktopLayer ? false : undefined}
+                        aria-current={desk.desktopLayer && desk.openId === list.id ? "true" : undefined}
+                      >
                         <img className="lists-card-icon" src={listIconImage(list.icon)} alt="" aria-hidden="true" />
                         <span className="lists-card-copy">
                           <strong>{list.name}</strong>
@@ -346,6 +376,15 @@ export default function ListsPage() {
           </>
         )}
         </div>
+
+        {desk.openId && (
+          <ListDetail key={desk.openId} listId={desk.openId} variant="pane" onListChanged={listChanged} />
+        )}
+        {desk.desktopLayer && !desk.openId && lists.length > 0 && (
+          <section className="card desk-detail-pane desk-detail-empty" aria-label="No list open">
+            <p className="muted">Choose a list to see its items.</p>
+          </section>
+        )}
 
         <aside className="lists-support" aria-label="Lists tools">
           <section className="card details lists-support-card lists-quick-add">

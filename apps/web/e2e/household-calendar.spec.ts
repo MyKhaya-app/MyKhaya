@@ -1,3 +1,4 @@
+import { clickAddEvent } from "./support/calendar";
 import { expect, test } from "@playwright/test";
 
 const widths = [320, 375, 390, 430, 768, 1024, 1440];
@@ -38,7 +39,7 @@ test("mobile-first Calendar, relationships and feature management", async ({
     ),
   ).toBeLessThanOrEqual(0);
 
-  await page.getByRole("button", { name: "Add calendar event" }).click();
+  await clickAddEvent(page);
   const editor = page.getByRole("dialog", { name: "Add event" });
   await expect(editor).toBeVisible();
   await expect(editor.getByLabel("Title")).toBeFocused();

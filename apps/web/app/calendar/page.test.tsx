@@ -30,6 +30,14 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/calendar",
 }));
 
+// Whether the page believes it runs inside the native shell. False (the
+// browser) unless a test says otherwise, as Capacitor reports in jsdom.
+let nativeShell = false;
+vi.mock("@/components/native-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/native-runtime")>()),
+  isNativeShell: () => nativeShell,
+}));
+
 vi.mock("@/components/widget-bridge", () => ({
   syncWidgetSnapshot: syncWidgetSnapshotMock,
 }));
@@ -104,6 +112,7 @@ function setViewport(desktop: boolean) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  nativeShell = false;
   setViewport(true);
   (api.me as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "u1", display_name: "Megan" });
   (api.featureMatrix as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -497,6 +506,103 @@ describe("Calendar — Month view opens Day List first", () => {
 
     const daySheet = await screen.findByRole("dialog");
     expect(within(daySheet).getByRole("button", { name: /Sample event/ })).toBeInTheDocument();
+  });
+});
+
+// Choosing a day in Month, in each presentation, on the real page. The
+// browser's desktop layer (1280px and wider) shows the day in its side panel;
+// it is gated by useWideDesktopShellActive(), which is false in the native
+// shell at every size, so the native paths must behave exactly as released:
+// the compact app opens the Day List sheet, and the wide app (the iPad and
+// the unfolded Duo, here at 1440px, wider than the browser's 1280px) shows
+// the day beside the month without a sheet or the browser's panel.
+describe("Calendar — choosing a day in each presentation", () => {
+  const TODAY = new Date("2026-01-15T09:00:00Z");
+  const event = {
+    occurrence_id: "occ-1", event_id: "occ-1", calendar_id: "cal-1", title: "Sample event",
+    start_at: "2026-01-15T09:00:00Z", end_at: "2026-01-15T10:00:00Z", is_all_day: false, timezone: "UTC",
+    description: null, location_text: null, label: null, calendar_color: "teal", member_ids: [],
+    recurrence: "none", reminder_minutes: null, created_by: "u1", updated_at: "2026-01-01T00:00:00Z",
+  };
+  const PANEL = { name: "Calendar details and filters" };
+
+  /** A screen of this width, with a mouse or a touch screen. */
+  function setScreen(width: number, { fine = true, height = 900 } = {}) {
+    window.matchMedia = ((query: string) => {
+      const tests: boolean[] = [];
+      for (const [, kind, size] of query.matchAll(/(min-width|max-width|max-height|min-height):\s*(\d+)px/g)) {
+        const value = Number(size);
+        tests.push(kind === "min-width" ? width >= value : kind === "max-width" ? width <= value : kind === "max-height" ? height <= value : height >= value);
+      }
+      if (query.includes("pointer: fine")) tests.push(fine);
+      return {
+        matches: tests.length > 0 && tests.every(Boolean),
+        media: query, onchange: null, addListener: () => {}, removeListener: () => {},
+        addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+      };
+    }) as unknown as typeof window.matchMedia;
+  }
+
+  async function chooseDay() {
+    (api.listEvents as ReturnType<typeof vi.fn>).mockResolvedValue({ items: [event] });
+    const view = renderWithConsumerActions(<CalendarPage />);
+    await screen.findByRole("heading", { level: 1 });
+    await screen.findAllByText("Sample event");
+    fireEvent.click(screen.getByRole("button", { name: /15 January 2026(, selected)?, 1 events/ }));
+    return view;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(TODAY);
+    window.localStorage.clear();
+    window.localStorage.setItem("mykhaya.calendar.view", "month");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("native app, phone: the day opens the Day List sheet, and there is no desktop panel", async () => {
+    nativeShell = true;
+    setScreen(393, { fine: false, height: 852 });
+    await chooseDay();
+    const daySheet = await screen.findByRole("dialog");
+    expect(within(daySheet).getByRole("button", { name: /Sample event/ })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", PANEL)).toBeNull();
+  });
+
+  it("native app, wide, even at 1440px: the day shows beside the month with no sheet and no desktop panel", async () => {
+    nativeShell = true;
+    setScreen(1440, { fine: false, height: 1024 });
+    const { container } = await chooseDay();
+    await waitFor(() => expect(container.querySelector(".calendar-expanded-agenda")).not.toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("complementary", PANEL)).toBeNull();
+    expect(within(container.querySelector(".calendar-expanded-agenda") as HTMLElement).getByText("Sample event")).toBeInTheDocument();
+  });
+
+  it("native app with a mouse or trackpad attached, at 1440px: still no desktop panel", async () => {
+    nativeShell = true;
+    setScreen(1440, { fine: true, height: 1024 });
+    await chooseDay();
+    expect(screen.queryByRole("complementary", PANEL)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("browser, 760 to 1279px: the day opens the Day List sheet, as released", async () => {
+    setScreen(1279);
+    await chooseDay();
+    const daySheet = await screen.findByRole("dialog");
+    expect(within(daySheet).getByRole("button", { name: /Sample event/ })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", PANEL)).toBeNull();
+  });
+
+  it("browser, 1280px and wider: the day shows in the side panel, not a sheet", async () => {
+    setScreen(1280);
+    await chooseDay();
+    const panel = await screen.findByRole("complementary", PANEL);
+    expect(within(panel).getByRole("button", { name: /Sample event/ })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

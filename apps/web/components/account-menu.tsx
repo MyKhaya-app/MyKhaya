@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { LogOut, Settings, Shield, User as UserIcon } from "lucide-react";
@@ -31,8 +31,13 @@ export function AccountMenu({
   onSignOut,
   signingOut,
   signOutError,
+  placement = "below",
 }: {
   anchorRef: RefObject<HTMLElement | null>;
+  /** `below` (the header avatar): under the anchor, right-aligned with it.
+   *  `above` (the desktop rail's member card at the foot of the screen):
+   *  over the anchor, left-aligned with it. */
+  placement?: "below" | "above";
   user: User | null;
   onClose: () => void;
   onSignOut: () => void;
@@ -40,22 +45,23 @@ export function AccountMenu({
   signOutError: string | null;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
+  const [position, setPosition] = useState<CSSProperties | null>(null);
 
   useLayoutEffect(() => {
     function place() {
       const anchor = anchorRef.current;
       if (!anchor) return;
       const rect = anchor.getBoundingClientRect();
-      setPosition({
-        top: rect.bottom + 8,
-        right: Math.max(window.innerWidth - rect.right, 12),
-      });
+      setPosition(
+        placement === "above"
+          ? { bottom: window.innerHeight - rect.top + 8, left: Math.max(rect.left, 12) }
+          : { top: rect.bottom + 8, right: Math.max(window.innerWidth - rect.right, 12) },
+      );
     }
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [anchorRef]);
+  }, [anchorRef, placement]);
 
   useEffect(() => {
     menuRef.current?.focus();
@@ -86,7 +92,7 @@ export function AccountMenu({
       className="account-menu"
       tabIndex={-1}
       aria-label="Account menu"
-      style={position ? { top: position.top, right: position.right } : { visibility: "hidden" }}
+      style={position ?? { visibility: "hidden" }}
     >
       <div className="account-menu-identity">
         <strong>{user?.display_name ?? "Your account"}</strong>

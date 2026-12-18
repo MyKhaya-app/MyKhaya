@@ -58,8 +58,13 @@ Verify phone widths at 320, 375, 390 and 430px; tablet at 768 and 1024px; and
 desktop at 1280, 1440 and, where materially relevant, 1920px. Mobile/native
 uses the safe-area-aware bottom navigation and compact stacked composition.
 Tablet is an adaptive bridge. Consumer desktop may use deliberate wide
-navigation and information layouts. PCC remains a separate desktop-first
-surface and is not governed by consumer mobile constraints.
+navigation and information layouts. In the browser, 760px and wider is the
+tablet/desktop shell, and 1280px and wider adds the desktop layer (the rail's
+Around the house group and the header Add menu); see
+[Browser breakpoints](frontend-standards.md#browser-breakpoints). A 13" iPad
+Pro in Safari landscape gets the desktop layer; the native app never does.
+PCC remains a separate desktop-first surface and is not governed by consumer
+mobile constraints.
 
 ## Sheets, dialogs and focus
 

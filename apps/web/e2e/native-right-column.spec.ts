@@ -49,8 +49,12 @@ function screenNamed(name: string): Screen {
 }
 
 const PAGES = [
-  { name: "Calendar (Add)", path: "/calendar", actions: { ios: ["Add calendar event"], android: ["Add calendar event"], web: ["Add calendar event"] } },
-  { name: "Routines & Reminders (Back and Add)", path: "/settings/routines-reminders", actions: { ios: ["Back", "Add"], android: ["Add"], web: ["Add"] } },
+  // At 1280px in the browser Calendar's floating Add gives way to its toolbar
+  // Add and the side panel (styles.css, "Desktop web").
+  { name: "Calendar (Add)", path: "/calendar", actions: { ios: ["Add calendar event"], android: ["Add calendar event"], web: [] } },
+  // The browser screen here is 1280px wide, where Nudges' floating Add gives
+  // way to the header Add menu (styles.css, "Desktop web").
+  { name: "Routines & Reminders (Back and Add)", path: "/settings/routines-reminders", actions: { ios: ["Back", "Add"], android: ["Add"], web: [] } },
   { name: "Notification settings (Back)", path: "/settings/notifications", actions: { ios: ["Back"], android: [], web: [] } },
   { name: "Settings (no actions)", path: "/settings", actions: { ios: [], android: [], web: [] } },
 ] as const;
@@ -216,14 +220,21 @@ function expectClear(column: Column, expected: readonly string[]) {
 }
 
 async function settled(page: Page, expected: readonly string[]) {
-  if (expected.length) await expect(page.locator(".consumer-action-dock > .consumer-action")).toHaveCount(expected.length);
-  else await expect(page.locator(".consumer-action-dock > .consumer-action")).toHaveCount(0);
+  // The actions on screen: a page may keep one in the DOM but not show it
+  // (Nudges' Add from 1280px in the browser).
+  const shown = page.locator(".consumer-action-dock > .consumer-action:visible");
+  if (expected.length) await expect(shown).toHaveCount(expected.length);
+  else await expect(shown).toHaveCount(0);
   // Let the rail's measured height reach the column's variables.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/native-right-column/${name}-${test.info().project.name}.png`.replaceAll(/[ ,()&]+/g, "-") });
+
+// The page may still be prefetching through openAs's forwarding route when a
+// test ends; that request outlives the page and is of no interest.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 test.describe("the native right-hand column keeps its controls clear of each other", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "Layout is measured once, in Chromium; the shell's other browsers run the sheet and form specs.");

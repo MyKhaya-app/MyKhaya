@@ -1,20 +1,18 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronDown, LogOut, Settings, Shield, User as UserIcon } from "lucide-react";
 import type { Home, User } from "@mykhaya/shared-types";
-import { api } from "@mykhaya/api-client";
 import { AccountMenu, maskEmail } from "./account-menu";
 import { Logo } from "./logo";
 import { Avatar } from "./avatar";
 import { BottomSheet } from "./bottom-sheet";
 import { useThemePresentation } from "./themes/app-theme";
-import { useAuth } from "./auth-provider";
-import { nativeLogout } from "./native-auth";
-import { isNativeShell } from "./native-runtime";
-import { useDesktopShellActive } from "./use-desktop-shell";
+import { useDesktopShellActive, useWideDesktopShellActive } from "./use-desktop-shell";
+import { useSignOut } from "./use-sign-out";
+import { useAroundHouseActions } from "./around-house-actions";
+import { HeaderAddMenu, headerAddItemsFor } from "./header-add-menu";
 import { NotificationBell, NotificationTray } from "./notification-tray";
 
 export function AppHeader({
@@ -30,47 +28,25 @@ export function AppHeader({
   onSwitchHome: (homeId: string) => void;
   flush?: boolean;
 }) {
-  const router = useRouter();
-  const { clearSession } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const desktopShellActive = useDesktopShellActive();
+  // 1280px and wider in the browser: the header gains the Add menu, and the
+  // profile moves to the rail's member card (the avatar is hidden in CSS).
+  const wideDesktopShell = useWideDesktopShellActive();
+  const houseActions = useAroundHouseActions();
+  const addItems = wideDesktopShell && houseActions && activeHome ? headerAddItemsFor(houseActions, activeHome) : [];
+  const { signOut, signingOut, signOutError } = useSignOut();
   // Branding slots only (mark + decorative watermark). Classic draws the
   // original HeaderBotanical and MyKhaya mark exactly as before.
   // A theme may also give the header a decorative background class (First
   // Snow); Classic gives none.
   const { HeaderDecoration, logoSrc, greenFieldClass } = useThemePresentation();
 
-  async function logout() {
-    if (signingOut) return;
-    setSigningOut(true);
-    setSignOutError(null);
-    try {
-      // Native source of truth: revokes the Keychain-backed bearer session
-      // (see components/native-auth.ts), never the browser cookie
-      // /auth/logout — the two transports are never merged.
-      if (isNativeShell()) {
-        await nativeLogout();
-      } else {
-        await api.post("/auth/logout", {});
-      }
-      // Clears in-memory user/status so no protected route can keep
-      // rendering, or be restored via browser Back, once the server
-      // session is gone — see auth-provider.tsx's clearSession doc comment.
-      clearSession();
-      setMenuOpen(false);
-      router.push("/login");
-    } catch {
-      // Keep the user authenticated and the menu open on failure — never
-      // clear local state and pretend logout succeeded.
-      setSignOutError("Sign out failed. Please try again.");
-    } finally {
-      setSigningOut(false);
-    }
+  function logout() {
+    void signOut(() => setMenuOpen(false));
   }
 
   return (
@@ -89,6 +65,7 @@ export function AppHeader({
         {homes.length > 1 && <ChevronDown size={17} aria-hidden="true" />}
       </button>
       <div className="app-header-actions">
+        {addItems.length > 0 && <HeaderAddMenu items={addItems} />}
         {user ? <NotificationBell onOpen={() => setNotificationsOpen(true)} /> : null}
         <button
           ref={avatarRef}

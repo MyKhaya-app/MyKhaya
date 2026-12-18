@@ -23,6 +23,7 @@ import { FormField, FormLayout } from "@/components/form-layout";
 import { useFormFieldErrors } from "@/components/form-field-errors";
 import { canAddMember, memberLimitMessage } from "@/components/member-entitlement-logic";
 import { useActiveHome } from "@/components/use-active-home";
+import { relationshipLabels } from "@/components/relationship-labels";
 
 type FamilyFilter = "all" | "adults" | "children" | "extended";
 
@@ -32,16 +33,6 @@ function filterGroup(relationship: HouseholdRelationship): FamilyFilter {
     return "extended";
   return "adults";
 }
-
-const relationshipLabels: Record<HouseholdRelationship, string> = {
-  home_admin: "Home Admin",
-  partner: "Partner",
-  adult: "Adult",
-  child: "Child",
-  extended_family: "Extended Family",
-  friend: "Friend",
-  review_required: "Needs review",
-};
 
 const relationshipHelp: Record<
   Exclude<HouseholdRelationship, "review_required">,

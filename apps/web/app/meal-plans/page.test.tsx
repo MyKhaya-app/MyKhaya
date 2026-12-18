@@ -11,6 +11,7 @@ import MealPlansPage from "./page";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/meal-plans",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/components/use-active-home", () => ({

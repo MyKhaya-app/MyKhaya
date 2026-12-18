@@ -104,13 +104,15 @@ test.describe("the notifications tray", () => {
 
 test.describe("with a mouse", () => {
   test.skip(({ isMobile }) => isMobile, "a touch screen");
-  test.beforeEach(({ page }) => page.setViewportSize({ width: 1440, height: 900 }));
+  // The widest window where Nudges still has its floating Add and its Add
+  // menu; from 1280px the header Add menu replaces them (case below).
+  test.beforeEach(({ page }) => page.setViewportSize({ width: 1279, height: 900 }));
 
   test("a menu and a form are centred dialogs", async ({ page }) => {
     await mock(page, NUDGES);
     const { menu } = await openNudge(page, "Reminder");
     for (const dialog of [menu, await box(page)]) {
-      expect(Math.abs(dialog.x + dialog.width / 2 - 720)).toBeLessThan(1);
+      expect(Math.abs(dialog.x + dialog.width / 2 - 1279 / 2)).toBeLessThan(1);
       expect(dialog.y).toBeGreaterThan(16);
       expect(dialog.y + dialog.height).toBeLessThan(900 - 15);
     }
@@ -122,6 +124,19 @@ test.describe("with a mouse", () => {
     expect((await box(page)).height).toBeLessThan(560);
     const empty = await sheet.locator(".sheet-content").evaluate((body) => body.getBoundingClientRect().bottom - body.firstElementChild!.getBoundingClientRect().bottom);
     expect(empty).toBeLessThan(40);
+  });
+
+  test("from 1280px, a form opened from Quick add is the same centred, content-height dialog", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mock(page, NUDGES);
+    await page.goto("/settings/routines-reminders");
+    await expect(page.locator("button.consumer-primary-action")).toBeHidden();
+    await page.getByRole("button", { name: "Add reminder" }).click();
+    await expect(page.getByRole("dialog", { name: "New reminder" })).toBeVisible();
+    const dialog = await box(page);
+    expect(Math.abs(dialog.x + dialog.width / 2 - 720)).toBeLessThan(1);
+    expect(dialog.y).toBeGreaterThan(16);
+    expect(dialog.height).toBeLessThan(560);
   });
 
   test("a Reminder's fields are reached in the order they are read", async ({ page }) => {
@@ -140,6 +155,7 @@ test.describe("with a mouse", () => {
   });
 
   test("the notifications tray stays attached to its bell", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await mock(page);
     await page.goto("/calendar");
     const bell = page.getByRole("button", { name: /^Notifications/ });

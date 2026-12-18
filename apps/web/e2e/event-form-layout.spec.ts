@@ -51,6 +51,11 @@ const arrangement = (page: Page) => page.evaluate(() => {
 const ONE_COLUMN = { dateAndTimes: false, times: true, whenAndPeople: false, people: 1, calendarAndTag: false, title: 15.75, label: 13.2, centred: false, sideways: false, smallTargets: 0 };
 const TWO_COLUMNS = { ...ONE_COLUMN, dateAndTimes: true, people: 2, calendarAndTag: true, title: 18 };
 const SIDE_BY_SIDE = { ...TWO_COLUMNS, dateAndTimes: false, whenAndPeople: true };
+// From 1280px in the browser with a mouse or trackpad (the desktop layer), Add
+// event only: People in a column of its own beside Title and When, which
+// therefore do not share a top; Calendar and Tag share a line in the left
+// column. Edit keeps SIDE_BY_SIDE, and a touch screen keeps the released form.
+const DESKTOP_ADD = { ...SIDE_BY_SIDE, whenAndPeople: false };
 
 const TOUCH = [
   { name: "small iPhone", width: 320, height: 568, sheetWidth: 320, expected: ONE_COLUMN },
@@ -67,6 +72,8 @@ const TOUCH = [
   { name: "Android tablet portrait", width: 800, height: 1280, sheetWidth: 800, expected: TWO_COLUMNS },
   { name: "Android tablet landscape", width: 1280, height: 800, sheetWidth: 1020, expected: SIDE_BY_SIDE },
 ];
+const expectedFor = (editor: "Add" | "Edit", screen: { expected: object; add?: object }) =>
+  editor === "Add" && screen.add ? screen.add : screen.expected;
 
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true });
@@ -174,8 +181,9 @@ test("moderately enlarged text still fits the wide form", async ({ page }) => {
 test.describe("with a mouse", () => {
   test.skip(({ isMobile }) => isMobile, "a touch screen");
   const WINDOWS = [
-    { name: "desktop", width: 1440, height: 900, expected: { ...SIDE_BY_SIDE, sheetWidth: 1020, centred: true } },
-    { name: "laptop", width: 1280, height: 720, expected: { ...SIDE_BY_SIDE, sheetWidth: 1020, centred: true } },
+    { name: "desktop", width: 1440, height: 900, expected: { ...SIDE_BY_SIDE, sheetWidth: 1020, centred: true }, add: { ...DESKTOP_ADD, sheetWidth: 1020, centred: true } },
+    { name: "laptop", width: 1280, height: 720, expected: { ...SIDE_BY_SIDE, sheetWidth: 1020, centred: true }, add: { ...DESKTOP_ADD, sheetWidth: 1020, centred: true } },
+    { name: "window just below the desktop layer", width: 1279, height: 720, expected: { ...SIDE_BY_SIDE, sheetWidth: 1020, centred: true } },
     { name: "narrow window", width: 700, height: 900, expected: { ...TWO_COLUMNS, sheetWidth: 700 } },
     { name: "very narrow window", width: 420, height: 900, expected: { ...ONE_COLUMN, sheetWidth: 420 } },
     // 1280x720 at 200% browser zoom.
@@ -188,7 +196,7 @@ test.describe("with a mouse", () => {
         await mock(page, { members });
         const sheet = await EDITORS[editor](page);
         await expect(sheet).toBeVisible();
-        expect(await arrangement(page)).toEqual(size.expected);
+        expect(await arrangement(page)).toEqual(expectedFor(editor, size));
         await page.screenshot({ path: `test-results/event-form/${editor}-${size.name}-${info.project.name}.png`.replaceAll(/[ ,]+/g, "-") });
       });
     }
@@ -244,8 +252,10 @@ test.describe("with a mouse", () => {
     expect(gap).toBeCloseTo(15, 0);
   });
 
+  // From 1280px with a mouse the details are the side panel's card, not a
+  // sheet (calendar-desktop.spec.ts).
   test("Escape closes the centred details", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1279, height: 900 });
     await mock(page, { members });
     await openDetails(page);
     await page.keyboard.press("Escape");
@@ -254,10 +264,12 @@ test.describe("with a mouse", () => {
 });
 
 // Viewing and editing are one sheet: pressing Edit changes what is in it, not
-// where it is, how wide it is or how large its text is.
+// where it is, how wide it is or how large its text is. From 1280px in the
+// browser with a mouse or trackpad the details are the side panel's card
+// instead, and Edit its own sheet (calendar-desktop.spec.ts).
 const DETAILS = [
   ...TOUCH.map((screen) => ({ ...screen, touch: true, columns: screen.expected.calendarAndTag ? 2 : 1 })),
-  { name: "desktop", width: 1440, height: 900, touch: false, sheetWidth: 1020, columns: 2, right: undefined },
+  { name: "desktop just below the desktop layer", width: 1279, height: 900, touch: false, sheetWidth: 1020, columns: 2, right: undefined },
   { name: "very narrow window", width: 420, height: 900, touch: false, sheetWidth: 420, columns: 1, right: undefined },
 ];
 for (const touch of [true, false]) {

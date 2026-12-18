@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Children, useEffect, useState } from "react";
+import { Children, Fragment, useEffect, useState } from "react";
 import {
   Bell,
   CalendarPlus,
@@ -30,7 +30,21 @@ import { AppShellContent } from "@/components/app-shell";
 import { Avatar, AvatarStack, memberColour } from "@/components/avatar";
 import { participantsForEvent } from "@/components/avatar-stack-logic";
 import { isStandalone } from "@/components/install-prompt";
-import { useDesktopShellActive } from "@/components/use-desktop-shell";
+import { useDesktopShellActive, useWideDesktopShellActive } from "@/components/use-desktop-shell";
+import { dueNudgeCount } from "@/components/use-due-nudge-count";
+import {
+  HomeGlance,
+  HomeHouseholdLists,
+  HomeThisWeek,
+  NowLine,
+  glanceTiles,
+  householdItemsToGet,
+  loadHouseholdLists,
+  loadWeek,
+  nowLineIndex,
+  useMinuteClock,
+  useOncePerHome,
+} from "./home-desktop";
 import { canAddMember } from "@/components/member-entitlement-logic";
 import { MealPlansTodayCard } from "@/components/meal-plans-today-card";
 import { subscribeToPush } from "@/components/push-subscribe";
@@ -266,6 +280,10 @@ export default function HomePage() {
   // AppShell) on the browser desktop/tablet shell — never both, to avoid
   // duplicating the same shortcuts. See docs/design/layout-and-navigation.md.
   const desktopShellActive = useDesktopShellActive();
+  // Browser, 1280px and wider: the desktop layer's glance tiles, This week,
+  // Today's meals, Household lists and the Today card's Now line
+  // (home-desktop.tsx). Nothing it adds renders or loads otherwise.
+  const desktopLayer = useWideDesktopShellActive();
   // Theme slots (registry.tsx). Classic supplies none of the optional ones,
   // so Classic's Home renders exactly as before.
   const { logoSrc, HomeHeroDecoration, greenFieldClass, GreetingMark, homeCountdown } =
@@ -285,6 +303,11 @@ export default function HomePage() {
   const [birthdays, setBirthdays] = useState<BirthdayEntry[]>([]);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
+  // Whether both Nudges requests answered (the glance tile shows no count
+  // rather than a zero that might be wrong), and whether the calendar
+  // requests have settled (so This week uses the Home's real timezone).
+  const [nudgesLoaded, setNudgesLoaded] = useState(false);
+  const [calendarSettled, setCalendarSettled] = useState(false);
   const [todoExpanded, setTodoExpanded] = useState(false);
   const [error, setError] = useState("");
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | null>(null);
@@ -322,6 +345,8 @@ export default function HomePage() {
     if (!activeHomeId) return;
     setError("");
     setCalendarTimezone(null);
+    setNudgesLoaded(false);
+    setCalendarSettled(false);
     api
       .birthdays(activeHomeId)
       .then((response) => setBirthdays(response.items))
@@ -348,6 +373,7 @@ export default function HomePage() {
           setSummary(null);
           setUpcoming([]);
           setRoutines([]);
+          setCalendarSettled(true);
           return;
         }
         // Calendar visibility (Capability.calendar_view) is parent-configured
@@ -395,9 +421,14 @@ export default function HomePage() {
           : [null, null];
         setRoutines(routineData?.items ?? []);
         setReminders(reminderData?.items ?? []);
+        setNudgesLoaded(routineData !== null && reminderData !== null);
+        setCalendarSettled(true);
         setTodoExpanded(false);
       })
-      .catch((reason: Error) => setError(reason.message));
+      .catch((reason: Error) => {
+        setError(reason.message);
+        setCalendarSettled(true);
+      });
   }, [activeHomeId]);
 
   // Reuses GET /groups/{id}/members' existing display_name ordering (members
@@ -502,6 +533,21 @@ export default function HomePage() {
   });
   const visibleTodoItems = todoExpanded ? todoItems : todoItems.slice(0, 3);
 
+  // Desktop layer data. Its two requests are made only while the layer is
+  // active and the section's module is released and in the plan.
+  const homeToday = dateKey(zonedToday(homeTimezone));
+  const week = useOncePerHome(activeHomeId, desktopLayer && calendarEnabled && calendarSettled, (homeId) =>
+    loadWeek(homeId, homeTimezone),
+  );
+  const householdLists = useOncePerHome(activeHomeId, desktopLayer && listsFeatureOn && listsEnabled, loadHouseholdLists);
+  const now = useMinuteClock(desktopLayer);
+  const tiles = glanceTiles({
+    eventsToday: calendarEnabled && summary ? summary.today_events.length : null,
+    nudgesDue: nudgesFeatureOn && nudgesEntitled && nudgesLoaded ? dueNudgeCount([...routines, ...reminders], homeToday) : null,
+    itemsToGet: listsFeatureOn && listsEnabled && householdLists.state === "ready" ? householdItemsToGet(householdLists.value) : null,
+  });
+  const nowIndex = summary?.today_events ? nowLineIndex(summary.today_events, now) : 0;
+
   return (
     <AppShellContent>
         {/* greenFieldClass: a theme's decorative background (First Snow).
@@ -539,6 +585,7 @@ export default function HomePage() {
               ))}
             </div>
           )}
+          {desktopLayer && <HomeGlance tiles={tiles} />}
         </div>
 
       {/* A seasonal welcome, shown once per person each season, on Home only
@@ -606,17 +653,24 @@ export default function HomePage() {
               </div>
             ) : (
               <div className="home-event-list">
-                {summary.today_events.map((event) => (
-                  <EventRow
-                    key={event.occurrence_id}
-                    event={event}
-                    members={membersForEvent(event.member_ids)}
-                    leading={eventTime(event)}
-                  />
+                {summary.today_events.map((event, index) => (
+                  <Fragment key={event.occurrence_id}>
+                    {desktopLayer && index === nowIndex && <NowLine timeZone={homeTimezone} now={now} />}
+                    <EventRow
+                      event={event}
+                      members={membersForEvent(event.member_ids)}
+                      leading={eventTime(event)}
+                    />
+                  </Fragment>
                 ))}
+                {desktopLayer && nowIndex === summary.today_events.length && <NowLine timeZone={homeTimezone} now={now} />}
               </div>
             )}
           </section>
+        )}
+
+        {desktopLayer && calendarEnabled && (
+          <HomeThisWeek week={week} today={homeToday} timeZone={homeTimezone} members={members} />
         )}
 
         {todoItems.length > 0 && (
@@ -694,7 +748,9 @@ export default function HomePage() {
           </section>
         )}
 
-        {activeHomeId && <MealPlansTodayCard homeId={activeHomeId} members={members} />}
+        {activeHomeId && (
+          <MealPlansTodayCard homeId={activeHomeId} members={members} desktopLayer={desktopLayer} released={mealsFeatureOn} />
+        )}
 
         {calendarEnabled && (
           <section className="card home-section home-summary-card home-coming-up-card">
@@ -735,6 +791,8 @@ export default function HomePage() {
             )}
           </section>
         )}
+
+        {desktopLayer && listsFeatureOn && listsEnabled && <HomeHouseholdLists lists={householdLists} />}
 
         {!desktopShellActive && (
         <section className="card home-section home-summary-card home-around-house-card">

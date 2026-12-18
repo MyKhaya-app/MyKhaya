@@ -43,6 +43,7 @@ import { syncWidgetSnapshot } from "@/components/widget-bridge";
 import { Toast } from "@/components/toast";
 import { useConsumerPrimaryAction } from "@/components/consumer-action-dock";
 import { formatPlate, formatShortDate, vehicleName } from "@/app/driveway/vehicle-display";
+import { useCreateIntent } from "@/components/use-create-intent";
 
 // Routines and Reminders stay separate backend domains (separate models,
 // APIs, completion semantics — see docs/architecture/notification-engine.md)
@@ -207,6 +208,8 @@ function categoryGroups(items: UiItem[]): Array<[string, UiItem[]]> {
   }
   return [...groups.entries()];
 }
+
+const NUDGE_CREATE_INTENTS = ["routine", "reminder", "todo"] as const;
 
 export default function RoutinesRemindersPage() {
   const router = useRouter();
@@ -946,6 +949,13 @@ export default function RoutinesRemindersPage() {
     enabled: moduleReleased === true && canManageAny && formKind === null,
     onActivate: () => setShowCreateMenu(true),
   }), [canManageAny, formKind, moduleReleased]));
+  // The desktop header's Add menu (?create=routine|reminder|todo): opens the
+  // same form as this page's own Quick add, under the same permissions.
+  useCreateIntent(NUDGE_CREATE_INTENTS, moduleReleased === true && nudgesEntitled === true && formKind === null, (intent) => {
+    if (intent === "routine" && canManageRoutines) openNewRoutine();
+    else if (intent === "reminder" && canManageReminders) openNewReminder();
+    else if (intent === "todo" && canManageReminders) openNewTodo();
+  });
   const scopeWord = scopeTab === "household" ? "household" : "personal";
   const typeWord = typeTab === "all" ? "items" : typeTab === "todos" ? "to-dos" : typeTab;
 

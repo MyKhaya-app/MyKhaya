@@ -30,6 +30,58 @@ media queries for layout. Both modes must be verified, including phone,
 tablet and desktop widths; physical iPhone review remains required where the
 native shell can be affected. PCC remains separate and desktop-first.
 
+### Browser breakpoints
+
+The consumer browser shell has two layers above the phone baseline. Neither
+ever applies inside the native app, at any size.
+
+| Layer | When | JS | CSS |
+|---|---|---|---|
+| Tablet/desktop shell | Browser, 760px and wider | `useDesktopShellActive()` | `@media (min-width: 760px)` under `.app-shell:not(.native-shell-app)` |
+| Desktop layer | Browser, 1280px and wider | `useWideDesktopShellActive()` | The "Desktop web (>=1280px, browser only)" section at the end of `app/styles.css` |
+
+The desktop layer only adds: no rule elsewhere targets 1280px, every rule in
+its section is inside `@media (min-width: 1280px)` and scoped to
+`.app-shell:not(.native-shell-app)`, and nothing below 1280px or in the native
+app changes (`styles-desktop-web.test.ts`). Crossing 1279/1280px, by a window
+resize or a 13" iPad Pro rotating, changes presentation only: use the hook or
+CSS to show and hide, never to mount or unmount something that holds state,
+so an open sheet keeps its draft and a page does not load its data again
+(`e2e/desktop-web-shell.spec.ts`).
+
+A touch screen at 1280px and wider (a 13" iPad Pro in landscape, an Android
+tablet in landscape) gets the desktop layout but keeps the released forms,
+sheets and always-visible row actions. Anything meant for a mouse or trackpad
+only (the two-column Add event dialog, an event's details in Calendar's side
+panel, actions shown on hover) is additionally gated by
+`(hover: hover) and (pointer: fine)`: `useFinePointer()` in JS, or a
+`@media (min-width: 1280px) and (hover: hover) and (pointer: fine)` block in
+the same CSS section. A wider step inside the layer uses
+`@media (min-width: 1440px)` in the same section; no other queries are
+allowed there (`styles-desktop-web.test.ts`).
+
+A module page can be opened at its create form with `?create=` (`event`,
+`reminder`, `routine`, `todo` or `meal`; anything else is ignored), through
+`useCreateIntent` in `components/use-create-intent.ts`. It runs only the
+page's own Add action, under the page's own permission and plan gates, once,
+and then removes the parameter with `router.replace`.
+
+Calendar opens on a view and day given in its URL (`?view=week&date=2026-12-17`,
+`linkedCalendarView` in `app/calendar/calendar-utils.ts`), as Home's This week
+links do. An unknown view or an impossible date is ignored, and the link never
+changes the person's saved view.
+
+In the desktop layer, Lists and Wishlists show the open item beside their
+index, chosen in the URL (`/lists?list=<id>`, `/wish-lists?wishlist=<id>`),
+through `useDeskSelection` in `components/use-desk-selection.ts`: choosing a
+row adds a history entry, so Back returns to the previous one. Below 1280px
+and in the native app the rows link to the item's own page as released, and
+arriving at `?list=` or `?wishlist=` goes there. The item's own page
+(`/lists/<id>`, `/wish-lists/<id>`) keeps working everywhere. An id that is
+not a server id is ignored. The detail is one component in either frame
+(`DetailFrame` in `components/detail-frame.tsx`), so its requests, sheets and
+rules (a wishlist owner never sees reservations) are the same.
+
 ## Shared form layout
 
 Build forms from the shared primitives in `components/form-layout.tsx`
