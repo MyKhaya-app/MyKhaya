@@ -80,6 +80,13 @@ describe("FormSection and FormRow", () => {
     expect(row.style.getPropertyValue("--form-row-min")).toBe("10rem");
   });
 
+  it("marks a row that waits for a roomy sheet", () => {
+    const { container } = render(<><FormRow><span /></FormRow><FormRow whenRoomy className="extra"><span /></FormRow></>);
+    const [plain, roomy] = container.querySelectorAll(".form-row");
+    expect(plain).not.toHaveClass("form-row-roomy");
+    expect(roomy).toHaveClass("form-row-roomy", "extra");
+  });
+
   it("renders a form element only when given a submit handler", () => {
     const onSubmit = vi.fn((event: React.FormEvent<HTMLFormElement>) => event.preventDefault());
     const { container, rerender } = render(<FormLayout><button>Go</button></FormLayout>);
@@ -91,10 +98,17 @@ describe("FormSection and FormRow", () => {
 });
 
 describe("FormSheet", () => {
+  it("passes its size to the sheet, which is how the CSS finds it", () => {
+    const { rerender } = render(<FormSheet size="standard" title="Form" onDismiss={() => {}} primaryAction={<button>Save</button>}><p /></FormSheet>);
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-size", "standard");
+    rerender(<FormSheet title="Form" onDismiss={() => {}} size="wide" primaryAction={<button>Save</button>}><p /></FormSheet>);
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-size", "wide");
+  });
+
   it("offers Cancel in the footer as well as the header close button", () => {
     const onDismiss = vi.fn();
     render(
-      <FormSheet title="Copy event" onDismiss={onDismiss} primaryAction={<button type="button">Copy event</button>}>
+      <FormSheet size="standard" title="Copy event" onDismiss={onDismiss} primaryAction={<button type="button">Copy event</button>}>
         <p>Body</p>
       </FormSheet>,
     );
@@ -111,7 +125,7 @@ describe("FormSheet", () => {
   it("ignores every dismissal path while busy", () => {
     const onDismiss = vi.fn();
     render(
-      <FormSheet title="Copy event" onDismiss={onDismiss} busy primaryAction={<button type="button">Copying…</button>}>
+      <FormSheet size="standard" title="Copy event" onDismiss={onDismiss} busy primaryAction={<button type="button">Copying…</button>}>
         <p>Body</p>
       </FormSheet>,
     );

@@ -195,6 +195,7 @@ export function nativeRegister(body: {
   invitation_token?: unknown;
   legal_acceptances?: { document_key: string; document_version_id: string }[];
   platform?: "web" | "ios" | "android";
+  country_code?: string;
 }): Promise<{ message: string; verification_required: boolean }> {
   return client().register(body);
 }
@@ -316,6 +317,7 @@ export async function nativeExternalRecoveryRegister(body: {
   display_name?: string;
   legal_acceptances: { document_key: string; document_version_id: string }[];
   platform: "ios" | "android";
+  country_code?: string;
 }): Promise<User | { authentication_state: "additional_auth_required"; transaction_id: string; provider: "apple" | "google" }> {
   const verifier = redemptionVerifierFor(body.transaction_id);
   const result = await client().externalRecoveryRegister({ ...body, redemption_verifier: verifier });

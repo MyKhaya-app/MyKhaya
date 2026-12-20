@@ -36,6 +36,9 @@ vi.mock("./notification-state", () => ({
 let desktopShellActive = false;
 vi.mock("./use-desktop-shell", () => ({
   useDesktopShellActive: () => desktopShellActive,
+  // The 1280px desktop layer (Add menu, profile in the rail) is covered by
+  // desktop-web-shell.test.tsx; these tests are the released header.
+  useWideDesktopShellActive: () => false,
 }));
 
 const clearSession = vi.fn();

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { PublicLegalDocumentSummary } from "@mykhaya/api-client";
+import { CountryPicker } from "./country-picker";
+import { REGISTRATION_COUNTRY_HINT } from "./registration-country";
 import { FormStatus } from "./form-status";
 import { AppleMark, GoogleMark } from "./provider-marks";
 import { SignupBrandPanel, signupSteps } from "./signup-brand-panel";
@@ -57,6 +59,10 @@ export function ProviderAccountChoice({
   legalLoadFailed,
   displayName,
   onDisplayNameChange,
+  country = null,
+  onCountryChange,
+  countryRequired = false,
+  countryError,
   busy,
   error,
   linking,
@@ -80,6 +86,12 @@ export function ProviderAccountChoice({
   legalLoadFailed: boolean;
   displayName: string;
   onDisplayNameChange: (value: string) => void;
+  /** Optional personal Country or region for the new account (§21.15). */
+  country?: string | null;
+  onCountryChange?: (code: string | null) => void;
+  /** The API requires the country for a new account (§21.17). */
+  countryRequired?: boolean;
+  countryError?: string;
   busy: boolean;
   error: string;
   /** True once "I already have an account" has moved on to signing in. */
@@ -245,6 +257,19 @@ export function ProviderAccountChoice({
                             onKeyDown={submitOnEnter}
                           />
                         </div>
+                        {onCountryChange && (
+                          <div className="signup-field signup-country">
+                            <CountryPicker
+                              id={`${idPrefix}-country`}
+                              label={countryRequired ? "Country or region" : "Country or region (optional)"}
+                              hint={REGISTRATION_COUNTRY_HINT}
+                              value={country}
+                              error={countryError || undefined}
+                              onChange={onCountryChange}
+                              noneLabel={countryRequired ? undefined : "Not now"}
+                            />
+                          </div>
+                        )}
                         {legalLoading ? (
                           <p className="signup-notice" role="status">Loading the current legal documents…</p>
                         ) : legalLoadFailed ? (

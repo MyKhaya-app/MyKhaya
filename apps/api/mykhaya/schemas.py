@@ -1,11 +1,20 @@
 import uuid
 from datetime import date, datetime
 from datetime import time as clock_time
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from mykhaya.colour_palette import DEFAULT_LABEL_COLOUR_HEX, ColourToken, HexColour
+from mykhaya.countries import normalise_country_code
 from mykhaya.models import (
     CalendarSharePermission,
     CalendarShareStatus,
@@ -42,6 +51,21 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _country_code(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 8:
+        raise ValueError("Choose a country or region from the list.")
+    return normalise_country_code(value)
+
+
+# The personal Country or region preference (users.country_code): an
+# officially assigned ISO 3166-1 alpha-2 code from mykhaya.countries, or None.
+# Always optional on requests, so clients that predate it keep working
+# (docs/architecture/location-services.md §21.15).
+CountryCode = Annotated[str | None, BeforeValidator(_country_code)]
+
+
 class SignupLegalAcceptanceItem(StrictModel):
     """One document/version pair exactly as the signup screen displayed it
     to the user — see mykhaya.legal.validate_signup_acceptances, which
@@ -74,6 +98,8 @@ class RegisterRequest(StrictModel):
     beta_home_name: str | None = Field(default=None, min_length=1, max_length=100)
     beta_terms_version: str | None = Field(default=None, min_length=1, max_length=80)
     beta_invitation_token: str | None = Field(default=None, min_length=32, max_length=500)
+    # Optional personal Country or region (§21.15); omitted by older clients.
+    country_code: CountryCode = None
 
     @property
     def beta_requested(self) -> bool:
@@ -113,6 +139,7 @@ class AppleRecoveryRequest(StrictModel):
     platform: LegalPlatform = LegalPlatform.web
     beta: bool = False
     beta_invitation_token: str | None = Field(default=None, min_length=32, max_length=500)
+    country_code: CountryCode = None
 
     @field_validator("display_name")
     @classmethod
@@ -138,6 +165,7 @@ class GoogleRecoveryRequest(StrictModel):
     platform: LegalPlatform = LegalPlatform.web
     beta: bool = False
     beta_invitation_token: str | None = Field(default=None, min_length=32, max_length=500)
+    country_code: CountryCode = None
 
     @field_validator("display_name")
     @classmethod
@@ -274,6 +302,12 @@ class UserResponse(BaseModel):
     # Cache-busting version for the avatar image URL, not the image itself — null
     # means "no custom avatar, show initials". See mykhaya/avatars/.
     avatar_version: str | None = None
+    # Personal Country or region preference (ISO 3166-1 alpha-2), or None when
+    # not set. Always None for a managed Child session.
+    country_code: str | None = None
+    # True only for an adult account with no country that has not dismissed
+    # the one-time profile completion reminder (D-28 as amended, §21.17).
+    country_reminder_due: bool = False
     # "adult" or "managed_child" — set from the authenticating Session, never
     # inferred from the User row itself. The frontend uses this to hide adult-only
     # navigation/actions for a Child session; server-side capability checks are the
@@ -302,6 +336,20 @@ def _validate_birthday(birth_month: int | None, birth_day: int | None) -> None:
     }
     if birth_day > days_in_month[birth_month]:
         raise ValueError("That is not a valid day for the selected month")
+
+
+class UserCountryUpdate(StrictModel):
+    """PUT /users/me/country: set or change. Once chosen, the preference is
+    changed rather than cleared (D-24/D-28 as amended, §21.17); null is
+    refused. Anonymisation still clears it."""
+
+    country_code: CountryCode
+
+    @model_validator(mode="after")
+    def chosen(self) -> "UserCountryUpdate":
+        if self.country_code is None:
+            raise ValueError("Choose a country or region from the list.")
+        return self
 
 
 class UserBirthdayUpdate(StrictModel):
@@ -537,6 +585,7 @@ class NativeExternalRegisterRequest(StrictModel):
     legal_acceptances: list[SignupLegalAcceptanceItem] = Field(default_factory=list)
     platform: Literal["ios", "android"]
     redemption_verifier: str = Field(min_length=32, max_length=256)
+    country_code: CountryCode = None
 
     @field_validator("display_name")
     @classmethod

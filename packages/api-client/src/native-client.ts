@@ -460,6 +460,7 @@ export class NativeMyKhayaClient {
     legal_acceptances: { document_key: string; document_version_id: string }[];
     platform: "ios" | "android";
     redemption_verifier: string;
+    country_code?: string;
   }): Promise<User | { authentication_state: "additional_auth_required"; transaction_id: string; provider: "apple" | "google" }> {
     const result = await this.postUnauthenticated<User & { session_token?: string; device_token?: string; authentication_state?: "additional_auth_required"; transaction_id?: string; provider?: "apple" | "google" }>(
       "/auth/mobile/external/recovery/register",
@@ -525,6 +526,7 @@ export class NativeMyKhayaClient {
     invitation_token?: unknown;
     legal_acceptances?: { document_key: string; document_version_id: string }[];
     platform?: "web" | "ios" | "android";
+    country_code?: string;
   }): Promise<{ message: string; verification_required: boolean }> {
     return this.postUnauthenticated("/auth/register", body);
   }

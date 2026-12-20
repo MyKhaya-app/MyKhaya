@@ -52,6 +52,9 @@ import { isNativeShell } from "@/components/native-runtime";
 import { pickAvatarFromGallery } from "@/components/native-avatar-picker";
 import { useDaySwipe } from "./use-day-swipe";
 import { recentPlannedLabel } from "./recent-label";
+import { useCreateIntent } from "@/components/use-create-intent";
+import { useWideDesktopShellActive, wideDesktopShellViewport } from "@/components/use-desktop-shell";
+import { useOncePerHome, type Loadable } from "@/components/use-once-per-home";
 
 // Meal Plans is a native MyKhaya module, not a bolted-on mini-app — this
 // page reuses AppShell, BottomSheet, Avatar/AvatarStack, .card/.button/
@@ -198,6 +201,16 @@ export default function MealPlansPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [tab, setTab] = useState<"plan" | "meals">("plan");
   const [error, setError] = useState("");
+  // Family favourites beside the planner, browser 1280px and wider only: the
+  // existing saved-meals request (favourites only), made once per visit and
+  // Home, and only once the Plan tab's side column is shown with the module
+  // on. If it fails, the section is not shown.
+  const desktopLayer = useWideDesktopShellActive();
+  const favourites = useOncePerHome(
+    activeHomeId,
+    desktopLayer && tab === "plan" && billing?.meals_enabled === true && moduleReleased === true,
+    (homeId) => api.meals(homeId, { favourite: true }).then((result) => result.items),
+  );
 
   useEffect(() => {
     if (!activeHomeId) return;
@@ -318,6 +331,7 @@ export default function MealPlansPage() {
             homeId={activeHomeId}
             members={members}
             onError={setError}
+            favourites={favourites}
           />
         ) : (
           <MealsLibraryTab homeId={activeHomeId} onError={setError} />
@@ -331,16 +345,33 @@ export default function MealPlansPage() {
 // Planner tab: single-day vertical planner (default) + a Week overview.
 // ---------------------------------------------------------------------------
 
+const MEAL_CREATE_INTENTS = ["meal"] as const;
+
 function PlannerTab({
   homeId,
   members,
   onError,
+  favourites,
 }: {
   homeId: string;
   members: Member[];
   onError: (message: string) => void;
+  /** The browser desktop layer's Family favourites (idle elsewhere). */
+  favourites: Loadable<MealSummary[]>;
 }) {
-  const [view, setView] = useState<"day" | "week">("day");
+  // The browser's desktop layer (1280px and wider) opens on the week, as a
+  // grid of every day and meal; everywhere else Day stays the default. A
+  // choice made with the Day/Week toggle is kept across the 1280px line.
+  const desktopLayer = useWideDesktopShellActive();
+  const viewChosen = useRef(false);
+  const [view, setView] = useState<"day" | "week">(() => (wideDesktopShellViewport() ? "week" : "day"));
+  useEffect(() => {
+    if (!viewChosen.current) setView(wideDesktopShellViewport() ? "week" : "day");
+  }, [desktopLayer]);
+  function chooseView(next: "day" | "week") {
+    viewChosen.current = true;
+    setView(next);
+  }
   const [mealFilter, setMealFilter] = useState<MealSlot | "all">("all");
   const [focusDate, setFocusDate] = useState(isoToday());
   const [dayEntries, setDayEntries] = useState<MealPlanEntry[]>([]);
@@ -358,6 +389,14 @@ function PlannerTab({
     string | null
   >(null);
   const [editingMealId, setEditingMealId] = useState<string | null>(null);
+  const [planningFavourite, setPlanningFavourite] = useState<PlannableMeal | null>(null);
+  // The desktop header's Add menu (?create=meal): the same sheet as Quick
+  // add's Add meal. The planner only renders for a Home with Meal plans.
+  // ?slot= and ?date= (validated; ignored if not) choose the slot and day,
+  // as Home's Today's meals does for each slot.
+  useCreateIntent(MEAL_CREATE_INTENTS, sheet === null, (_intent, details) =>
+    setSheet({ mode: "create", date: details.date ?? focusDate, slot: details.slot ?? "dinner" }),
+  );
 
   async function loadDay() {
     try {
@@ -504,7 +543,7 @@ function PlannerTab({
               role="tab"
               aria-selected={view === "day"}
               className={view === "day" ? "toggle-active" : "secondary"}
-              onClick={() => setView("day")}
+              onClick={() => chooseView("day")}
             >
               Day
             </button>
@@ -513,7 +552,7 @@ function PlannerTab({
               role="tab"
               aria-selected={view === "week"}
               className={view === "week" ? "toggle-active" : "secondary"}
-              onClick={() => setView("week")}
+              onClick={() => chooseView("week")}
             >
               Week
             </button>
@@ -553,6 +592,15 @@ function PlannerTab({
           >
             <Copy size={14} aria-hidden="true" /> Copy previous week
           </button>
+          {desktopLayer ? (
+            <MealWeekGrid
+              days={weekDays}
+              slots={visibleSlots}
+              members={members}
+              onOpenEntry={(entry) => setSheet({ mode: "view", entry })}
+              onAdd={(date, slot) => setSheet({ mode: "create", date, slot })}
+            />
+          ) : (
           <div className="meal-week-list">
             {weekDays.map((day) => (
               <div className="card meal-week-day" key={day.date}>
@@ -590,6 +638,7 @@ function PlannerTab({
               </div>
             ))}
           </div>
+          )}
         </>
           )}
         </div>
@@ -630,6 +679,28 @@ function PlannerTab({
             </span>
             <ChevronRight size={18} aria-hidden="true" />
           </Link>
+
+          {desktopLayer && favourites.state === "ready" && favourites.value.length > 0 && (
+            <section className="card meal-plans-support-card meal-plans-favourites" aria-labelledby="meal-plans-favourites-title">
+              <h2 id="meal-plans-favourites-title">Family favourites</h2>
+              <ul>
+                {favourites.value.map((meal) => (
+                  <li key={meal.id}>
+                    <button
+                      type="button"
+                      className="meal-plans-favourite"
+                      onClick={() => setPlanningFavourite(meal)}
+                      aria-label={`Plan ${meal.name}`}
+                      title={meal.name}
+                    >
+                      <span className="meal-plans-favourite-name">{meal.name}</span>
+                      <Plus size={16} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </aside>
       </div>
 
@@ -668,6 +739,16 @@ function PlannerTab({
           }}
         />
       )}
+      {planningFavourite && (
+        <PlanFromMealSheet
+          homeId={homeId}
+          meal={planningFavourite}
+          onClose={() => {
+            setPlanningFavourite(null);
+            void refresh();
+          }}
+        />
+      )}
       {copyingWeek && (
         <CopyPreviousWeekSheet
           homeId={homeId}
@@ -679,6 +760,97 @@ function PlannerTab({
           onCopied={refresh}
         />
       )}
+    </section>
+  );
+}
+
+// The browser desktop layer's week (1280px and wider): one column a day and
+// one row a meal, from the same week the Week view already loads. A planned
+// cell opens its meal; an empty one opens Add meal for that day and meal.
+function MealWeekGrid({
+  days,
+  slots,
+  members,
+  onOpenEntry,
+  onAdd,
+}: {
+  days: { date: string; entries: MealPlanEntry[] }[];
+  slots: typeof SLOTS;
+  members: Member[];
+  onOpenEntry: (entry: MealPlanEntry) => void;
+  onAdd: (date: string, slot: MealSlot) => void;
+}) {
+  const today = isoToday();
+  const total = days.length * slots.length;
+  const planned = days.reduce(
+    (count, day) => count + slots.filter((slot) => day.entries.some((entry) => entry.meal_slot === slot.key)).length,
+    0,
+  );
+  const long = (iso: string) =>
+    new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  return (
+    <section className="card meal-week-grid" aria-label="Week of meals">
+      <p className="meal-week-grid-count">
+        {planned} of {total} meals planned
+      </p>
+      <div className="meal-week-grid-table" role="table" aria-label="Meals by day">
+        <div className="meal-week-grid-row meal-week-grid-head" role="row">
+          <span role="columnheader" className="meal-week-grid-corner">
+            <span className="visually-hidden">Meal</span>
+          </span>
+          {days.map((day) => {
+            const date = new Date(`${day.date}T00:00:00Z`);
+            return (
+              <span role="columnheader" key={day.date} className={day.date === today ? "is-today" : undefined} aria-label={long(day.date)}>
+                {date.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })} {date.getUTCDate()}
+              </span>
+            );
+          })}
+        </div>
+        {slots.map((slot) => (
+          <div className="meal-week-grid-row" role="row" key={slot.key}>
+            <span role="rowheader" className="meal-week-grid-slot">
+              <img src={slot.icon} alt="" aria-hidden="true" width={36} height={36} />
+              {slot.label}
+            </span>
+            {days.map((day) => {
+              const entries = day.entries.filter((entry) => entry.meal_slot === slot.key);
+              return (
+                <div role="cell" key={day.date} className={`meal-week-grid-cell${day.date === today ? " is-today" : ""}`}>
+                  {entries.length > 0 ? (
+                    entries.map((entry) => {
+                      const cook = members.find((member) => member.user_id === entry.cook_member_id);
+                      return (
+                        <button
+                          type="button"
+                          key={entry.id}
+                          className="meal-week-grid-entry"
+                          onClick={() => onOpenEntry(entry)}
+                          title={entryTitle(entry)}
+                          aria-label={`${entryTitle(entry)}, ${slot.label.toLowerCase()} on ${long(day.date)}${cook ? `, ${cook.display_name} cooking` : ""}`}
+                        >
+                          <strong>{entryTitle(entry)}</strong>
+                          {cook && <small>{cook.display_name} cooking</small>}
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <button
+                      type="button"
+                      className="meal-week-grid-add"
+                      aria-label={`Add ${slot.label.toLowerCase()} on ${long(day.date)}`}
+                      onClick={() => onAdd(day.date, slot.key)}
+                    >
+                      <Plus size={16} aria-hidden="true" />
+                      <span aria-hidden="true">Add</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -912,6 +1084,7 @@ function MealEntrySheet({
       .filter((member): member is Member => Boolean(member));
     return (
       <BottomSheet
+        size="standard"
         title={entryTitle(entry)}
         onDismiss={onClose}
         headerAction={
@@ -1046,6 +1219,7 @@ function MealEntrySheet({
 
   return (
     <FormSheet
+      size="standard"
       title={state.mode === "edit" ? "Edit meal" : "Add meal"}
       onDismiss={onClose}
       busy={busy}
@@ -1124,51 +1298,53 @@ function MealEntrySheet({
           </FormField>
         )}
 
-        <FormField label="Date" error={fields.errors.date}>
-          {(control) => (
-            <input
-              {...control}
-              name="date"
-              type="date"
-              value={date}
-              onChange={(event) => {
-                setDate(event.target.value);
-                fields.clear("date");
-              }}
-              required
-            />
-          )}
-        </FormField>
-        <FormRow>
-          <FormField label="Meal">
-            {(control) => (
-              <select
-                {...control}
-                value={slot}
-                onChange={(event) => setSlot(event.target.value as MealSlot)}
-              >
-                {SLOTS.map((row) => (
-                  <option key={row.key} value={row.key}>
-                    {row.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </FormField>
-          <FormField label="Time (optional)" error={fields.errors.time}>
+        <FormRow whenRoomy minColumnWidth="17rem">
+          <FormField label="Date" error={fields.errors.date}>
             {(control) => (
               <input
                 {...control}
-                name="time"
-                type="time"
-                value={time}
+                name="date"
+                type="date"
+                value={date}
                 onChange={(event) => {
-                  setTime(event.target.value);
-                  fields.clear("time");
+                  setDate(event.target.value);
+                  fields.clear("date");
                 }}
+                required
               />
             )}
           </FormField>
+          <FormRow>
+            <FormField label="Meal">
+              {(control) => (
+                <select
+                  {...control}
+                  value={slot}
+                  onChange={(event) => setSlot(event.target.value as MealSlot)}
+                >
+                  {SLOTS.map((row) => (
+                    <option key={row.key} value={row.key}>
+                      {row.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            <FormField label="Time (optional)" error={fields.errors.time}>
+              {(control) => (
+                <input
+                  {...control}
+                  name="time"
+                  type="time"
+                  value={time}
+                  onChange={(event) => {
+                    setTime(event.target.value);
+                    fields.clear("time");
+                  }}
+                />
+              )}
+            </FormField>
+          </FormRow>
         </FormRow>
 
         <FormSection title="Who's eating">
@@ -1314,7 +1490,7 @@ function CopyPreviousWeekSheet({
   }
 
   return (
-    <BottomSheet title="Copy previous week" onDismiss={onClose}>
+    <BottomSheet size="compact" title="Copy previous week" onDismiss={onClose}>
       {done ? (
         <p className="notice success" role="status">
           {done.copied} meal{done.copied === 1 ? "" : "s"} copied.
@@ -1474,7 +1650,7 @@ function AddIngredientsToListSheet({
 
   if (meal && meal.ingredients.length === 0) {
     return (
-      <BottomSheet title="Add ingredients to list" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Add ingredients to list" onDismiss={onClose}>
         <p className="empty-mini">
           This meal doesn't have any ingredients yet.
         </p>
@@ -1484,7 +1660,7 @@ function AddIngredientsToListSheet({
 
   if (result) {
     return (
-      <BottomSheet title="Add ingredients to list" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Add ingredients to list" onDismiss={onClose}>
         <p className="notice success" role="status">
           Added {result.added_count} item{result.added_count === 1 ? "" : "s"}{" "}
           to {listName}.
@@ -1508,7 +1684,7 @@ function AddIngredientsToListSheet({
 
   if (confirmState) {
     return (
-      <BottomSheet title="Some items already exist" onDismiss={onClose}>
+      <BottomSheet size="standard" title="Some items already exist" onDismiss={onClose}>
         <div className="meal-view-details">
           <p>
             {confirmState.duplicate_count} item
@@ -1555,6 +1731,7 @@ function AddIngredientsToListSheet({
   // so the footer action is a plain button, as it always was.
   return (
     <FormSheet
+      size="standard"
       title="Add ingredients to list"
       onDismiss={onClose}
       busy={busy}
@@ -1977,7 +2154,7 @@ function MealAddChoiceSheet({
   onImport: () => void;
 }) {
   return (
-    <BottomSheet title="Add meal" onDismiss={onClose}>
+    <BottomSheet size="compact" title="Add meal" onDismiss={onClose}>
       <div className="meal-add-choice-list">
         <button type="button" className="meal-add-choice" onClick={onCreate}>
           <FilePlus2 size={22} aria-hidden="true" />
@@ -2030,6 +2207,7 @@ function RecipeImportSheet({
 
   return (
     <FormSheet
+      size="compact"
       title="Import recipe"
       onDismiss={onClose}
       busy={busy}
@@ -2082,7 +2260,7 @@ function MealActionsSheet({
   onDelete: () => void;
 }) {
   return (
-    <BottomSheet title={meal.name} onDismiss={onClose}>
+    <BottomSheet size="compact" title={meal.name} onDismiss={onClose}>
       <div className="meal-actions-sheet">
         <button type="button" className="secondary" onClick={onEdit}>
           <Pencil size={16} aria-hidden="true" /> Edit
@@ -2128,7 +2306,7 @@ function MealDetailSheet({
 
   if (!meal) {
     return (
-      <BottomSheet title="Meal" onDismiss={onClose}>
+      <BottomSheet size="wide" title="Meal" onDismiss={onClose}>
         <p role="status">Loading…</p>
       </BottomSheet>
     );
@@ -2136,6 +2314,7 @@ function MealDetailSheet({
 
   return (
     <BottomSheet
+      size="wide"
       title={meal.name}
       onDismiss={onClose}
       headerAction={
@@ -2178,23 +2357,26 @@ function MealDetailSheet({
           </div>
         )}
 
-        <span className="eyebrow">Ingredients</span>
-        {meal.ingredients.length === 0 ? (
-          <p className="empty-mini">No ingredients added yet.</p>
-        ) : (
-          <ul className="meal-ingredient-view-list">
-            {meal.ingredients.map((ingredient) => (
-              <li key={ingredient.id}>{ingredientLine(ingredient)}</li>
-            ))}
-          </ul>
-        )}
-
-        {meal.instructions && (
-          <>
-            <span className="eyebrow">Method</span>
-            <p className="meal-instructions">{meal.instructions}</p>
-          </>
-        )}
+        <div className="meal-view-columns">
+          <div className="meal-view-column">
+            <span className="eyebrow">Ingredients</span>
+            {meal.ingredients.length === 0 ? (
+              <p className="empty-mini">No ingredients added yet.</p>
+            ) : (
+              <ul className="meal-ingredient-view-list">
+                {meal.ingredients.map((ingredient) => (
+                  <li key={ingredient.id}>{ingredientLine(ingredient)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {meal.instructions && (
+            <div className="meal-view-column">
+              <span className="eyebrow">Method</span>
+              <p className="meal-instructions">{meal.instructions}</p>
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
@@ -2396,7 +2578,7 @@ function MealFormSheet({
 
   if (loading) {
     return (
-      <BottomSheet title="Meal" onDismiss={onClose}>
+      <BottomSheet size="wide" title="Meal" onDismiss={onClose}>
         <p role="status">Loading…</p>
       </BottomSheet>
     );
@@ -2404,6 +2586,7 @@ function MealFormSheet({
 
   return (
     <FormSheet
+      size="wide"
       title={meal ? "Edit meal" : "Add meal"}
       onDismiss={onClose}
       busy={busy}
@@ -2643,27 +2826,29 @@ function MealFormSheet({
             <ChevronRight className="chevron" size={18} aria-hidden="true" />
           </summary>
           <FormLayout>
-            <FormField label="Photo URL (optional)">
-              {(control) => (
-                <input
-                  {...control}
-                  value={imageUrl}
-                  onChange={(event) => setImageUrl(event.target.value)}
-                  placeholder="https://…"
-                  maxLength={2000}
-                />
-              )}
-            </FormField>
-            <FormField label="Tags (optional, comma separated)">
-              {(control) => (
-                <input
-                  {...control}
-                  value={tags}
-                  onChange={(event) => setTags(event.target.value)}
-                  placeholder="midweek, kids' favourite"
-                />
-              )}
-            </FormField>
+            <FormRow whenRoomy minColumnWidth="14rem">
+              <FormField label="Photo URL (optional)">
+                {(control) => (
+                  <input
+                    {...control}
+                    value={imageUrl}
+                    onChange={(event) => setImageUrl(event.target.value)}
+                    placeholder="https://…"
+                    maxLength={2000}
+                  />
+                )}
+              </FormField>
+              <FormField label="Tags (optional, comma separated)">
+                {(control) => (
+                  <input
+                    {...control}
+                    value={tags}
+                    onChange={(event) => setTags(event.target.value)}
+                    placeholder="midweek, kids' favourite"
+                  />
+                )}
+              </FormField>
+            </FormRow>
             <FormField label="Source URL (optional)">
               {(control) => (
                 <input
@@ -2733,7 +2918,7 @@ function PlanFromMealSheet({
 
   if (done) {
     return (
-      <BottomSheet title={`Plan ${meal.name}`} onDismiss={onClose}>
+      <BottomSheet size="compact" title={`Plan ${meal.name}`} onDismiss={onClose}>
         <p className="notice success" role="status">
           {meal.name} was added to your plan.
         </p>
@@ -2745,6 +2930,7 @@ function PlanFromMealSheet({
   // the shared fields.
   return (
     <FormSheet
+      size="compact"
       title={`Plan ${meal.name}`}
       onDismiss={onClose}
       busy={busy}

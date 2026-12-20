@@ -46,7 +46,13 @@ async def register(client: AsyncClient, email: str, name: str, **extra: object):
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": name, "password": PASSWORD, **extra},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": name,
+            "password": PASSWORD,
+            **extra,
+        },
     )
 
 

@@ -225,7 +225,7 @@ export function LegalGate() {
           </div>
         </div>
         {rejectOpen && (
-          <BottomSheet title="Reject updated privacy notice?" onDismiss={() => !signingOut && setRejectOpen(false)}>
+          <BottomSheet size="compact" title="Reject updated privacy notice?" onDismiss={() => !signingOut && setRejectOpen(false)}>
             <p>You won&rsquo;t be able to continue until you acknowledge the current privacy notice. You&rsquo;ll be signed out of MyKhaya.</p>
             <div className="legal-gate-confirm-actions">
               <button type="button" className="secondary" onClick={() => setRejectOpen(false)} disabled={signingOut}>
@@ -286,7 +286,7 @@ export function LegalGate() {
         </div>
       </div>
       {rejectOpen && (
-        <BottomSheet title={rejectionTitle} onDismiss={() => !signingOut && setRejectOpen(false)}>
+        <BottomSheet size="compact" title={rejectionTitle} onDismiss={() => !signingOut && setRejectOpen(false)}>
           <p>{rejectionMessage}</p>
           <div className="legal-gate-confirm-actions">
             <button type="button" className="secondary" onClick={() => setRejectOpen(false)} disabled={signingOut}>

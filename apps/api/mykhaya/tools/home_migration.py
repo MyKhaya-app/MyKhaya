@@ -690,6 +690,9 @@ def _safe_user(row: dict[str, Any]) -> dict[str, Any]:
         "birth_month",
         "birth_day",
         "birth_year",
+        # Personal Country or region preference (§21.15): part of the safe
+        # profile; a matched existing PROD user keeps their own value.
+        "country_code",
         "avatar_key",
     }
     return {key: value for key, value in row.items() if key in allowed}

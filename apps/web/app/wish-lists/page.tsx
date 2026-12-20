@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { Gift, LockKeyhole, Plus, Users } from "lucide-react";
-import type { WishlistCreatePayload, WishlistSummary } from "@mykhaya/shared-types";
+import type { WishlistCreatePayload, WishlistDetail, WishlistSummary } from "@mykhaya/shared-types";
 import { ApiError, api } from "@mykhaya/api-client";
 import { AppShellContent } from "@/components/app-shell";
 import { FamilyUpsell } from "@/components/family-upsell";
@@ -11,6 +11,8 @@ import { FormStatus } from "@/components/form-status";
 import { FormLayout, FormSheet } from "@/components/form-layout";
 import { useFormFieldErrors } from "@/components/form-field-errors";
 import { useActiveHome } from "@/components/use-active-home";
+import { useDeskSelection } from "@/components/use-desk-selection";
+import { WishlistDetailView } from "./[id]/wishlist-detail";
 import { occasionLabel } from "./occasion";
 import { WISHLIST_FIELD_MESSAGES, WishlistFields, type WishlistFieldValues } from "./wishlist-fields";
 
@@ -42,6 +44,13 @@ export default function WishListsPage() {
   const [sharedLists, setSharedLists] = useState<WishlistSummary[]>([]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
+  // The browser's desktop layer (1280px and wider): the open wishlist beside
+  // the index, chosen in the URL (?wishlist=). See useDeskSelection.
+  // With nothing chosen, the first wishlist shown (the member's own first,
+  // in the order of the sections below).
+  const firstWishlistId =
+    homeLists.find((list) => list.is_owner)?.id ?? homeLists.find((list) => !list.is_owner)?.id ?? sharedLists[0]?.id ?? null;
+  const desk = useDeskSelection("wishlist", "/wish-lists", "/wish-lists", firstWishlistId);
 
   useEffect(() => {
     if (!activeHomeId) return;
@@ -74,6 +83,14 @@ export default function WishListsPage() {
   useEffect(() => {
     void load();
   }, [activeHomeId]);
+
+  // The open wishlist's latest title and item count, without asking again.
+  function wishlistChanged(detail: WishlistDetail) {
+    const update = (rows: WishlistSummary[]) =>
+      rows.map((row) => (row.id === detail.id ? { ...row, title: detail.title, item_count: detail.items.length } : row));
+    setHomeLists(update);
+    setSharedLists(update);
+  }
 
   if (!activeHomeId || billingEnabled === null || moduleReleased === null) {
     return (
@@ -125,7 +142,13 @@ export default function WishListsPage() {
 
   function renderCard(list: WishlistSummary) {
     return (
-      <Link className="card wishlists-card" href={`/wish-lists/${list.id}`} key={list.id}>
+      <Link
+        className={`card wishlists-card${desk.desktopLayer && desk.openId === list.id ? " is-selected" : ""}`}
+        href={desk.desktopLayer ? desk.hrefFor(list.id) : `/wish-lists/${list.id}`}
+        scroll={desk.desktopLayer ? false : undefined}
+        aria-current={desk.desktopLayer && desk.openId === list.id ? "true" : undefined}
+        key={list.id}
+      >
         <span className="wishlists-card-icon" aria-hidden="true">
           {list.home_visible ? <Users size={20} /> : <LockKeyhole size={18} />}
         </span>
@@ -161,6 +184,8 @@ export default function WishListsPage() {
         </div>
         <FormStatus error={error} />
 
+        <div className="wishlists-layout">
+        <div className="wishlists-index">
         <section>
           <h2 className="wishlists-section-heading">My wishlists</h2>
           {mine.length === 0 ? (
@@ -196,6 +221,22 @@ export default function WishListsPage() {
             </div>
           </section>
         )}
+
+        </div>
+
+        {desk.openId && (
+          <WishlistDetailView
+            key={desk.openId}
+            wishlistId={desk.openId}
+            variant="pane"
+            onChanged={wishlistChanged}
+            onDeleted={() => {
+              desk.replaceWith(null);
+              void load();
+            }}
+          />
+        )}
+        </div>
 
         {creating && (
           <CreateWishlistSheet
@@ -253,6 +294,7 @@ function CreateWishlistSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="New wishlist"
       onDismiss={onClose}
       busy={busy}

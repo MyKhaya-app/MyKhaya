@@ -43,6 +43,7 @@ import { syncWidgetSnapshot } from "@/components/widget-bridge";
 import { Toast } from "@/components/toast";
 import { useConsumerPrimaryAction } from "@/components/consumer-action-dock";
 import { formatPlate, formatShortDate, vehicleName } from "@/app/driveway/vehicle-display";
+import { useCreateIntent } from "@/components/use-create-intent";
 
 // Routines and Reminders stay separate backend domains (separate models,
 // APIs, completion semantics — see docs/architecture/notification-engine.md)
@@ -207,6 +208,8 @@ function categoryGroups(items: UiItem[]): Array<[string, UiItem[]]> {
   }
   return [...groups.entries()];
 }
+
+const NUDGE_CREATE_INTENTS = ["routine", "reminder", "todo"] as const;
 
 export default function RoutinesRemindersPage() {
   const router = useRouter();
@@ -946,6 +949,13 @@ export default function RoutinesRemindersPage() {
     enabled: moduleReleased === true && canManageAny && formKind === null,
     onActivate: () => setShowCreateMenu(true),
   }), [canManageAny, formKind, moduleReleased]));
+  // The desktop header's Add menu (?create=routine|reminder|todo): opens the
+  // same form as this page's own Quick add, under the same permissions.
+  useCreateIntent(NUDGE_CREATE_INTENTS, moduleReleased === true && nudgesEntitled === true && formKind === null, (intent) => {
+    if (intent === "routine" && canManageRoutines) openNewRoutine();
+    else if (intent === "reminder" && canManageReminders) openNewReminder();
+    else if (intent === "todo" && canManageReminders) openNewTodo();
+  });
   const scopeWord = scopeTab === "household" ? "household" : "personal";
   const typeWord = typeTab === "all" ? "items" : typeTab === "todos" ? "to-dos" : typeTab;
 
@@ -1257,7 +1267,7 @@ export default function RoutinesRemindersPage() {
         {canManageAny && formKind === null && (
           <>
             {showCreateMenu && (
-              <BottomSheet title="Add" onDismiss={() => setShowCreateMenu(false)}>
+              <BottomSheet size="compact" title="Add" onDismiss={() => setShowCreateMenu(false)}>
                 <nav className="sheet-menu" aria-label="Create">
                   {typeTab === "reminders" ? (
                     <>
@@ -1308,6 +1318,7 @@ export default function RoutinesRemindersPage() {
 
       {planDeleteTarget && (
         <BottomSheet
+          size="compact"
           title="Delete MOT reminder?"
           onDismiss={() => {
             if (!planDeleteBusy) setPlanDeleteTarget(null);
@@ -1332,7 +1343,7 @@ export default function RoutinesRemindersPage() {
       )}
 
       {showCategoryPicker && (
-        <BottomSheet title="Choose category" onDismiss={() => setShowCategoryPicker(false)}>
+        <BottomSheet size="compact" title="Choose category" onDismiss={() => setShowCategoryPicker(false)}>
           <div className="rr-category-picker" role="group" aria-label="Choose category">
             <button
               type="button"
@@ -1357,7 +1368,7 @@ export default function RoutinesRemindersPage() {
       )}
 
       {showCategoryManager && (
-        <BottomSheet title="Manage categories" onDismiss={() => setShowCategoryManager(false)}>
+        <BottomSheet size="standard" title="Manage categories" onDismiss={() => setShowCategoryManager(false)}>
           <div className="rr-category-manager">
             <form className="rr-category-create" onSubmit={createTodoCategory}>
               <label>
@@ -1421,21 +1432,24 @@ export default function RoutinesRemindersPage() {
           const formId = `routine-form-${editingRoutine?.id ?? "new"}`;
           return (
         <FormSheet
+          size="wide"
           title={editingRoutine ? "Edit routine" : "New routine"}
           onDismiss={closeForms}
           busy={busy}
-          fullHeight
+          fullHeight="phone"
           primaryAction={<button type="submit" form={formId} disabled={busy}>{busy ? "Saving…" : "Save"}</button>}
         >
         <FormLayout id={formId} className="rr-form" key={editingRoutine?.id ?? "new-routine"} onSubmit={saveRoutine} noValidate={false}>
           {error && <p className="notice error" role="alert">{error}</p>}
           <FormSection title="Routine">
-            <FormField label="Title">
-              {(control) => <input {...control} name="title" required maxLength={160} defaultValue={editingRoutine?.title ?? ""} />}
-            </FormField>
-            <FormField label="Description (optional)">
-              {(control) => <input {...control} name="description" maxLength={1000} defaultValue={editingRoutine?.description ?? ""} />}
-            </FormField>
+            <FormRow whenRoomy minColumnWidth="14rem">
+              <FormField label="Title">
+                {(control) => <input {...control} name="title" required maxLength={160} defaultValue={editingRoutine?.title ?? ""} />}
+              </FormField>
+              <FormField label="Description (optional)">
+                {(control) => <input {...control} name="description" maxLength={1000} defaultValue={editingRoutine?.description ?? ""} />}
+              </FormField>
+            </FormRow>
           </FormSection>
           <FormSection title="Schedule" divider>
             <FormRow minColumnWidth="14rem">
@@ -1511,39 +1525,43 @@ export default function RoutinesRemindersPage() {
                 {(control) => <input {...control} type="date" name="week_anchor_date" required defaultValue={editingRoutine?.week_anchor_date ?? todayIso()} />}
               </FormField>
             </FormRow>
-            <FormField label="Remind">
-              {(control) => (
-                <select {...control} name="reminder_timing" defaultValue={editingRoutine?.reminder_timing ?? "evening_before"}>
-                  <option value="evening_before">{TIMING_LABELS.evening_before}</option>
-                  <option value="same_day">{TIMING_LABELS.same_day}</option>
-                  <option value="both">{TIMING_LABELS.both}</option>
-                </select>
-              )}
-            </FormField>
-            <FormRow minColumnWidth="10rem">
-              <FormField label="Starts">
-                {(control) => <input {...control} type="date" name="start_date" required defaultValue={editingRoutine?.start_date ?? todayIso()} />}
+            <FormRow whenRoomy minColumnWidth="17rem">
+              <FormField label="Remind">
+                {(control) => (
+                  <select {...control} name="reminder_timing" defaultValue={editingRoutine?.reminder_timing ?? "evening_before"}>
+                    <option value="evening_before">{TIMING_LABELS.evening_before}</option>
+                    <option value="same_day">{TIMING_LABELS.same_day}</option>
+                    <option value="both">{TIMING_LABELS.both}</option>
+                  </select>
+                )}
               </FormField>
-              <FormField label="Ends (optional)">
-                {(control) => <input {...control} type="date" name="end_date" defaultValue={editingRoutine?.end_date ?? ""} />}
-              </FormField>
+              <FormRow minColumnWidth="10rem">
+                <FormField label="Starts">
+                  {(control) => <input {...control} type="date" name="start_date" required defaultValue={editingRoutine?.start_date ?? todayIso()} />}
+                </FormField>
+                <FormField label="Ends (optional)">
+                  {(control) => <input {...control} type="date" name="end_date" defaultValue={editingRoutine?.end_date ?? ""} />}
+                </FormField>
+              </FormRow>
             </FormRow>
           </FormSection>
           <FormSection title="Notifications & Home" divider>
-            <label className="routine-setting">
-              <input type="checkbox" name="is_critical" defaultChecked={editingRoutine?.is_critical ?? false} />
-              <span>
-                <strong>Critical reminder</strong>
-                <small>Can bypass quiet hours for medication and other important routines.</small>
-              </span>
-            </label>
-            <label className="routine-setting">
-              <input type="checkbox" name="pinned" defaultChecked={editingRoutine?.pinned ?? false} />
-              <span>
-                <strong>Pin to Home checklist</strong>
-                <small>Keep this routine visible on your Home screen.</small>
-              </span>
-            </label>
+            <FormRow whenRoomy minColumnWidth="17rem">
+              <label className="routine-setting">
+                <input type="checkbox" name="is_critical" defaultChecked={editingRoutine?.is_critical ?? false} />
+                <span>
+                  <strong>Critical reminder</strong>
+                  <small>Can bypass quiet hours for medication and other important routines.</small>
+                </span>
+              </label>
+              <label className="routine-setting">
+                <input type="checkbox" name="pinned" defaultChecked={editingRoutine?.pinned ?? false} />
+                <span>
+                  <strong>Pin to Home checklist</strong>
+                  <small>Keep this routine visible on your Home screen.</small>
+                </span>
+              </label>
+            </FormRow>
           </FormSection>
         </FormLayout>
         </FormSheet>
@@ -1556,93 +1574,98 @@ export default function RoutinesRemindersPage() {
           const formId = `reminder-form-${editingReminder?.id ?? "new"}`;
           return (
         <FormSheet
+          size="wide"
           title={editingReminder ? "Edit reminder" : "New reminder"}
           onDismiss={closeForms}
           busy={busy}
-          fullHeight
+          fullHeight="phone"
           primaryAction={<button type="submit" form={formId} disabled={busy}>{busy ? "Saving…" : "Save"}</button>}
         >
         <FormLayout id={formId} className="rr-form" key={editingReminder?.id ?? "new-reminder"} onSubmit={saveReminder} noValidate={false}>
           {error && <p className="notice error" role="alert">{error}</p>}
           <FormSection title="Reminder">
-            <FormField label="Title">
-              {(control) => <input {...control} name="title" required maxLength={160} defaultValue={editingReminder?.title ?? ""} />}
-            </FormField>
-            <FormField label="Notes (optional)">
-              {(control) => <input {...control} name="description" maxLength={1000} defaultValue={editingReminder?.description ?? ""} />}
-            </FormField>
-          </FormSection>
-          <FormSection title="Who" divider>
-            <FormField label="Scope">
-              {(control) => (
-                <select {...control} name="scope" defaultValue={editingReminder?.scope ?? scopeTab}>
-                  <option value="personal">Personal — only reminds you</option>
-                  <option value="household">Household — reminds the home</option>
-                </select>
-              )}
-            </FormField>
-            <FormRow minColumnWidth="14rem">
-              <FormField label="Assign to (household only)">
-                {(control) => (
-                  <select {...control} name="assignee" defaultValue={editingReminder?.member_ids[0] ?? ""}>
-                    <option value="">Household / everyone</option>
-                    {members.map((member) => (
-                      <option key={member.user_id} value={member.user_id}>
-                        {member.display_name}
-                      </option>
-                    ))}
-                  </select>
-                )}
+            <FormRow whenRoomy minColumnWidth="14rem">
+              <FormField label="Title">
+                {(control) => <input {...control} name="title" required maxLength={160} defaultValue={editingReminder?.title ?? ""} />}
               </FormField>
-              <FormField label="Category (optional)">
-                {(control) => (
-                  <select
-                    {...control}
-                    name="category_id"
-                    defaultValue={editingReminder?.category?.id ?? ""}
-                    disabled={Boolean(editingReminder?.category?.system)}
-                  >
-                    {editingReminder?.category?.system && (
-                      <option value={editingReminder.category.id}>{editingReminder.category.name}</option>
-                    )}
-                    <option value="">No category</option>
-                    {assignableCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-                  </select>
-                )}
+              <FormField label="Notes (optional)">
+                {(control) => <input {...control} name="description" maxLength={1000} defaultValue={editingReminder?.description ?? ""} />}
               </FormField>
             </FormRow>
           </FormSection>
-          <FormSection title="When" divider>
-            <FormRow minColumnWidth="10rem">
-              <FormField label="Due date">
-                {(control) => <input {...control} type="date" name="due_date" required defaultValue={editingReminder?.due_date ?? today} />}
-              </FormField>
-              <FormField label="Due time">
-                {(control) => <input {...control} type="time" name="due_time" required defaultValue={editingReminder?.due_time.slice(0, 5) ?? "09:00"} />}
-              </FormField>
-            </FormRow>
-            <FormRow minColumnWidth="14rem">
-              <FormField label="Repeat">
+          <FormRow whenRoomy minColumnWidth="28rem" className="form-row-sections">
+            <FormSection title="Who" divider>
+              <FormField label="Scope">
                 {(control) => (
-                  <select {...control} name="repeat" defaultValue={editingReminder?.repeat ?? "never"}>
-                    <option value="never">{REPEAT_LABELS.never}</option>
-                    <option value="daily">{REPEAT_LABELS.daily}</option>
-                    <option value="weekly">{REPEAT_LABELS.weekly}</option>
+                  <select {...control} name="scope" defaultValue={editingReminder?.scope ?? scopeTab}>
+                    <option value="personal">Personal — only reminds you</option>
+                    <option value="household">Household — reminds the home</option>
                   </select>
                 )}
               </FormField>
-              <FormField label="Remind">
-                {(control) => (
-                  <select {...control} name="cadence" defaultValue={editingReminder?.cadence ?? "once"}>
-                    <option value="once">{CADENCE_LABELS.once}</option>
-                    <option value="hourly">{CADENCE_LABELS.hourly}</option>
-                    <option value="daily">{CADENCE_LABELS.daily}</option>
-                    <option value="weekly">{CADENCE_LABELS.weekly}</option>
-                  </select>
-                )}
-              </FormField>
-            </FormRow>
-          </FormSection>
+              <FormRow minColumnWidth="14rem">
+                <FormField label="Assign to (household only)">
+                  {(control) => (
+                    <select {...control} name="assignee" defaultValue={editingReminder?.member_ids[0] ?? ""}>
+                      <option value="">Household / everyone</option>
+                      {members.map((member) => (
+                        <option key={member.user_id} value={member.user_id}>
+                          {member.display_name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </FormField>
+                <FormField label="Category (optional)">
+                  {(control) => (
+                    <select
+                      {...control}
+                      name="category_id"
+                      defaultValue={editingReminder?.category?.id ?? ""}
+                      disabled={Boolean(editingReminder?.category?.system)}
+                    >
+                      {editingReminder?.category?.system && (
+                        <option value={editingReminder.category.id}>{editingReminder.category.name}</option>
+                      )}
+                      <option value="">No category</option>
+                      {assignableCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                    </select>
+                  )}
+                </FormField>
+              </FormRow>
+            </FormSection>
+            <FormSection title="When" divider>
+              <FormRow minColumnWidth="10rem">
+                <FormField label="Due date">
+                  {(control) => <input {...control} type="date" name="due_date" required defaultValue={editingReminder?.due_date ?? today} />}
+                </FormField>
+                <FormField label="Due time">
+                  {(control) => <input {...control} type="time" name="due_time" required defaultValue={editingReminder?.due_time.slice(0, 5) ?? "09:00"} />}
+                </FormField>
+              </FormRow>
+              <FormRow minColumnWidth="14rem">
+                <FormField label="Repeat">
+                  {(control) => (
+                    <select {...control} name="repeat" defaultValue={editingReminder?.repeat ?? "never"}>
+                      <option value="never">{REPEAT_LABELS.never}</option>
+                      <option value="daily">{REPEAT_LABELS.daily}</option>
+                      <option value="weekly">{REPEAT_LABELS.weekly}</option>
+                    </select>
+                  )}
+                </FormField>
+                <FormField label="Remind">
+                  {(control) => (
+                    <select {...control} name="cadence" defaultValue={editingReminder?.cadence ?? "once"}>
+                      <option value="once">{CADENCE_LABELS.once}</option>
+                      <option value="hourly">{CADENCE_LABELS.hourly}</option>
+                      <option value="daily">{CADENCE_LABELS.daily}</option>
+                      <option value="weekly">{CADENCE_LABELS.weekly}</option>
+                    </select>
+                  )}
+                </FormField>
+              </FormRow>
+            </FormSection>
+          </FormRow>
         </FormLayout>
         </FormSheet>
           );
@@ -1654,6 +1677,7 @@ export default function RoutinesRemindersPage() {
           const formId = `todo-form-${editingTodo?.id ?? "new"}`;
           return (
         <FormSheet
+          size="standard"
           title={editingTodo ? "Edit To-do" : "New To-do"}
           onDismiss={closeForms}
           busy={busy}

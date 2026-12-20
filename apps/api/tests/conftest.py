@@ -75,7 +75,8 @@ async def location_test_data_removed_after_session() -> AsyncIterator[None]:
     structured location snapshot or an explicit occurrence clear (the old
     schema cannot represent them; docs/architecture/location-services.md §8).
     CI runs `alembic downgrade base` on this database after the suite, so the
-    synthetic places the Location Services tests create are removed here at
+    synthetic places the Location Services tests create, and the synthetic
+    Country or region preferences (migration 0143), are removed here at
     session end, exactly as an operator would have to before a rollback. The
     migration's guard itself is untouched and has its own coverage.
     """
@@ -102,6 +103,11 @@ async def location_test_data_removed_after_session() -> AsyncIterator[None]:
                 "UPDATE calendar_event_exceptions SET location_mode = 'inherit', "
                 "location_text = NULL WHERE location_mode = 'clear'"
             )
+        )
+        # Migration 0143 likewise refuses to downgrade over saved Country or
+        # region preferences without explicit authorisation (§21.15, C-2).
+        await db.execute(
+            text("UPDATE users SET country_code = NULL WHERE country_code IS NOT NULL")
         )
         await db.commit()
 

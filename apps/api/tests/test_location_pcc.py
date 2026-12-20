@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -16,6 +17,7 @@ from location_support import (
     reset_platform,
     set_platform,
 )
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, update
 from test_platform_subscriptions import ADMIN_ORIGIN, admin_login
 from test_platform_subscriptions import admin_factory as admin_factory  # noqa: F401
@@ -240,3 +242,78 @@ async def test_a_missing_or_invalid_allowlist_refuses_any_destination(
             assert view["allowed_networks"]["status"] in ("missing", "invalid")
             assert view["allowed_networks"]["networks"] == []
     await reset_platform()
+
+
+class ReleaseBStoredSettings(BaseModel):
+    """A frozen copy of the stored ``location_services`` model in Release B and
+    Batch 1A (``3fb4522f``), which forbids unknown fields. The original row
+    must always load in it, so the application can be rolled back without
+    losing or disabling the Photon settings (§21.17)."""
+
+    model_config = ConfigDict(extra="forbid")
+    photon_enabled: bool = False
+    photon_scheme: Literal["http", "https"] = "http"
+    photon_host: str | None = None
+    photon_port: int = 2322
+    min_query_length: int = 3
+    debounce_ms: int = 450
+    max_results: int = 5
+    photon_timeout_ms: int = 1500
+    per_actor_per_minute: int = 20
+    per_home_per_minute: int = 60
+    photon_per_second: int = 20
+
+
+@pytest.mark.asyncio
+async def test_saved_settings_stay_loadable_by_the_previous_release(
+    admin: AsyncClient,
+    admin_factory: AdminFactory,  # noqa: F811
+) -> None:
+    operator = await admin_factory(PlatformRole.owner)
+    await admin_login(admin, operator)
+    saved = await admin_unsafe(
+        admin,
+        "PUT",
+        BASE,
+        json=_endpoint(max_results_expanded=12, previous_locations_enabled=False, debounce_ms=500),
+    )
+    assert saved.status_code == 200, saved.text
+    async with SessionFactory() as db:
+        rows = {
+            row.key: row.value
+            for row in (
+                await db.scalars(
+                    select(PlatformSetting).where(
+                        PlatformSetting.key.in_(
+                            ("location_services", "location_services_extensions")
+                        )
+                    )
+                )
+            ).all()
+        }
+    previous_release = ReleaseBStoredSettings.model_validate(rows["location_services"]["value"])
+    assert previous_release.photon_enabled is True
+    assert previous_release.photon_host == SYNTHETIC_PHOTON_HOST
+    assert previous_release.debounce_ms == 500
+    assert rows["location_services_extensions"]["value"] == {
+        "max_results_expanded": 12,
+        "previous_locations_enabled": False,
+    }
+    view = (await admin.get(BASE)).json()["settings"]
+    assert view["max_results_expanded"] == 12 and view["previous_locations_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_save_without_the_new_fields_keeps_them(
+    admin: AsyncClient,
+    admin_factory: AdminFactory,  # noqa: F811
+) -> None:
+    """An older PCC page (Release B) saving through this API must not reset
+    the Release B.1 settings it does not know about."""
+    operator = await admin_factory(PlatformRole.owner)
+    await admin_login(admin, operator)
+    await admin_unsafe(admin, "PUT", BASE, json=_endpoint(max_results_expanded=9))
+    older_page = await admin_unsafe(admin, "PUT", BASE, json=_endpoint(debounce_ms=700))
+    assert older_page.status_code == 200
+    assert older_page.json()["settings"]["max_results_expanded"] == 9
+    assert older_page.json()["settings"]["debounce_ms"] == 700

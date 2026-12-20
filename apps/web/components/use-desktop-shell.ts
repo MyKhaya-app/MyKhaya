@@ -49,3 +49,77 @@ export function useDesktopShellActive(): boolean {
 
   return active;
 }
+
+// The browser desktop layer (left rail with Around the house, header Add
+// menu, wide page compositions). Mirrors the "Desktop web (>=1280px, browser
+// only)" section of app/styles.css; keep the two in sync by hand, as above.
+export const WIDE_DESKTOP_SHELL_MIN_WIDTH = 1280;
+
+/**
+ * Synchronous read of the same condition useWideDesktopShellActive tracks,
+ * for a one-off decision made before the hook has settled (a default view,
+ * or where a link should land). False on the server and inside the native
+ * shell.
+ */
+export function wideDesktopShellViewport(): boolean {
+  if (typeof window === "undefined" || isNativeShell()) return false;
+  return window.matchMedia(`(min-width: ${WIDE_DESKTOP_SHELL_MIN_WIDTH}px)`).matches;
+}
+
+/**
+ * True exactly when the browser desktop layer (1280px and wider) is active.
+ * Like useDesktopShellActive: always false inside the native shell, and false
+ * on the server and before mount, so anything it gates defaults to the
+ * released presentation until the real viewport is known.
+ *
+ * Crossing 1279/1280px only re-renders what reads this value. Use it to show
+ * or hide presentation, never to mount or unmount something that holds
+ * state (an open sheet, a draft, a fetch).
+ */
+export function useWideDesktopShellActive(): boolean {
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    if (isNativeShell()) {
+      setActive(false);
+      return;
+    }
+    const query = window.matchMedia(`(min-width: ${WIDE_DESKTOP_SHELL_MIN_WIDTH}px)`);
+    const update = () => setActive(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  return active;
+}
+
+// A mouse or trackpad as the primary pointer: the same query as the rule in
+// app/styles.css that turns a sized sheet into a centred dialog. Touch
+// screens (an iPad Pro or Android tablet at 1280px and wider) keep the
+// released sheets even in the desktop layer.
+export const FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
+
+/**
+ * True when the primary pointer is a mouse or trackpad. False on the server,
+ * before mount and inside the native shell, so anything it gates defaults to
+ * the released touch presentation. Follows a change of pointer (a keyboard
+ * and trackpad attached to a tablet).
+ */
+export function useFinePointer(): boolean {
+  const [fine, setFine] = useState(false);
+
+  useEffect(() => {
+    if (isNativeShell()) {
+      setFine(false);
+      return;
+    }
+    const query = window.matchMedia(FINE_POINTER_QUERY);
+    const update = () => setFine(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  return fine;
+}

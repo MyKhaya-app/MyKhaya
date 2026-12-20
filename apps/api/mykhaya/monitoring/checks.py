@@ -1020,11 +1020,22 @@ async def check_location_photon(ctx: CheckContext) -> CheckResult:
         return CheckResult.not_applicable(reason)
     base_url = location_config.photon_base_url(cfg, ctx.settings)
     assert base_url is not None
+    from mykhaya.location import dataset as location_dataset
+
     async with httpx.AsyncClient(
         trust_env=False, follow_redirects=False, headers={"User-Agent": "MyKhaya-Monitoring"}
     ) as client:
         outcome = await photon.search(
             client, base_url, LOCATION_FIXTURE_QUERY, limit=1, timeout_seconds=min(ctx.timeout, 5)
+        )
+        # Dataset freshness (D-20): at most every 6 hours, stored for PCC.
+        # A diagnostic only; it never affects this check's result.
+        await location_dataset.refresh_if_due(
+            ctx.session_factory,
+            client,
+            base_url,
+            now=ctx.now,
+            timeout_seconds=min(ctx.timeout, 5),
         )
     if outcome.failure in ("timeout", "connectivity"):
         return CheckResult.failure(

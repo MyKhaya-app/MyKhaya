@@ -8,6 +8,10 @@ forms use these primitives by default. Calendar Copy Event
 (`apps/web/app/calendar/copy-event-sheet.tsx`) is the reference
 implementation.
 
+Every sheet has a size, and a wide layout where it helps. The rules are in
+[Responsive sheets](../engineering/frontend-standards.md#responsive-sheets);
+the sizes in use are in [Responsive forms](responsive-forms.md).
+
 ## The primitives
 
 | Component | Use it for | Renders |
@@ -15,7 +19,7 @@ implementation.
 | `FormSheet` | Any form presented as a bottom sheet | `BottomSheet` with a pinned footer: primary action, then Cancel |
 | `FormLayout` | The body of every form | A one-column grid; a `<form>` when given `onSubmit` |
 | `FormSection` | A group of related fields with a heading | `<fieldset>` + `<legend>`; `framed` for repeatable cards, `divider` for a rule above |
-| `FormRow` | Fields that belong side by side | Up to `columns` (2 by default) equal columns that stack when there is no room |
+| `FormRow` | Fields that belong side by side | Up to `columns` (2 by default) equal columns that stack when there is no room. With `whenRoomy`, nothing at all until the sheet has a `size` and is roomy |
 | `FormField` | Every label + control pair | Label, control, help text and error, all associated |
 | `FormActions` | Actions outside a sheet footer | The shared `.sheet-actions` row |
 
@@ -32,11 +36,15 @@ implementation.
 
 1. **Container.** In a sheet, use a `FormSheet`: primary action then
    Cancel in the footer, and `busy` while saving so no dismissal path
-   orphans the save. On a page, use a `FormLayout` card.
+   orphans the save. Give it a `size` by its content: `compact` for a
+   question, `standard` for an ordinary form, `wide` for a long form whose
+   fields share rows ([how to choose](../engineering/frontend-standards.md#responsive-sheets)).
+   On a page, use a `FormLayout` card.
 2. **Fields.** Every control sits in a `FormField` with a visible label,
    help text as its `hint`, and its check as its `error`. Group related
    fields in a `FormSection`, and fields that belong side by side in a
-   `FormRow` sized for its contents (see "Grouping fields").
+   `FormRow` sized for its contents (see "Grouping fields"). Build the
+   one-column phone form first, then add `whenRoomy` rows for a wide sheet.
 3. **Dates, times and money.** Dates and times go inside a `FormField`
    (the `.consumer-date-time-control` treatment, 16px text). Money uses a
    number input with the field's own `min` and `step="0.01"`, as Budget's
@@ -157,12 +165,24 @@ is the full-size example:
 - Add event is a `FormSheet`. Edit event stays a `BottomSheet` because the
   same sheet first shows the read-only event; its edit-mode footer is
   `FormActions` with Save changes and Cancel (back to the event).
+- In the browser at 1280px and wider, with a mouse or trackpad (a centred
+  dialog there), the Add event form is two columns:
+  People on the right beside Title and When; every other field (Calendar and
+  Tag, Location, the advanced section) stays in the left column in its source
+  order, so focus moves down the left column, through People, and on down the
+  left column. A single day's date has its own row there; Starts and Ends still
+  share one. CSS only (`#calendar-new-event-form` in the "Desktop web" section
+  of `app/styles.css`), and Ctrl+Enter (Cmd+Enter) saves it from any field.
+  Below 1280px, on a touch screen at any width, in the native app, and in
+  Edit, the form is unchanged.
 - The form is a `FormLayout` that keeps browser validation and takes focus
   itself when it opens (`tabIndex={-1}`), so iOS does not zoom into a field.
 - When is a `FormSection`: the All day switch, the date on its own row
   (Date, or Starts and Ends for a multi-day event), then Start time and End
   time in a `FormRow`.
 - People is a `FormSection` around the shared member rows.
+- In a wide sheet its fields share rows: see
+  [Responsive forms](responsive-forms.md#calendar-the-reference).
 - Calendar, Calendar Tag and Location are `FormField`s with visible labels.
   The Personal and shared calendar notes are the Calendar field's hint.
 - Reminder, Repeat, the recurrence end and Notes sit in the "Reminder, repeat
@@ -472,10 +492,10 @@ advisory, so add one only with a reason and a plan to remove it.
 
 ## Sheet or dialog
 
-The consumer app presents forms as bottom sheets on every width today;
-`FormSheet` is that presentation. A desktop dialog presentation has not been
-designed. Adding one changes every sheet on tablet and desktop, so it needs
-its own design decision and is not part of this standard yet.
+The consumer app presents forms as bottom sheets; `FormSheet` is that
+presentation. A sheet given a `size` becomes a centred dialog on a desktop
+([Responsive forms](responsive-forms.md#sheet-sizes)). This is the
+standard for every form, dialog, menu and picker.
 
 `FormSheet` behaviour, from the shared `BottomSheet`:
 
@@ -625,6 +645,14 @@ its own design decision and is not part of this standard yet.
     - New Calendar Tag filled with its colour picker open;
     - the Members invitation with an invalid email. This state also checks
       that the Family access checkbox keeps its size.
+  - Menus, pickers, confirmations and details that no form section opens, in
+    the `popups` section: opened and measured only, with the same fixtures. It
+    covers Calendar, Nudges, Profile, notifications, Meal Plans, Lists,
+    Wishlists, Budget and Driveway.
+- Create actions are found by the shell's one primary action button
+  (`.consumer-primary-action`). If that control changes, change the audit with
+  it: for a time the audit looked for a retired button and left 61 states
+  untested.
 - Each route is measured after its first requests settle (network idle,
   capped at 5 seconds), so a slow page is not measured as its loading
   screen.
@@ -632,6 +660,11 @@ its own design decision and is not part of this standard yet.
     the password form, the password shown, and the remembered account.
     The remembered account uses a mocked local hint and a virtual WebAuthn
     authenticator, never a real passkey.
+- A suggestion panel that floats over neighbouring fields, such as Calendar's
+  Location suggestions, is marked `data-anchored-panel` and sits directly
+  beside its combobox. The inspector then allows it to cover other fields
+  and checks that it is attached to its input, as wide as it, not over it,
+  and not cut off by the sheet, the footer or the keyboard.
 - Some controls sit inside their input by design, such as the sign-in
   "Show password" button. Mark such a button with `data-input-adornment`
   and name its input with `aria-controls`. The inspector then allows its

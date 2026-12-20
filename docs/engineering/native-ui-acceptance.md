@@ -57,6 +57,60 @@ Each of these is a device check in the list below.
      afterwards.
 4. Delete every disposable record when you finish.
 
+## Sheets and forms
+
+For [Responsive sheets](frontend-standards.md#responsive-sheets). Use the
+synthetic test account: screenshots show member names. Note the device's Text
+Size and Display Zoom settings.
+
+**Release check for the responsive sheets (CP5 and CP6).** Do each row with the
+keyboard closed and then open, and write down anything that differs.
+
+| Device | Expect |
+|---|---|
+| iPhone portrait and landscape | One column, as before. Text the same size as before, or smaller in landscape |
+| Duo outer screen | One column, as before |
+| Duo inner screen | Menus small, ordinary forms medium, long forms wide with fields side by side |
+| iPad portrait and landscape | As the Duo inner screen. Split view and Stage Manager follow the window |
+| Android phone | One column, as before |
+| Android tablet | As the iPad. Opening the keyboard does not change the layout |
+| Desktop browser, wide and narrow | Centred dialogs; bottom sheets below 760px |
+
+**On each of them:**
+
+- [ ] Wide and narrow labels are the same size, and smaller than the sheet's
+      title.
+- [ ] Save and Cancel stay above the keyboard, and nothing is under a status bar
+      or the home indicator.
+- [ ] Rotating, folding and resizing with an unsaved draft keep every value.
+- [ ] Closing with Cancel, the close button, Escape and the Android back button
+      all work.
+
+**Once each:**
+
+- [ ] Text: largest system text size on Android, page text size in Safari, and
+      200% zoom on a desktop. Text grows, nothing is cut off, and the form
+      returns to one column when it needs to.
+- [ ] Themes: one form and one menu in Classic and in Christmas.
+- [ ] Notifications tray on the Duo's inner screen and on an iPhone in
+      landscape: the Close button is clear of the status column and the sensors,
+      and can be tapped (RD-04 in [test debt](test-debt.md)). On an iPad and a
+      desktop it is under its bell, as before.
+- [ ] About has no "Keyboard readings" row.
+
+**One form from each module:**
+
+- [ ] Calendar: open an event, press **Edit**, then **Cancel**. The sheet does
+      not move or change size. Location suggestions show above the keyboard. A
+      very long member name shows in full.
+- [ ] Nudges: New reminder and New routine.
+- [ ] Meal Plans: a saved meal, its Edit, and Add meal.
+- [ ] Lists and Wishlists: New list, Add item, and one actions menu.
+- [ ] Budget: an income source, and the Add menu.
+- [ ] Driveway: Add reminder, and Remove vehicle (cancel it).
+- [ ] Members and Profile: the invitation form (do not send it), and Change
+      photo.
+
 ## Presentations to cover
 
 | Presentation | iOS | Android |
@@ -112,6 +166,7 @@ For each form below, on each presentation:
 | Members and Support | Member invitation with the Family access checkbox, Contact support, Report a bug, a request reply (validation only) |
 | Sign-in MFA challenge | With consumer MFA Required: native password, Apple and Google sign-in each show only the "Additional verification required" challenge. No email/password form or provider buttons are underneath. The code field stays visible above the keyboard, errors appear inside the challenge, and "Use a different sign-in method" brings the form back. See [Consumer MFA enforcement](consumer-mfa-enforcement.md). |
 | Calendar toolbar (not a form) | The Everyone and view pickers and the Tags pill: no zoom when opened, each picker's native list opens and applies, the pills wrap to a second row only when there is no room, month navigation stays on one row, and nothing is cut off. Check portrait, landscape, both Duo screens and after folding. |
+| Right-hand column (not a form) | Duo outer and inner screens, iPad and Android tablet: Calendar's tools, the green Add, Back (iOS) and the rail never overlap, with an even gap above and below the Back/Add stack, and Add centred on the rail. Check Calendar (tools and Add), Nudges (Back and Add), a settings page (Back), Settings (neither), with larger text, and after folding, unfolding and rotating. If the tools scroll on a short screen, every tool is still reachable. |
 
 ## Sign-up, provider sign-in and linking
 
@@ -195,6 +250,7 @@ out of screenshots.
 | 2026-11-02 | `78d2105` + Phase 3 and Calendar toolbar changes, local | Full responsive audit including the Calendar toolbar section; layout harness | Browser automation | See the Phase 3 toolbar report. Not deployed to DEV. |
 | 2026-11-01 | — | Android emulator (Pixel 6 AVD, Android 16, Google APIs image) | Emulator | **Not run.** The image has no usable browser (Chrome is a library stub), and the Android shell only loads the live DEV or PROD frontend, so local changes cannot be shown in it. A Google Play image, or a DEV deployment, is needed. |
 | — | — | iOS Simulator | Simulator | **Not run.** Needs a Mac with Xcode. |
+| 2026-12-16 | `a19cdfb` | DEV text comparison on the Duo's inner screen: with `100%`, sheet enlargement x1.57 → x1.00, full-width labels 20 → 13.2px, section headings 22 → 15px, member names 19 → 13.2px | Physical device (Owner) | **Passed** for that comparison only. The permanent correction and the wide layout are not yet device-tested. |
 | — | — | Every presentation above | Physical device | **Not run.** Native acceptance is not complete. |
 ## Subsequent user-reported evidence
 

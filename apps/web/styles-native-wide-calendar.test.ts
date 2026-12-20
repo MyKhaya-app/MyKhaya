@@ -12,6 +12,12 @@ describe("native expanded Calendar presentation", () => {
     expect(page).toContain('className="calendar-expanded-layout"');
     expect(page).toContain('className="calendar-expanded-agenda"');
     expect(page).toMatch(/nativeWideViewport \? null : day/);
+    // The browser desktop layer's own day handling (its side panel) is gated
+    // by the hook that is false in the native shell at every size. Behaviour
+    // in each presentation: "choosing a day in each presentation" in
+    // app/calendar/page.test.tsx.
+    expect(page).toContain("const desktopLayer = useWideDesktopShellActive();");
+    expect(page.match(/\b(?:const|let|var)\s+desktopLayer\b/g)).toHaveLength(1);
     expect(page).toContain("<BottomSheet");
     // The layout wrapper dissolves into the page grid (month left, day
     // right) so the day panel can sit level with the month toolbar.

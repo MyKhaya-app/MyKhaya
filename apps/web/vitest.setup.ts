@@ -53,8 +53,8 @@ const defaultAuthContext = () => ({
   setAuthenticatedUser: vi.fn(),
   clearSession: vi.fn(),
 });
-vi.mock("@/components/auth-provider", () => ({ useAuth: defaultAuthContext }));
-vi.mock("./components/auth-provider", () => ({ useAuth: defaultAuthContext }));
+vi.mock("@/components/auth-provider", () => ({ useAuth: defaultAuthContext, useOptionalAuth: defaultAuthContext }));
+vi.mock("./components/auth-provider", () => ({ useAuth: defaultAuthContext, useOptionalAuth: defaultAuthContext }));
 
 // Same idea for PCC: every Control Centre page renders inside PlatformShell,
 // which now renders nothing until the administrator session resolves as

@@ -741,3 +741,28 @@ describe("User detail — Founding Beta place", () => {
     expect(within(card).queryByRole("button", { name: /Founding Beta place|Withdraw from Founding Beta/ })).not.toBeInTheDocument();
   });
 });
+
+describe("User detail — Country or region (§21.17)", () => {
+  it("shows the person's country by name, read-only, or Not set", async () => {
+    get.mockImplementation((path: string) =>
+      path === "/users/user-1"
+        ? Promise.resolve({ ...verifiedUser, country_code: "ZA" })
+        : Promise.reject(new Error("not mocked")),
+    );
+    render(<DetailPage />);
+    const term = await screen.findByText("Country or region");
+    expect(term.closest("div")).toHaveTextContent("South Africa");
+    expect(screen.queryByRole("combobox", { name: /Country or region/ })).not.toBeInTheDocument();
+  });
+
+  it("shows Not set when there is no preference", async () => {
+    get.mockImplementation((path: string) =>
+      path === "/users/user-1"
+        ? Promise.resolve({ ...verifiedUser, country_code: null })
+        : Promise.reject(new Error("not mocked")),
+    );
+    render(<DetailPage />);
+    const term = await screen.findByText("Country or region");
+    expect(term.closest("div")).toHaveTextContent("Not set");
+  });
+});

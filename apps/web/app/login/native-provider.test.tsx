@@ -294,4 +294,37 @@ describe("Login — native Founding Beta sign-up", () => {
     expect(JSON.stringify(nativeExternalRecoveryRegister.mock.calls)).not.toContain(INVITATION);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/onboarding?beta=1"));
   });
+
+  it("sends an optional Country or region chosen for the new native account (§21.15)", async () => {
+    (api.publicSignupState as ReturnType<typeof vi.fn>).mockResolvedValue({
+      signup_mode: "normal",
+      registration_open: true,
+      invitation_required: false,
+      normal_signup_available: true,
+      beta_joining_available: false,
+      waitlist_available: false,
+      joinable_count: null,
+      country_preference_supported: true,
+    });
+    searchParams = new URLSearchParams("social=apple");
+    nativeExternalExchange.mockResolvedValue({
+      authentication_state: "account_choice",
+      transaction_id: "tx-country",
+      provider: "apple",
+      provider_email: "relay@privaterelay.appleid.com",
+      display_name: "Apple Country Person",
+      can_register: true,
+    });
+    nativeExternalRecoveryRegister.mockResolvedValue(user);
+    const person = userEvent.setup();
+    render(<Login />);
+    const picker = await screen.findByRole("combobox", { name: "Country or region (optional)" });
+    await person.type(picker, "south afr");
+    await person.click(screen.getByRole("option", { name: "South Africa" }));
+    await person.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(nativeExternalRecoveryRegister).toHaveBeenCalledTimes(1));
+    expect(nativeExternalRecoveryRegister).toHaveBeenCalledWith(
+      expect.objectContaining({ transaction_id: "tx-country", country_code: "ZA" }),
+    );
+  });
 });

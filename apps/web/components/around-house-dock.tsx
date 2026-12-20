@@ -2,21 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  CalendarPlus,
-  Car,
-  ClipboardList,
-  Gift,
-  House,
-  ListChecks,
-  Lock,
-  UserPlus,
-  UtensilsCrossed,
-  WalletCards,
-} from "lucide-react";
-import { canAddMember } from "./member-entitlement-logic";
-import { featureEnabled, useHomeAccess } from "./home-access";
-import { useActiveHome } from "./use-active-home";
+import { House, Lock } from "lucide-react";
+import { useAroundHouseActions } from "./around-house-actions";
 
 function QuickAction({
   href,
@@ -44,9 +31,7 @@ function QuickAction({
 
 export function AroundHouseDock() {
   const [dockElement, setDockElement] = useState<HTMLElement | null>(null);
-  const { activeHome } = useActiveHome();
-  const { access } = useHomeAccess();
-  const canInviteFamily = activeHome?.capabilities.includes("members.invite") ?? false;
+  const actions = useAroundHouseActions();
 
   // The dock floats over the page, which reserves its rendered height
   // (styles.css, .app-main) so the end of a page can scroll clear of it. Its
@@ -67,91 +52,10 @@ export function AroundHouseDock() {
 
   // Unresolved or failed Home/feature state renders nothing: the dock never
   // shows dead shortcuts while the current Home's access loads. (It floats
-  // above the page, so an absent dock reserves no layout.)
-  if (!activeHome || access.state !== "ready") return null;
-  const { billing, features: matrix } = access.value;
-  const dockState = {
-    calendar: featureEnabled(matrix, "calendar"),
-    inviteFamily: canAddMember(billing.member_usage) && canInviteFamily,
-    nudges: { released: featureEnabled(matrix, "nudges"), entitled: billing.nudges_enabled },
-    meals: { released: featureEnabled(matrix, "meals"), entitled: billing.meals_enabled },
-    lists: { released: featureEnabled(matrix, "shopping"), entitled: billing.lists_enabled },
-    wishlists: { released: featureEnabled(matrix, "wish_lists"), entitled: billing.wishlists_enabled },
-    driveway: billing.driveway_enabled,
-    budget: billing.budget_enabled,
-  };
-
-  const actions = [
-    dockState.calendar && (
-      <QuickAction
-        key="calendar"
-        href="/calendar"
-        label="Add event"
-        icon={<CalendarPlus size={19} aria-hidden="true" />}
-      />
-    ),
-    dockState.inviteFamily && (
-      <QuickAction
-        key="invite"
-        href="/settings/members"
-        label="Invite family"
-        icon={<UserPlus size={19} aria-hidden="true" />}
-      />
-    ),
-    dockState.nudges.released && (
-      <QuickAction
-        key="nudges"
-        href="/settings/routines-reminders"
-        label="Nudges"
-        locked={!dockState.nudges.entitled}
-        icon={<ClipboardList size={19} aria-hidden="true" />}
-      />
-    ),
-    dockState.meals.released && (
-      <QuickAction
-        key="meals"
-        href="/meal-plans"
-        label="Meal plans"
-        locked={!dockState.meals.entitled}
-        icon={<UtensilsCrossed size={19} aria-hidden="true" />}
-      />
-    ),
-    dockState.lists.released && (
-      <QuickAction
-        key="lists"
-        href="/lists"
-        label="Lists"
-        locked={!dockState.lists.entitled}
-        icon={<ListChecks size={19} aria-hidden="true" />}
-      />
-    ),
-    dockState.wishlists.released && (
-      <QuickAction
-        key="wishlists"
-        href="/wish-lists"
-        label="Wishlists"
-        locked={!dockState.wishlists.entitled}
-        icon={<Gift size={19} aria-hidden="true" />}
-      />
-    ),
-    dockState.driveway && (
-      <QuickAction
-        key="driveway"
-        href="/driveway"
-        label="Driveway"
-        icon={<Car size={19} aria-hidden="true" />}
-      />
-    ),
-    dockState.budget && (
-      <QuickAction
-        key="budget"
-        href="/budget"
-        label="Budget"
-        icon={<WalletCards size={19} aria-hidden="true" />}
-      />
-    ),
-  ].filter(Boolean);
-
+  // above the page, so an absent dock reserves no layout.) The shortcuts and
+  // their rules come from the one shared definition the desktop rail and
+  // header Add menu also render (around-house-actions.ts).
+  if (!actions) return null;
   if (actions.length === 0) return null;
 
   return (
@@ -163,7 +67,9 @@ export function AroundHouseDock() {
         <h2>Around the house</h2>
       </div>
       <nav className="around-house-dock-actions" aria-label="Household shortcuts">
-        {actions}
+        {actions.map(({ id, href, label, Icon, locked }) => (
+          <QuickAction key={id} href={href} label={label} locked={locked} icon={<Icon size={19} aria-hidden="true" />} />
+        ))}
       </nav>
     </aside>
   );

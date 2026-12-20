@@ -80,11 +80,18 @@ async def test_google_callback_requires_explicit_registration_and_creates_one_id
 
     registered = await client.post(
         "/api/v1/auth/google/recovery/register",
-        json={"transaction_id": transaction, "display_name": "Google Registrant"},
+        json={
+            "country_code": "IE",
+            "transaction_id": transaction,
+            "display_name": "Google Registrant",
+        },
     )
     assert registered.status_code == 200, registered.text
+    # The mandatory Country or region is stored as chosen (§21.17).
+    assert registered.json()["country_code"] == "IE"
     async with SessionFactory() as db:
         users = (await db.scalars(select(User).where(User.email == provider_email))).all()
+        assert users[0].country_code == "IE"
         identities = (
             await db.scalars(
                 select(ExternalIdentity).where(
@@ -280,3 +287,28 @@ async def test_google_recovery_transaction_is_single_use(client: AsyncClient) ->
         "/api/v1/auth/google/recovery/options?transaction_id=expired-google-transaction"
     )
     assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_new_google_registration_requires_a_country_and_keeps_the_attempt(
+    client: AsyncClient, fake_google_callback
+) -> None:
+    pending, _subject, provider_email = fake_google_callback
+    callback = await client.get(
+        "/api/v1/auth/google/callback?state=state&code=code", follow_redirects=False
+    )
+    transaction = parse_qs(urlparse(callback.headers["location"]).query)["transaction"][0]
+    refused = await client.post(
+        "/api/v1/auth/google/recovery/register",
+        json={"transaction_id": transaction, "display_name": "Google Person"},
+    )
+    assert refused.status_code == 422 and "country or region" in refused.text
+    assert transaction in pending
+    async with SessionFactory() as db:
+        assert await db.scalar(select(User).where(User.email == provider_email)) is None
+    accepted = await client.post(
+        "/api/v1/auth/google/recovery/register",
+        json={"transaction_id": transaction, "display_name": "Google Person", "country_code": "KE"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["country_code"] == "KE"

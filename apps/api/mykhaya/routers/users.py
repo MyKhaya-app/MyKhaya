@@ -25,7 +25,7 @@ from mykhaya.avatars.processing import (
 from mykhaya.avatars.storage import get_avatar_storage
 from mykhaya.config import Settings, get_settings
 from mykhaya.db import get_db
-from mykhaya.dependencies import AuthContext, auth_context
+from mykhaya.dependencies import AuthContext, auth_context, require_adult_session
 from mykhaya.entitlements import CommercialRestrictionCode, commercial_restriction_error
 from mykhaya.features import platform_feature_enabled
 from mykhaya.household_permissions import Capability, capabilities_for
@@ -40,6 +40,7 @@ from mykhaya.schemas import (
     AppearanceUpdate,
     AppearanceWelcome,
     UserBirthdayUpdate,
+    UserCountryUpdate,
     UserResponse,
 )
 from mykhaya.themes import (
@@ -112,6 +113,52 @@ async def update_my_birthday(
     auth.user.birth_year = body.birth_year
     db.add(auth.user)
     await db.commit()
+    return user_response(auth.user, auth.session)
+
+
+@router.put("/me/country", response_model=UserResponse)
+async def update_my_country(
+    body: UserCountryUpdate,
+    request: Request,
+    auth: AuthContext = Depends(auth_context),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UserResponse:
+    """Set or change the signed-in person's own Country or region preference
+    (docs/architecture/location-services.md §21.15, §21.17). Once chosen it is
+    changed, not cleared (null is refused).
+
+    Personal: it applies to this account in every Home and is independent of
+    Home membership. Adult accounts only; a managed Child session is refused
+    server-side (D-26). Never inferred, never audited, never shown to other
+    people. Location search's default country is its only consumer."""
+    require_adult_session(auth)
+    await enforce_rate_limit(
+        request, settings, f"user-country:{auth.user.id}", 30, 60, per_client=False
+    )
+    auth.user.country_code = body.country_code
+    db.add(auth.user)
+    await db.commit()
+    return user_response(auth.user, auth.session)
+
+
+@router.post("/me/country-reminder/dismiss", response_model=UserResponse)
+async def dismiss_country_reminder(
+    request: Request,
+    auth: AuthContext = Depends(auth_context),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UserResponse:
+    """Dismiss the one-time profile completion reminder (D-28 as amended).
+    Idempotent; never blocks anything. Adult sessions only."""
+    require_adult_session(auth)
+    await enforce_rate_limit(
+        request, settings, f"user-country-reminder:{auth.user.id}", 30, 60, per_client=False
+    )
+    if auth.user.country_reminder_dismissed_at is None:
+        auth.user.country_reminder_dismissed_at = datetime.now(UTC)
+        db.add(auth.user)
+        await db.commit()
     return user_response(auth.user, auth.session)
 
 

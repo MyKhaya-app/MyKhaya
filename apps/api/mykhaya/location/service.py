@@ -258,7 +258,11 @@ async def _store_selections(
 
 
 async def reuse_selection(
-    settings: Settings, actor_id: str, home_id: str, stored: dict[str, Any] | None
+    settings: Settings,
+    actor_id: str,
+    home_id: str,
+    stored: dict[str, Any] | None,
+    source: dict[str, str | None] | None = None,
 ) -> str | None:
     """A selection reference for a place already saved on an event the caller
     may view (previous-event reuse, LOC-009). The place is re-read from the
@@ -270,7 +274,11 @@ async def reuse_selection(
     if snapshot is None:
         return None
     reference = secrets.token_urlsafe(18)
-    payload = {"actor": actor_id, "home": home_id, "snapshot": snapshot.stored()}
+    payload: dict[str, Any] = {"actor": actor_id, "home": home_id, "snapshot": snapshot.stored()}
+    if source is not None:
+        # The stored event the place came from: saving rechecks that the
+        # person can still see it (§21.17).
+        payload["source"] = source
     redis = _redis(settings)
     try:
         await redis.set(
@@ -289,9 +297,25 @@ class SelectionUnavailableError(Exception):
     """Selections cannot be resolved right now (Redis unavailable)."""
 
 
+@dataclass(frozen=True)
+class ResolvedSelection:
+    snapshot: LocationSnapshot
+    # Set when the place was reused from a stored event: {"event_id", "exception_id"}.
+    source: dict[str, str | None] | None
+
+
 async def resolve_selection(
     settings: Settings, reference: str | None, *, actor_id: str, home_id: str
 ) -> LocationSnapshot | None:
+    resolved = await resolve_selection_with_source(
+        settings, reference, actor_id=actor_id, home_id=home_id
+    )
+    return resolved.snapshot if resolved else None
+
+
+async def resolve_selection_with_source(
+    settings: Settings, reference: str | None, *, actor_id: str, home_id: str
+) -> ResolvedSelection | None:
     """The snapshot behind a selection reference, only for the same person and
     Home and only within its TTL. Not consumed, so a retried save after a
     network failure resolves the same place again (no double effect)."""
@@ -310,8 +334,12 @@ async def resolve_selection(
         payload = json.loads(raw)
         if payload.get("actor") != actor_id or payload.get("home") != home_id:
             return None
-        return LocationSnapshot.model_validate(payload.get("snapshot"))
-    except (ValueError, TypeError):
+        snapshot = LocationSnapshot.model_validate(payload.get("snapshot"))
+        source = payload.get("source")
+        if source is not None and not isinstance(source, dict):
+            return None
+        return ResolvedSelection(snapshot, source)
+    except (ValueError, TypeError, AttributeError):
         return None
 
 
@@ -323,6 +351,8 @@ class SearchResult:
     state: SearchState
     results: list[dict[str, Any]]
     retry_after: int | None = None
+    # More results exist beyond those returned (initial searches only).
+    more_available: bool = False
 
 
 def attribution_public() -> list[dict[str, str]]:
@@ -352,7 +382,14 @@ async def search(
     actor_id: str,
     home_id: str,
     query: str,
+    country_code: str | None = None,
+    expanded: bool = False,
 ) -> SearchResult:
+    """One bounded Photon search. An initial search asks for one result more
+    than it shows, only to learn whether more exist (``more_available``); an
+    expanded search is the one explicit "Show more places" request, bounded by
+    ``max_results_expanded`` and its deployment ceiling (D-17). Both count
+    against the same rate limits."""
     global _photon_circuit, _photon_circuit_endpoint
     cfg = await location_config.load(db, settings)
     base_url = location_config.photon_base_url(cfg, settings)
@@ -387,12 +424,16 @@ async def search(
         _photon_circuit.trial_in_flight = False
         return SearchResult("unavailable", [])
 
+    shown = cfg.max_results_expanded if expanded else cfg.max_results
+    requested = shown if expanded else shown + 1
     outcome = await photon.search(
         _http(),
         base_url,
         query,
-        limit=cfg.max_results,
+        limit=requested,
         timeout_seconds=cfg.photon_timeout_ms / 1000,
+        country_code=country_code,
+        lang=photon.RESULT_LANGUAGE,
     )
     _photon_circuit.record(outcome.ok)
     await _publish_circuit(settings)
@@ -406,9 +447,11 @@ async def search(
     await _count(settings, counters)
     if not outcome.results:
         return SearchResult("no_results", [])
+    more_available = not expanded and len(outcome.results) > shown
+    results = outcome.results[:shown]
 
     try:
-        references = await _store_selections(settings, actor_id, home_id, outcome.results)
+        references = await _store_selections(settings, actor_id, home_id, results)
     except RedisError:
         return SearchResult("unavailable", [])
     return SearchResult(
@@ -423,6 +466,7 @@ async def search(
                 "latitude": result.lat,
                 "longitude": result.lon,
             }
-            for reference, result in zip(references, outcome.results, strict=True)
+            for reference, result in zip(references, results, strict=True)
         ],
+        more_available=more_available,
     )

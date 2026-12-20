@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
-import { Users } from "lucide-react";
+import { Fragment, useMemo } from "react";
+import { Plus, Users } from "lucide-react";
 import type { CalendarHighlight, EventOccurrence } from "@mykhaya/shared-types";
 import { contrastText, resolveColour } from "@mykhaya/design-tokens";
 import { useThemePresentation } from "@/components/themes/app-theme";
@@ -37,6 +37,7 @@ export function MonthSwipeView({
   highlights,
   selectedKey,
   visibleRowCap,
+  onAddDay,
 }: {
   cells: Date[];
   events: EventOccurrence[];
@@ -49,6 +50,8 @@ export function MonthSwipeView({
   /** Date key of the day shown beside the grid (expanded layout), if any. */
   selectedKey?: string;
   visibleRowCap?: number;
+  /** Browser desktop layer only: each day's own Add (see MonthView). */
+  onAddDay?: (day: Date) => void;
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const { trackRef, containerHandlers } = useMonthSwipe({
@@ -92,6 +95,7 @@ export function MonthSwipeView({
             highlights={highlights}
             selectedKey={selectedKey}
             visibleRowCap={visibleRowCap}
+            onAddDay={onAddDay}
           />
         </div>
         <div className="calendar-month-swipe-panel" aria-hidden="true">
@@ -132,6 +136,7 @@ export function MonthView({
   highlights,
   selectedKey,
   visibleRowCap = MONTH_VISIBLE_ROW_CAP,
+  onAddDay,
 }: {
   cells: Date[];
   events: EventOccurrence[];
@@ -142,6 +147,14 @@ export function MonthView({
   highlights?: CalendarHighlight[];
   selectedKey?: string;
   visibleRowCap?: number;
+  /**
+   * Browser desktop layer only: a "+" for each day that opens Add event on
+   * it, shown while the day is hovered or has keyboard focus. Choosing the
+   * day itself selects it (it does not add), so the "+" is its own stop in
+   * the tab order, straight after its day. Without it, the cells are as
+   * released.
+   */
+  onAddDay?: (day: Date) => void;
 }) {
   highlights = highlights ?? [];
   const weekdayLabels = weekStartsOn === "sunday"
@@ -230,10 +243,11 @@ export function MonthView({
                 // their info is already in this article's own aria-label —
                 // so there is exactly one interactive element per day cell
                 // and no risk of a bubbled click firing onDay twice.
+                const dayLabel = displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" }, "UTC");
                 return (
+                  <Fragment key={key}>
                   <article
                     className={`calendar-day${dayHighlights.length ? " has-calendar-highlight" : ""}${themedDay ? " theme-holiday-day" : ""}${key === todayKey ? " today" : ""}${key === selectedKey ? " selected" : ""}${day.getUTCMonth() !== focusDate.getUTCMonth() ? " outside" : ""}${(weekStartsOn === "sunday" ? index === 0 : index === 6) ? " sunday" : ""}`}
-                    key={key}
                     style={{ gridColumn: index + 1, gridRow: "1 / -1" }}
                     role="button"
                     tabIndex={0}
@@ -244,7 +258,7 @@ export function MonthView({
                         onDay(day);
                       }
                     }}
-                    aria-label={`${displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" }, "UTC")}${key === selectedKey ? ", selected" : ""}, ${count} events${dayHighlights.length ? `, ${dayHighlights.map((item) => item.label).join(", ")}` : ""}`}
+                    aria-label={`${dayLabel}${key === selectedKey ? ", selected" : ""}, ${count} events${dayHighlights.length ? `, ${dayHighlights.map((item) => item.label).join(", ")}` : ""}`}
                   >
                     <span className="day-number" aria-hidden="true">
                       {decoration && <span className="calendar-highlight-decoration">{decoration}</span>}
@@ -270,6 +284,21 @@ export function MonthView({
                       </span>
                     )}
                   </article>
+                  {onAddDay && (
+                    // A sibling of its day, never inside it: the day is
+                    // itself a button. Shown by CSS on hover or focus of
+                    // either (the "Desktop web" section of app/styles.css).
+                    <button
+                      type="button"
+                      className="calendar-day-add icon-button secondary"
+                      style={{ gridColumn: index + 1, gridRow: "1" }}
+                      onClick={() => onAddDay(day)}
+                      aria-label={`Add event on ${dayLabel}`}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                  </Fragment>
                 );
               })}
               {rows.filter((item) => item.row < visibleRowCap).map(({ event, start, end, row }) => {

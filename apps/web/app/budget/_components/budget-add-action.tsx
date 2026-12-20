@@ -96,7 +96,7 @@ export function BudgetAddAction({ homeId, onRefresh, onSpending, onIncome }: { h
   }
 
   return <>
-    {mode === "menu" && <BottomSheet title="What would you like to add?" onDismiss={close}>
+    {mode === "menu" && <BottomSheet size="compact" title="What would you like to add?" onDismiss={close}>
       <div className="budget-picker-list budget-add-picker-list">
         <button type="button" className="budget-picker-row" onClick={() => open("fixed")}><span className="budget-picker-icon"><WalletCards size={21} /></span><span className="budget-picker-copy"><strong>Fixed monthly cost</strong><small>Mortgage, broadband, subscriptions, etc.</small></span><ArrowRight size={19} aria-hidden="true" /></button>
         <button type="button" className="budget-picker-row" onClick={() => open("variable")}><span className="budget-picker-icon"><CircleDollarSign size={21} /></span><span className="budget-picker-copy"><strong>Variable budget</strong><small>Groceries, fuel, eating out, etc.</small></span><ArrowRight size={19} aria-hidden="true" /></button>
@@ -105,6 +105,7 @@ export function BudgetAddAction({ homeId, onRefresh, onSpending, onIncome }: { h
       </div>
     </BottomSheet>}
     {(mode === "fixed" || mode === "variable") && <FormSheet
+      size="standard"
       title={mode === "fixed" ? "Add fixed cost" : "Add variable budget"}
       onDismiss={close}
       busy={saving}

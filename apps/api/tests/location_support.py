@@ -72,7 +72,11 @@ async def set_platform(*, feature: bool, photon_enabled: bool = True, **values: 
             .where(FeatureFlag.key == FeatureKey.location_search)
             .values(enabled=feature)
         )
-        await db.execute(delete(PlatformSetting).where(PlatformSetting.key == "location_services"))
+        await db.execute(
+            delete(PlatformSetting).where(
+                PlatformSetting.key.in_(("location_services", "location_services_extensions"))
+            )
+        )
         db.add(
             PlatformSetting(
                 key="location_services",
@@ -96,7 +100,11 @@ async def reset_platform() -> None:
             .where(FeatureFlag.key == FeatureKey.location_search)
             .values(enabled=False)
         )
-        await db.execute(delete(PlatformSetting).where(PlatformSetting.key == "location_services"))
+        await db.execute(
+            delete(PlatformSetting).where(
+                PlatformSetting.key.in_(("location_services", "location_services_extensions"))
+            )
+        )
         await db.execute(
             delete(FeatureOverride).where(FeatureOverride.feature_key == FeatureKey.location_search)
         )
@@ -125,11 +133,16 @@ def fake_search(
     results: list[photon.PhotonResult] | None = None,
     failure: photon.FailureCategory | None = None,
     calls: list[str] | None = None,
+    params: list[dict[str, Any]] | None = None,
 ) -> Callable[..., Any]:
-    async def search(client, base_url, query, *, limit, timeout_seconds):  # type: ignore[no-untyped-def]
+    async def search(  # type: ignore[no-untyped-def]
+        client, base_url, query, *, limit, timeout_seconds, country_code=None, lang=None
+    ):
         assert base_url == SYNTHETIC_PHOTON_URL
         if calls is not None:
             calls.append(query)
+        if params is not None:
+            params.append({"limit": limit, "country_code": country_code, "lang": lang})
         return photon.PhotonOutcome(list(results or [])[:limit], failure, 42)
 
     return search

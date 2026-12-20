@@ -64,6 +64,10 @@ export function inspectLayoutInPage(options = {}) {
     }
     return null;
   };
+  // A panel attached to a combobox (data-anchored-panel) covers the fields
+  // around it while it is open, by design. It may never cover its own input,
+  // and it must itself be whole: section 8 checks both.
+  const anchoredPanel = (element) => element?.closest?.("[data-anchored-panel]") ?? null;
   const describe = (element) => {
     if (!element || element.nodeType !== 1) return String(element);
     const classes = typeof element.className === "string" ? element.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
@@ -250,7 +254,7 @@ export function inspectLayoutInPage(options = {}) {
           else metrics.push({ kind: "input-adornment", element: describe(adornment), input: describe(input) });
           continue;
         }
-        if (floatingLayer(controls[index]) !== floatingLayer(controls[other])) {
+        if (floatingLayer(controls[index]) !== floatingLayer(controls[other]) || anchoredPanel(controls[index]) !== anchoredPanel(controls[other])) {
           advise("floating-overlap", controls[index], "A fixed/sticky control floats over this control at the current scroll position", { other: describe(controls[other]) });
         } else {
           add("control-overlap", controls[index], "Adjacent controls overlap", { other: describe(controls[other]) });
@@ -270,8 +274,12 @@ export function inspectLayoutInPage(options = {}) {
     if (sheetRect.top < -TOLERANCE || sheetRect.bottom > viewport.height + TOLERANCE) add("sheet-out-of-viewport", sheet, "Sheet extends beyond the viewport");
     if (footer && footer.getBoundingClientRect().bottom > viewport.height + TOLERANCE) add("sheet-footer-out-of-viewport", footer, "Sheet footer is outside the viewport");
     const dismissals = [...sheet.querySelectorAll("button")].filter((button) => visible(button) && (button.matches(".bottom-sheet-close") || /^(cancel|close)$/i.test(button.textContent.trim())));
-    if (!dismissals.length) add("no-dismissal-control", sheet, "Sheet has no visible close or cancel control");
-    for (const control of [close].filter(Boolean)) {
+    // While choosing a location on a phone in landscape with its keyboard
+    // open, the header and footer give way to the suggestions and return when
+    // the panel closes (location-panel-position.ts). The harness checks that.
+    const cramped = sheet.dataset.locationPanel === "cramped";
+    if (!dismissals.length && !cramped) add("no-dismissal-control", sheet, "Sheet has no visible close or cancel control");
+    for (const control of [close].filter((button) => button && !cramped)) {
       const rect = control.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
       if (!hit || (hit !== control && !control.contains(hit))) add("header-action-obscured", control, "Header close button is not the topmost element at its centre", { hit: describe(hit) });
@@ -284,12 +292,13 @@ export function inspectLayoutInPage(options = {}) {
     }
     if (checkReachability && content) {
       const originalScroll = content.scrollTop;
+      const panelScroll = [...content.querySelectorAll("[data-anchored-panel]")].map((panel) => [panel, panel.scrollTop]);
       const targets = [...content.querySelectorAll("button, a[href], input:not([type=hidden]), select, textarea")].filter(visible);
       for (const target of targets) {
         target.scrollIntoView({ block: "nearest", inline: "nearest" });
         const rect = target.getBoundingClientRect();
         const contentRect = content.getBoundingClientRect();
-        const footerTop = footer ? footer.getBoundingClientRect().top : Infinity;
+        const footerTop = footer && !cramped ? footer.getBoundingClientRect().top : Infinity;
         const visibleBottom = Math.min(contentRect.bottom, footerTop, viewport.height);
         if (rect.top < contentRect.top - TOLERANCE || rect.bottom > visibleBottom + TOLERANCE) {
           add("control-not-fully-revealed", target, "Scrolling cannot reveal the whole control", { visibleTop: Math.round(contentRect.top), visibleBottom: Math.round(visibleBottom) });
@@ -298,6 +307,7 @@ export function inspectLayoutInPage(options = {}) {
         const points = [[rect.left + rect.width / 2, rect.top + rect.height / 2], [rect.left + 3, rect.bottom - 3], [rect.right - 3, rect.bottom - 3]];
         for (const [x, y] of points) {
           const hit = document.elementFromPoint(x, y);
+          if (anchoredPanel(hit) && anchoredPanel(hit) !== anchoredPanel(target)) continue;
           if (!hit || (hit !== target && !target.contains(hit) && !hit.contains(target) && hit.closest("label") !== target.closest("label"))) {
             add("control-obscured", target, "Another element covers part of this control after scrolling it into view", { hit: describe(hit), x: Math.round(x), y: Math.round(y) });
             break;
@@ -305,7 +315,31 @@ export function inspectLayoutInPage(options = {}) {
         }
       }
       content.scrollTop = originalScroll;
+      for (const [panel, top] of panelScroll) panel.scrollTop = top;
     }
+  }
+
+  // 8. Anchored panels: attached to their combobox without covering it, as
+  // wide as it, and clipped by nothing: not the sheet, its footer or the
+  // keyboard.
+  for (const panel of root.querySelectorAll("[data-anchored-panel]")) {
+    if (!visible(panel) || panel.classList.contains("visually-hidden")) continue;
+    const input = panel.parentElement.querySelector(":scope > [role=combobox]");
+    if (!input) {
+      add("anchored-panel", panel, "Anchored panel has no combobox beside it");
+      continue;
+    }
+    const rect = panel.getBoundingClientRect();
+    const field = input.getBoundingClientRect();
+    const painted = clippedRect(panel);
+    const gap = Math.max(rect.top - field.bottom, field.top - rect.bottom);
+    if (gap < 0) add("anchored-panel", panel, "Panel covers its own input");
+    if (gap > 12) add("anchored-panel", panel, "Panel is not attached to its input", { gap });
+    if (Math.abs(rect.left - field.left) > 1 || Math.abs(rect.right - field.right) > 1) add("anchored-panel", panel, "Panel is not as wide as its input");
+    const bottomEdge = Math.min(painted.bottom, viewport.height);
+    if (rect.top < painted.top - TOLERANCE || rect.bottom > bottomEdge + TOLERANCE) add("anchored-panel", panel, "Panel is cut off by the sheet, its footer or the keyboard");
+    if (field.top < clippedRect(input).top - TOLERANCE || field.bottom > Math.min(clippedRect(input).bottom, viewport.height) + TOLERANCE) add("anchored-panel", input, "Input is not fully visible while its panel is open");
+    metrics.push({ kind: "anchored-panel", placement: panel.dataset.placement ?? null, panel: box(rect), input: box(field) });
   }
 
   // Width metrics for form containers and controls, for the evidence report.

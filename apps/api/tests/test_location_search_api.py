@@ -116,6 +116,8 @@ async def test_no_results_and_short_queries_are_distinct_from_outages(
         "results": [],
         "attribution": empty.json()["attribution"],
         "retry_after": None,
+        "more_available": False,
+        "country": {"code": "GB", "name": "United Kingdom"},
     }
     short = await search(client, home_id, "ab")
     assert short.status_code == 422
@@ -229,7 +231,9 @@ async def test_a_new_photon_destination_starts_with_a_fresh_circuit(
     new one blocked."""
     destinations: list[str] = []
 
-    async def failing_then_working(client, base_url, query, *, limit, timeout_seconds):  # type: ignore[no-untyped-def]
+    async def failing_then_working(  # type: ignore[no-untyped-def]
+        client, base_url, query, *, limit, timeout_seconds, **_filters
+    ):
         destinations.append(base_url)
         if base_url.endswith(":2322"):
             return photon.PhotonOutcome([], "timeout", 42)

@@ -102,7 +102,12 @@ async def _register_and_login(client: AsyncClient, suffix: str) -> User:
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Signup Test", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Signup Test",
+            "password": PASSWORD,
+        },
     )
     assert register.status_code == 202
     async with SessionFactory() as db:
@@ -146,6 +151,7 @@ async def test_register_rejects_commercial_fields(client: AsyncClient) -> None:
         "POST",
         "/api/v1/auth/register",
         json={
+            "country_code": "GB",
             "email": f"inject-{suffix}@example.com",
             "display_name": "Injector",
             "password": PASSWORD,
@@ -246,12 +252,15 @@ async def test_invited_member_joins_existing_home_without_a_new_home_or_plan_cho
                 "display_name": "Invited Member",
                 "password": PASSWORD,
                 "invitation_token": raw_invitation,
+                "country_code": "IE",
             },
         )
         assert register.status_code == 202
         async with SessionFactory() as db:
             invitee = await db.scalar(select(User).where(User.email == invitee_email))
             assert invitee is not None
+            # The invitation path stores the optional Country or region too (§21.15).
+            assert invitee.country_code == "IE"
             token = await db.scalar(
                 select(ActionToken)
                 .where(

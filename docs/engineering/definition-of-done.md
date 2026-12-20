@@ -30,3 +30,7 @@ scaling, mobile/native bleed-over, desktop phone-width squeeze, keyboard/focus
 regression or safe-area/bottom-navigation overlap. Physical iPhone verification
 is required where the native shell can be affected. A wide-screen-only change
 must explicitly confirm that the protected mobile/native baseline is unchanged.
+
+Every consumer form, dialog, menu or picker in a sheet meets the mandatory
+[responsive sheet standard](frontend-standards.md#responsive-sheets), including
+its acceptance steps: audited states, unchanged phones, and real devices.

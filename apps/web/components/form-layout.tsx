@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, type FormEvent, type ReactNode, type Ref, type RefObject } from "react";
-import { BottomSheet } from "./bottom-sheet";
+import { BottomSheet, type SheetSize } from "./bottom-sheet";
 
 // Shared consumer form layout primitives. See docs/design/forms.md for when
 // to use each one. The containment rules live in app/styles.css under
@@ -89,21 +89,27 @@ export function FormSection({
  * container is too narrow for that, the row stacks to one column. This
  * responds to the space the row actually has (sheet, card, dialog or Duo
  * column), not to the viewport width.
+ *
+ * `whenRoomy` is for fields that stay one above the other on a phone, in either
+ * orientation: the row does nothing at all until its sheet is roomy
+ * (docs/design/responsive-forms.md). On a page it never does anything.
  */
 export function FormRow({
   children,
   columns = 2,
   minColumnWidth = "8.5rem",
+  whenRoomy = false,
   className,
 }: {
   children: ReactNode;
   columns?: 1 | 2 | 3;
   minColumnWidth?: string;
+  whenRoomy?: boolean;
   className?: string;
 }) {
   return (
     <div
-      className={`form-row${className ? ` ${className}` : ""}`}
+      className={`form-row${whenRoomy ? " form-row-roomy" : ""}${className ? ` ${className}` : ""}`}
       style={{ "--form-row-columns": columns, "--form-row-min": minColumnWidth } as React.CSSProperties}
     >
       {children}
@@ -171,6 +177,7 @@ export function FormSheet({
   cancelLabel = "Cancel",
   busy = false,
   fullHeight = false,
+  size,
   children,
 }: {
   title: string;
@@ -180,7 +187,9 @@ export function FormSheet({
   cancelLabel?: string;
   /** While busy, dismissal is ignored so an in-flight save is not orphaned. */
   busy?: boolean;
-  fullHeight?: boolean;
+  fullHeight?: boolean | "phone";
+  /** Chosen by what the form holds: docs/design/responsive-forms.md. */
+  size: SheetSize;
   children: ReactNode;
 }) {
   const dismiss = busy ? () => {} : onDismiss;
@@ -189,6 +198,7 @@ export function FormSheet({
       title={title}
       onDismiss={dismiss}
       fullHeight={fullHeight}
+      size={size}
       footer={
         <FormActions>
           {primaryAction}

@@ -15,7 +15,8 @@ import type {
 } from "@mykhaya/shared-types";
 import { api } from "@mykhaya/api-client";
 import { AppShellContent } from "@/components/app-shell";
-import { Avatar } from "@/components/avatar";
+import { Avatar, memberColour } from "@/components/avatar";
+import { useWideDesktopShellActive } from "@/components/use-desktop-shell";
 import { participantsForEvent } from "@/components/avatar-stack-logic";
 import { fetchVisibleEventsInRange } from "../calendar/visible-events";
 import { FamilyChatPreview } from "@/components/family-chat-preview";
@@ -152,6 +153,9 @@ export default function Family() {
   const [birthdays, setBirthdays] = useState<BirthdayEntry[]>([]);
   const [error, setError] = useState("");
   const [familyAccess, setFamilyAccess] = useState<boolean | null>(null);
+  // The browser's desktop layer (1280px and wider): the member cards lead as
+  // a grid with an Invite tile, as in the desktop mockup, from the same data.
+  const desktopLayer = useWideDesktopShellActive();
 
   useEffect(() => {
     if (!activeHomeId) return;
@@ -314,6 +318,11 @@ export default function Family() {
             <h1>Family</h1>
             <p className="muted">What&rsquo;s happening with your people</p>
           </div>
+          {desktopLayer && (
+            <Link className="button family-desk-invite" href="/settings/members">
+              <UserPlus size={16} aria-hidden="true" /> Invite family
+            </Link>
+          )}
           <img
             className="module-hero-art family-module-art"
             src="/images/family_home_together_badge.png"
@@ -458,10 +467,23 @@ export default function Family() {
                         <strong>{member.display_name}</strong>
                         <span className="role-badge">{relationshipStatusLabel[member.relationship]}</span>
                       </span>
+                      {desktopLayer ? (
+                        <>
+                          <span className="family-everyone-counts">
+                            <span><strong>{eventsForMember}</strong> event{eventsForMember === 1 ? "" : "s"} this week</span>
+                            <span><strong>{remindersForMember}</strong> reminder{remindersForMember === 1 ? "" : "s"} due</span>
+                          </span>
+                          <span className="family-everyone-colour">
+                            <span className="family-everyone-swatch" style={{ background: memberColour(member.user_id, member.colour) }} aria-hidden="true" />
+                            Member colour
+                          </span>
+                        </>
+                      ) : (
                       <span className="family-everyone-summary">
                         {eventsForMember} event{eventsForMember === 1 ? "" : "s"} · {remindersForMember} reminder
                         {remindersForMember === 1 ? "" : "s"}
                       </span>
+                      )}
                       <span className="family-everyone-view">
                         Manage member
                         <ChevronRight size={14} aria-hidden="true" />
@@ -469,6 +491,12 @@ export default function Family() {
                     </Link>
                   );
                 })}
+                {desktopLayer && (
+                  <Link className="family-everyone-invite" href="/settings/members">
+                    <UserPlus size={22} aria-hidden="true" />
+                    Invite someone
+                  </Link>
+                )}
               </div>
             </section>
           )}

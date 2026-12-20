@@ -4055,7 +4055,9 @@ html.native-shell .home-section-overlap {
     align-items: flex-start;
     background: transparent;
     justify-content: flex-end;
-    padding: calc(var(--app-header-height) + 0.5rem) 1rem 1rem;
+    /* Out of the side safe areas, as every other sheet is: the iPhone Duo draws
+       its status column inside the right one, over the tray's close button. */
+    padding: calc(var(--app-header-height) + 0.5rem) max(1rem, var(--safe-right)) 1rem max(1rem, var(--safe-left));
   }
   .sheet-backdrop:has(.notification-tray) .bottom-sheet {
     border-radius: var(--radius-card);
@@ -5428,6 +5430,20 @@ body.sheet-open {
 .bottom-sheet.full-height {
   height: min(94dvh, 900px);
 }
+/* A sheet that holds a form, and any sheet with a size (below), is drawn at the
+   text sizes set here, so pressing Edit does not change them. Without this
+   a web view may enlarge the wider blocks by itself: on the iPhone Duo's inner
+   screen full-width labels were drawn at 20px and narrow ones at 13.2px
+   (docs/design/responsive-forms.md). Inherited by everything in the sheet,
+   suggestions and pickers included. Use 100%, never `none`: 100% refuses only
+   the automatic enlargement and keeps the person's own text size and zoom.
+   iPhone and iPad only know the -webkit- property, which the build's
+   Autoprefixer would otherwise remove as out of date. */
+.bottom-sheet:is([data-size], :has(.form-layout)) {
+  /* autoprefixer: ignore next */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 /* Short screens: a phone in landscape (the same 520px boundary as the
    short-screen shell rules; the Duo, tablets and desktop are taller). The
    portrait allowances above stacked up there: the 88dvh cap left a gap above
@@ -5556,6 +5572,7 @@ body.sheet-open {
    small checkbox. */
 .member-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .member-row {
   align-items: center;
@@ -5568,12 +5585,12 @@ body.sheet-open {
 .member-list .member-row:last-child {
   border-bottom: 0;
 }
+/* A long name wraps rather than being cut off, and the row grows with it. */
 .member-row-name {
   flex: 1;
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* Rounded-square tick control, styled from a native checkbox (kept fully
    functional/accessible underneath) rather than a large default checkbox —
@@ -5883,6 +5900,8 @@ body.sheet-open {
 .event-view {
   display: grid;
   gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
 }
 .event-view-when strong {
   display: block;
@@ -5972,7 +5991,7 @@ body.sheet-open {
   pointer-events: none;
   position: absolute;
 }
-.location-field-input input {
+.location-field-input > input {
   /* Same weight as every other shared form field (.form-field > input).
      Deliberately no text size here: the mobile 16px anti-zoom rule must keep
      applying (styles-location-input-zoom.test.ts). */
@@ -5981,10 +6000,75 @@ body.sheet-open {
   padding-left: 2.4rem;
   width: 100%;
 }
+/* "Hide" sits inside the input's right edge while suggestions are open. */
+.location-field-hide {
+  font-size: var(--font-small);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.75rem;
+  position: absolute;
+  right: 2px;
+}
+.location-field-input:has(> .location-field-hide) > input {
+  padding-right: 4.5rem;
+}
+/* The suggestions float beside the input, attached to it and as wide as it
+   (§21.18). location-panel-position.ts sets data-placement and max-height
+   from the room left above the footer and the on-screen keyboard. */
 .location-field-search {
+  --location-panel-gap: 6px;
+  /* A soft edge wherever there is more to scroll to (phones hide the
+     scrollbar): the first two layers move with the content and cover the
+     fixed shadows at the very top and bottom. */
+  background:
+    linear-gradient(var(--colour-white) 40%, transparent) top / 100% 2rem no-repeat local,
+    linear-gradient(transparent, var(--colour-white) 60%) bottom / 100% 2rem no-repeat local,
+    linear-gradient(rgb(35 48 40 / 14%), transparent) top / 100% 0.7rem no-repeat scroll,
+    linear-gradient(transparent, rgb(35 48 40 / 14%)) bottom / 100% 0.7rem no-repeat scroll,
+    var(--colour-white);
+  border: 1px solid var(--colour-line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-raised);
   display: grid;
-  gap: 0.4rem;
-  min-width: 0;
+  gap: 0.25rem;
+  grid-template-columns: minmax(0, 1fr);
+  left: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem;
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--location-panel-gap));
+  z-index: 5;
+}
+.location-field-search[data-placement="above"] {
+  bottom: calc(100% + var(--location-panel-gap));
+  top: auto;
+}
+.location-field-search > :not(ul, button) {
+  margin-inline: 0.5rem;
+}
+/* Reached by Tab, a button and its focus outline stop clear of the edge. */
+.location-field-search .location-field-action {
+  scroll-margin-block: 0.35rem;
+}
+/* The panel is the only thing that scrolls, and the country list follows its
+   input directly, so a choice shows even in a short panel. */
+.location-field-search .country-picker-options {
+  box-shadow: none;
+  max-height: none;
+}
+.location-field-search .country-picker .form-field-hint {
+  order: 1;
+}
+/* Owner-approved exception for the Calendar location suggestions only
+   (location-services.md §21.18). On a phone in landscape with its keyboard
+   open, the sheet's body is shorter than one field, so the header and footer
+   give way while the panel is open and return when it closes or there is
+   room. Set only by location-panel-position.ts; no other sheet can match
+   (styles-location-panel-scope.test.ts). */
+.bottom-sheet[data-location-panel="cramped"] > :is(.sheet-handle, header, .sheet-footer) {
+  display: none;
 }
 .location-field-note,
 .location-field-status {
@@ -5993,24 +6077,37 @@ body.sheet-open {
   line-height: 1.45;
   margin: 0;
 }
-.location-field-results {
-  border-radius: 14px;
-  box-shadow: 0 6px 18px rgb(31 41 51 / 10%);
-  display: grid;
+/* Compact rows (§21.21): the icon and the second line say where a suggestion
+   comes from, so no room goes on headings. Spacing only: text keeps the
+   shared sizes, a row is never under 44px, and it grows with its text. */
+.location-field-results,
+.location-field-results ul {
   list-style: none;
   margin: 0;
   min-width: 0;
-  padding: 0.25rem;
+  padding: 0;
 }
 .location-field-result {
-  border-radius: 10px;
+  align-items: start;
+  border-top: 1px solid var(--colour-line);
   cursor: pointer;
   display: grid;
-  gap: 0.15rem;
+  gap: 0.5rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  line-height: 1.25;
   min-height: 44px;
-  min-width: 0;
   overflow-wrap: anywhere;
-  padding: 0.55rem 0.75rem;
+  padding: 0.25rem 0.5rem;
+}
+.location-field-results > :first-child .location-field-result:first-child {
+  border-top: 0;
+}
+.location-field-result svg {
+  color: var(--colour-muted);
+  margin-top: 0.1rem;
+}
+.location-field-result :is(strong, span) {
+  display: block;
 }
 .location-field-result span {
   color: var(--colour-muted);
@@ -6022,6 +6119,20 @@ body.sheet-open {
 }
 .location-field-approximate {
   font-style: italic;
+}
+.location-field-country {
+  align-items: center;
+  color: var(--colour-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--font-small);
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+}
+.location-field-country > span {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
 }
 .location-field-place {
   background: var(--colour-sage-soft);
@@ -6052,6 +6163,76 @@ body.sheet-open {
   gap: 0.35rem;
   justify-self: start;
   min-height: 44px;
+}
+/* One-time Home reminder to add a Country or region (§21.17). Base rules
+   only; wraps at every width. */
+.country-reminder {
+  display: grid;
+  gap: 0.75rem;
+}
+.country-reminder-copy h2 {
+  align-items: center;
+  display: flex;
+  gap: 0.45rem;
+  margin: 0 0 0.25rem;
+}
+.country-reminder-copy p {
+  margin: 0;
+}
+.country-reminder-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.country-reminder-actions .button,
+.country-reminder-actions button {
+  min-height: 44px;
+}
+/* Country or region picker (components/country-picker.tsx; Location Services
+   §21.15). The field itself uses the shared .form-field rules; only the inline
+   list is styled here. Base rules only, tokens only, no breakpoints. No text
+   size on the input, so the shared 16px anti-zoom rules keep applying. */
+.country-picker input {
+  font-weight: 700;
+  min-width: 0;
+  width: 100%;
+}
+.country-picker-options {
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgb(31 41 51 / 10%);
+  display: grid;
+  list-style: none;
+  margin: 0;
+  max-height: 15rem;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+}
+.country-picker-option,
+.country-picker-empty {
+  align-items: center;
+  border-radius: 10px;
+  display: flex;
+  min-height: 44px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.45rem 0.75rem;
+}
+.country-picker-option {
+  cursor: pointer;
+}
+.country-picker-option.none,
+.country-picker-empty {
+  color: var(--colour-muted);
+}
+.country-picker-option[aria-selected="true"] {
+  font-weight: 700;
+}
+.country-picker-option.active,
+.country-picker-option:hover {
+  background: var(--colour-sage-soft);
 }
 .event-view-people {
   display: grid;
@@ -6195,9 +6376,137 @@ body.sheet-open {
   line-height: 1.45;
   margin: 0;
 }
+/* Inert until its sheet is roomy (below): its fields are laid out as if the row
+   were not there. */
+.form-row-roomy {
+  display: contents;
+}
+/* Its fields can all be hidden (an event shared from another Home). */
+.form-row-roomy:empty {
+  display: none;
+}
 /* Form actions outside a sheet footer sit after the fields. */
 .form-layout > .form-actions {
   margin-top: 0.25rem;
+}
+
+/* Sheet sizes: BottomSheet's `size`, docs/design/responsive-forms.md. A sheet
+   without one matches nothing here.
+
+   The media query leaves out a phone on its side, which is as wide as a small
+   tablet but shorter than 521px in both the window and the screen. Asking the
+   screen too keeps a tablet's form as it is when its keyboard shortens the
+   window (Android).
+
+   Inside it, only the sheet's own width decides. `roomy` needs 40rem, and 66ch
+   so that enlarged text, which widens `ch` but not always `rem`, returns the
+   form to one column. */
+.bottom-sheet[data-size] {
+  container: form-sheet / inline-size;
+}
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  .bottom-sheet[data-size="compact"] {
+    max-width: 30rem;
+  }
+  .bottom-sheet[data-size="standard"] {
+    max-width: 44rem;
+  }
+  .bottom-sheet[data-size="wide"] {
+    max-width: 68rem;
+  }
+  /* fullHeight="phone": content decides, up to the usual maximum. */
+  @media (min-width: 760px) {
+    .bottom-sheet.full-height-phone {
+      height: auto;
+    }
+  }
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    .bottom-sheet[data-size] > header h2 {
+      font-size: 1.2rem;
+    }
+    /* One gap for every row that is not inside another, so that their columns
+       line up down the form. */
+    .form-row-roomy {
+      display: grid;
+    }
+    .form-row-roomy,
+    :is(.form-layout, .form-section-body) > .form-row {
+      --form-row-gap: 1.25rem;
+      row-gap: 0.75rem;
+    }
+    /* Whole sections beside each other, or one above the other as in a form. */
+    .form-layout > .form-row-sections {
+      row-gap: 1rem;
+    }
+    /* Two people per row, at the smallest comfortable touch height. */
+    .member-list {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .member-row {
+      min-height: 46px;
+    }
+    .member-list .member-row:nth-last-child(2):nth-child(odd) {
+      border-bottom: 0;
+    }
+    /* Save and Cancel keep their order and end at the same edge as the form. */
+    .sheet-footer .sheet-actions {
+      justify-content: flex-end;
+    }
+    .sheet-footer .sheet-actions > button {
+      flex: 0 1 14rem;
+    }
+  }
+}
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    /* An event's details: short facts beside each other, and two people per row;
+       the date, place, notes and history keep the full width. */
+    .event-view {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .event-view > :is(.event-view-when, .event-view-full, .event-history, .event-view-actions) {
+      grid-column: 1 / -1;
+    }
+    .event-view > .event-view-section {
+      align-content: start;
+    }
+    .event-view-section > p {
+      margin: 0;
+    }
+    .event-view-people {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .event-view-notes {
+      max-width: 75ch;
+    }
+    .event-history {
+      column-gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .event-history > .eyebrow {
+      grid-column: 1 / -1;
+    }
+  }
+}
+/* With a mouse and room around it, a sized sheet is a centred dialog. */
+@media (min-width: 760px) and (hover: hover) and (pointer: fine) {
+  .sheet-backdrop:has(> .bottom-sheet[data-size]) {
+    align-items: center;
+    padding-bottom: 1rem;
+  }
+  .bottom-sheet[data-size] {
+    border-radius: 1.1rem;
+    box-shadow: 0 18px 60px rgb(23 33 43 / 24%);
+  }
+  .bottom-sheet[data-size] > .sheet-handle {
+    display: none;
+  }
+  .bottom-sheet[data-size] > header {
+    padding-top: 0.8rem;
+  }
 }
 
 /* Calendar event editor (EventForm in app/calendar/page.tsx), built on the
@@ -6209,6 +6518,18 @@ body.sheet-open {
   font-weight: 600;
   justify-content: space-between;
   min-height: 44px;
+}
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    /* The switch stays beside its label, and the button is as wide as its text. */
+    .calendar-event-all-day {
+      gap: 0.75rem;
+      justify-content: flex-start;
+    }
+    .calendar-event-multi-day {
+      justify-self: start;
+    }
+  }
 }
 .calendar-event-advanced-icon {
   align-items: center;
@@ -8045,19 +8366,23 @@ button.danger,
 
    Top to bottom: the system status indicator (iOS draws it; the column only
    clears it), one upper group (the notifications/profile pill, or the
-   page's tools: Calendar on the outer screen), floating Add buttons, and the
-   navigation rail anchored to the bottom. Every element shares
-   --native-rail-centre and is positioned only from these variables; the
-   upper group is capped so it always keeps --native-rail-gap above the
-   rail. Page content clears the column by the same gap. */
+   page's tools: Calendar on the outer screen), the page actions (Back, Add:
+   ConsumerActionDock), and the navigation rail anchored to the bottom. Every
+   element shares --native-rail-centre and is positioned only from these
+   variables. The page actions keep --native-rail-gap above the rail; the
+   upper group is capped so it keeps the same gap above the page actions
+   (or above the rail when there are none), and scrolls when that leaves it
+   too little room. Page content clears the column by the same gap. */
 .app-shell.native-shell-app.native-right-column {
   /* Room for the Calendar label (the widest, in SF Pro) and its active
      background without either touching the rail's rounded edge. */
   --native-rail-width: 4.25rem;
   --native-rail-gap: 12px;
   /* How far down the status indicator reaches: ~106pt on the unfolded Duo
-     (measured on device). */
-  --native-status-clearance: 8rem;
+     (measured on device). In px: the indicator is drawn by iOS and does not
+     grow with the app's text size, so larger text must not push the column
+     down. */
+  --native-status-clearance: 120px;
   /* The status indicator's centre, taken as the middle of the right
      safe-area inset (the only native signal for where iOS draws it). The
      one value to correct if device screenshots show otherwise. */
@@ -8073,17 +8398,33 @@ button.danger,
      is the rail's measured height (AppShell); the fallback is four 56px
      destinations, gaps, padding and border. */
   --native-dock-top: calc(var(--native-dock-bottom) + var(--native-dock-height, calc(4 * 56px + 1.4rem + 2px)));
+  /* The page actions: the 44px touch-target minimum every button keeps, as
+     a fixed size so the room they take never depends on the upper group's
+     (which is sized from what they leave). */
+  --native-action-size: 44px;
+  --native-action-gap: 0.5rem;
+  /* The room the page actions take above the rail, gap included: none, one
+     or two actions, set from the actions ConsumerActionDock renders, so it
+     follows them as pages register and withdraw actions. */
+  --native-action-reserve: 0px;
   /* The most the upper group may take. */
-  --native-upper-max: calc(100dvh - var(--native-rail-top) - var(--native-dock-top) - var(--native-rail-gap));
+  --native-upper-max: calc(100dvh - var(--native-rail-top) - var(--native-dock-top) - var(--native-rail-gap) - var(--native-action-reserve));
+}
+.app-shell.native-shell-app.native-right-column:has(> .consumer-action-dock > .consumer-action) {
+  --native-action-reserve: calc(var(--native-action-size) + var(--native-rail-gap));
+}
+.app-shell.native-shell-app.native-right-column:has(> .consumer-action-dock > .consumer-action + .consumer-action) {
+  --native-action-reserve: calc(2 * var(--native-action-size) + var(--native-action-gap) + var(--native-rail-gap));
 }
 .app-shell.native-shell-app.native-right-column.native-compact-rail {
   --native-rail-width: 4rem;
   /* The outer screen's status indicator reaches ~165pt (measured on
-     device); this is ~184pt. */
-  --native-status-clearance: 12.25rem;
-  /* Calendar's five tools share what the upper group may take, between
-     36px and their usual 40px (pill padding, border and gaps aside). */
-  --native-tool-size: clamp(36px, calc((var(--native-upper-max) - 0.75rem - 2px - 8px) / 5), 40px);
+     device); this is 184pt. */
+  --native-status-clearance: 184px;
+  /* Calendar's four tools (its Add is the page action below them) share
+     what the upper group may take, between 36px and their usual 40px (pill
+     padding, border and three 2px gaps aside). */
+  --native-tool-size: clamp(36px, calc((var(--native-upper-max) - 0.75rem - 2px - 6px) / 4), 40px);
 }
 .app-shell.native-shell-app.native-right-column .app-header-actions {
   max-height: var(--native-upper-max);
@@ -8091,6 +8432,9 @@ button.danger,
 }
 .app-shell.native-shell-app.native-right-column.native-compact-rail .calendar-page .calendar-month-row-actions {
   max-height: var(--native-upper-max);
+  /* At least one tool stays in view, the rest a scroll away, however
+     little room large text leaves. */
+  min-height: calc(var(--native-tool-size) + 0.75rem + 2px);
   overflow-y: auto;
   right: var(--native-rail-inset);
   top: var(--native-rail-top);
@@ -9456,6 +9800,11 @@ select.plan-meal-field-input {
   display: grid;
   gap: 0.3rem;
 }
+/* Laid out as if they were not there until the sheet is roomy. */
+.meal-view-columns,
+.meal-view-column {
+  display: contents;
+}
 .meal-ingredient-view-list {
   color: var(--colour-slate);
   display: grid;
@@ -9467,6 +9816,30 @@ select.plan-meal-field-input {
 .meal-instructions {
   line-height: 1.6;
   white-space: pre-wrap;
+}
+@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {
+  @container form-sheet (min-width: 40rem) and (min-width: 66ch) {
+    /* Saved meals: ingredient cards two to a row, and a recipe read with its
+       ingredients beside its method. */
+    .meal-ingredient-list {
+      align-items: start;
+      gap: 0.75rem 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .meal-view-columns {
+      display: grid;
+      gap: 0.75rem 1.25rem;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    }
+    .meal-view-column {
+      align-content: start;
+      display: grid;
+      gap: 0.75rem;
+    }
+    .meal-view-column > p {
+      margin: 0;
+    }
+  }
 }
 .meal-today-list {
   display: grid;
@@ -11660,7 +12033,7 @@ html.native-shell .app-shell.native-shell-app:not(.native-wide-viewport, .native
   bottom: calc(var(--native-dock-top) + var(--native-rail-gap));
   flex-direction: column-reverse;
   justify-content: flex-start;
-  gap: 0.5rem;
+  gap: var(--native-action-gap);
   left: auto;
   right: var(--native-rail-inset);
   width: var(--native-rail-width);
@@ -11672,10 +12045,13 @@ html.native-shell .app-shell.native-shell-app:not(.native-wide-viewport, .native
 .app-shell.native-right-column .consumer-action-dock > .consumer-primary-action {
   margin-left: 0;
 }
+/* A fixed size the upper group's room is reserved from: see
+   --native-action-reserve. */
 .app-shell.native-right-column .consumer-action {
-  height: var(--native-tool-size, 40px);
-  min-width: var(--native-tool-size, 40px);
-  width: var(--native-tool-size, 40px);
+  height: var(--native-action-size);
+  min-height: var(--native-action-size);
+  min-width: var(--native-action-size);
+  width: var(--native-action-size);
 }
 .app-shell.native-right-column .consumer-action span {
   clip: rect(0 0 0 0);
@@ -14944,3 +15320,1093 @@ a.family-feed-row {
     width: auto;
   }
 }
+
+/* === Desktop web (>=1280px, browser only) ===================================
+   The desktop layer of the consumer browser shell: the 248px left rail with
+   the Around the house group (the dock is hidden here because the rail
+   presents its shortcuts), the header Add menu, and the wide page
+   compositions. Every rule in this section sits inside
+   @media (min-width: 1280px) AND is scoped under
+   .app-shell:not(.native-shell-app), so phones, tablets from 760 to 1279px
+   and the native app at every size keep their released presentation
+   (styles-desktop-web.test.ts enforces both). Rules are only ever added
+   here; nothing above is edited for this layer. The JS side is
+   useWideDesktopShellActive() (components/use-desktop-shell.ts). */
+@media (min-width: 1280px) {
+  /* --- Shell: rail and header ---------------------------------------- */
+  .app-shell:not(.native-shell-app) {
+    padding-left: 248px;
+  }
+  .app-shell:not(.native-shell-app) .app-header {
+    margin-left: -248px;
+    padding-left: calc(248px + 2rem);
+    padding-right: 2rem;
+  }
+  /* The profile moves to the rail's member card. */
+  .app-shell:not(.native-shell-app) .app-header-avatar {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav {
+    gap: 1.4rem;
+    overflow-y: auto;
+    padding: 1.25rem 0.75rem 1rem;
+    width: 248px;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-links {
+    gap: 0.3rem;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-group {
+    display: grid;
+    gap: 0.3rem;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-group-label {
+    color: rgb(255 254 251 / 55%);
+    font-size: var(--font-micro);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    margin: 0;
+    padding: 0 0.75rem 0.2rem;
+    text-transform: uppercase;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-count {
+    background: rgb(255 254 251 / 16%);
+    border-radius: 999px;
+    font-size: var(--font-micro);
+    margin-left: auto;
+    padding: 0.05rem 0.5rem;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-link.active .desktop-nav-count {
+    background: rgb(255 254 251 / 24%);
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-lock {
+    display: inline-flex;
+    margin-left: auto;
+    opacity: 0.7;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-foot {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: auto;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-member {
+    align-items: center;
+    background: rgb(255 254 251 / 8%);
+    border-radius: 0.85rem;
+    color: var(--colour-white);
+    display: flex;
+    font-size: var(--font-small);
+    gap: 0.65rem;
+    justify-content: flex-start;
+    min-height: 52px;
+    padding: 0.6rem 0.65rem;
+    text-align: left;
+    width: 100%;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-member:hover,
+  .app-shell:not(.native-shell-app) .desktop-nav-member:focus-visible {
+    background: rgb(255 254 251 / 14%);
+    box-shadow: none;
+    transform: none;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-member-copy {
+    display: grid;
+    min-width: 0;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-member-copy :is(strong, small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app-shell:not(.native-shell-app) .desktop-nav-member-copy small {
+    font-size: var(--font-micro);
+    opacity: 0.7;
+  }
+
+  /* --- Header Add menu ------------------------------------------------- */
+  .app-shell:not(.native-shell-app) .header-add {
+    display: flex;
+  }
+  .app-shell:not(.native-shell-app) .header-add-button {
+    background: var(--colour-cream-light);
+    border-radius: 999px;
+    color: var(--colour-forest-dark);
+    gap: 0.4rem;
+    min-height: 40px;
+    padding: 0.45rem 1rem;
+  }
+  .app-shell:not(.native-shell-app) .header-add-menu {
+    background: var(--colour-white);
+    border: 1px solid var(--colour-line);
+    border-radius: 1rem;
+    box-shadow: var(--shadow-raised);
+    color: var(--colour-slate);
+    display: grid;
+    min-width: 230px;
+    padding: 0.4rem;
+    position: fixed;
+    z-index: 30;
+  }
+  .app-shell:not(.native-shell-app) .header-add-item {
+    align-items: center;
+    border-radius: var(--radius-small);
+    color: var(--colour-slate);
+    display: flex;
+    font-weight: 600;
+    gap: 0.6rem;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+  }
+  .app-shell:not(.native-shell-app) .header-add-item svg {
+    color: var(--colour-forest);
+  }
+  .app-shell:not(.native-shell-app) .header-add-item:hover,
+  .app-shell:not(.native-shell-app) .header-add-item:focus-visible {
+    background: var(--colour-sage-soft);
+  }
+  .app-shell:not(.native-shell-app) .header-add-lock {
+    display: inline-flex;
+    margin-left: auto;
+    opacity: 0.7;
+  }
+
+  /* --- Dock hand-off --------------------------------------------------- */
+  /* The rail presents Around the house here. The dock stays mounted (so
+     crossing 1280px never remounts anything) but is not shown; it then
+     measures 0, and the page no longer reserves its height. */
+  .app-shell:not(.native-shell-app) .around-house-dock {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app) .app-main {
+    padding-bottom: calc(4rem + var(--safe-bottom));
+  }
+
+  /* --- Nudges ------------------------------------------------------------ */
+  /* The header Add menu and the page's own Add controls (Nudges' Quick add;
+     Calendar's toolbar Add and the side panel's +) start everything here, so
+     the floating Add these pages register is not shown. On Calendar it would
+     also sit over the side panel. */
+  .app-shell:not(.native-shell-app):has(:is(.rr-layout, .calendar-desk-side)) > .consumer-action-dock .consumer-primary-action {
+    display: none;
+  }
+
+  /* --- Home ---------------------------------------------------------------
+     The hero runs full width with the glance tiles on its right; under it a
+     12-column grid overlaps the hero: Today (5) and This week (7), then
+     Nudges and Coming up (4 each, two rows tall) beside Today's meals and
+     Household lists stacked (4). Sections a Home does not have leave no
+     hole: the neighbours widen (:has rules below). The hero's content is
+     not centred with the grid: the greeting group keeps the module pages'
+     side padding from the rail, the tree and glance tiles the same padding
+     from the right edge, at every width. */
+  .app-shell:not(.native-shell-app) .home-hero {
+    column-gap: 2rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 1.75rem clamp(1.25rem, 4vw, 4rem) 5rem;
+  }
+  .app-shell:not(.native-shell-app) .home-hero > * {
+    grid-column: 1;
+  }
+  .app-shell:not(.native-shell-app) .home-hero > .home-hero-glance {
+    align-self: end;
+    display: flex;
+    gap: 0.75rem;
+    grid-column: 2;
+    grid-row: 1 / span 5;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .app-shell:not(.native-shell-app) .home-glance-tile {
+    background: rgb(255 254 251 / 12%);
+    border-radius: 1.1rem;
+    color: var(--colour-white);
+    display: grid;
+    gap: 0.1rem;
+    min-width: 150px;
+    padding: 0.8rem 1.1rem;
+  }
+  .app-shell:not(.native-shell-app) .home-glance-tile:hover,
+  .app-shell:not(.native-shell-app) .home-glance-tile:focus-visible {
+    background: rgb(255 254 251 / 18%);
+  }
+  .app-shell:not(.native-shell-app) .home-glance-tile svg {
+    opacity: 0.75;
+  }
+  .app-shell:not(.native-shell-app) .home-glance-tile strong {
+    font-size: 1.6rem;
+    line-height: 1.1;
+  }
+  .app-shell:not(.native-shell-app) .home-glance-tile span {
+    color: rgb(255 254 251 / 78%);
+    font-size: var(--font-small);
+  }
+  .app-shell:not(.native-shell-app) .home-page {
+    gap: 1.25rem;
+    grid-auto-flow: row dense;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    margin: -3rem auto 0;
+    max-width: 1680px;
+    padding: 0 clamp(1.5rem, 3vw, 3rem) 3rem;
+    position: relative;
+  }
+  .app-shell:not(.native-shell-app) .home-page > * {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .app-shell:not(.native-shell-app) .home-page > .home-section-overlap {
+    margin-top: 0;
+  }
+  .app-shell:not(.native-shell-app) .home-page > .home-today-card {
+    grid-column: span 5;
+    grid-row: auto;
+  }
+  .app-shell:not(.native-shell-app) .home-page > .home-this-week {
+    grid-column: span 7;
+  }
+  .app-shell:not(.native-shell-app) .home-page:not(:has(> .home-this-week)) > .home-today-card {
+    grid-column: 1 / -1;
+  }
+  .app-shell:not(.native-shell-app) .home-page > .home-todo-section {
+    align-self: stretch;
+    grid-column: 1 / span 4;
+    grid-row: span 2;
+  }
+  .app-shell:not(.native-shell-app) .home-page > .home-coming-up-card {
+    grid-column: 5 / span 4;
+    grid-row: span 2;
+  }
+  .app-shell:not(.native-shell-app) .home-page > :is(.home-meals-desk, .home-household-lists) {
+    grid-column: 9 / span 4;
+  }
+  .app-shell:not(.native-shell-app) .home-page:not(:has(> .home-todo-section)) > .home-coming-up-card {
+    grid-column: 1 / span 8;
+  }
+  .app-shell:not(.native-shell-app) .home-page:not(:has(> :is(.home-meals-desk, .home-household-lists))) > .home-todo-section {
+    grid-column: 1 / span 6;
+  }
+  .app-shell:not(.native-shell-app) .home-page:not(:has(> :is(.home-meals-desk, .home-household-lists))) > .home-coming-up-card {
+    grid-column: 7 / span 6;
+  }
+  .app-shell:not(.native-shell-app) .home-page:not(:has(> :is(.home-meals-desk, .home-household-lists))):not(:has(> .home-todo-section)) > .home-coming-up-card {
+    grid-column: 1 / -1;
+  }
+  /* Today's meals replaces the Meals card here (the same request). */
+  .app-shell:not(.native-shell-app) .home-page > .home-meals-card {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app) .home-card-icon {
+    align-items: center;
+    background: var(--colour-sage-soft);
+    border-radius: 0.65rem;
+    color: var(--colour-forest);
+    display: inline-flex;
+    flex: none;
+    height: 32px;
+    justify-content: center;
+    width: 32px;
+  }
+  .app-shell:not(.native-shell-app) .home-now-line {
+    align-items: center;
+    color: var(--colour-terracotta-ink);
+    display: flex;
+    font-size: var(--font-micro);
+    font-weight: 700;
+    gap: 0.5rem;
+    margin: 0.15rem 0;
+  }
+  .app-shell:not(.native-shell-app) .home-now-line::after {
+    background: var(--colour-terracotta);
+    border-radius: 2px;
+    content: "";
+    flex: 1;
+    height: 2px;
+  }
+  .app-shell:not(.native-shell-app) .home-week-strip {
+    display: grid;
+    gap: 0.6rem;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .app-shell:not(.native-shell-app) .home-week-day {
+    background: var(--colour-cream-light);
+    border: 1px solid var(--colour-line);
+    border-radius: 1rem;
+    color: var(--colour-slate);
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    height: 100%;
+    min-height: 170px;
+    padding: 0.65rem 0.65rem 0.75rem;
+  }
+  .app-shell:not(.native-shell-app) .home-week-day:hover,
+  .app-shell:not(.native-shell-app) .home-week-day:focus-visible {
+    border-color: var(--colour-sage);
+    box-shadow: var(--shadow-card);
+  }
+  .app-shell:not(.native-shell-app) .home-week-day.is-today {
+    background: var(--colour-white);
+    border-color: var(--colour-terracotta);
+    box-shadow: 0 0 0 1px var(--colour-terracotta);
+  }
+  /* Day name over its number: the same on every tile at every width (side
+     by side, a 1280px tile fits "TUE 15" but not "MON 14"). */
+  .app-shell:not(.native-shell-app) .home-week-day-head {
+    display: grid;
+    margin-bottom: 0.2rem;
+  }
+  .app-shell:not(.native-shell-app) .home-week-day-head span {
+    color: var(--colour-muted);
+    font-size: var(--font-micro);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .app-shell:not(.native-shell-app) .home-week-day-head strong {
+    font-size: 1.15rem;
+  }
+  .app-shell:not(.native-shell-app) .home-week-day.is-today .home-week-day-head strong {
+    color: var(--colour-terracotta-ink);
+  }
+  .app-shell:not(.native-shell-app) .home-week-event {
+    border-radius: 0.4rem;
+    color: var(--colour-white);
+    font-size: var(--font-micro);
+    font-weight: 600;
+    overflow: hidden;
+    padding: 0.12rem 0.4rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app-shell:not(.native-shell-app) .home-week-more {
+    color: var(--colour-muted);
+    font-size: var(--font-micro);
+    font-weight: 600;
+  }
+  .app-shell:not(.native-shell-app) :is(.home-list-rows, .home-meal-slots) {
+    display: grid;
+    gap: 0.4rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .app-shell:not(.native-shell-app) .home-list-row {
+    align-items: center;
+    background: var(--colour-cream-light);
+    border: 1px solid var(--colour-line);
+    border-radius: 0.85rem;
+    color: var(--colour-slate);
+    display: flex;
+    font-size: var(--font-small);
+    gap: 0.6rem;
+    min-height: 46px;
+    padding: 0.45rem 0.65rem;
+  }
+  .app-shell:not(.native-shell-app) .home-list-row:hover,
+  .app-shell:not(.native-shell-app) .home-list-row:focus-visible {
+    border-color: var(--colour-sage);
+  }
+  .app-shell:not(.native-shell-app) .home-list-row img {
+    border-radius: 0.5rem;
+    height: 28px;
+    width: 28px;
+  }
+  .app-shell:not(.native-shell-app) .home-list-row small {
+    color: var(--colour-muted);
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .app-shell:not(.native-shell-app) .home-meal-slot {
+    align-items: center;
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    padding: 0.3rem 0;
+  }
+  .app-shell:not(.native-shell-app) .home-meal-slot img {
+    border-radius: 0.75rem;
+    height: 44px;
+    object-fit: cover;
+    width: 44px;
+  }
+  .app-shell:not(.native-shell-app) .home-meal-slot-copy {
+    display: grid;
+    font-size: var(--font-small);
+  }
+  .app-shell:not(.native-shell-app) .home-meal-slot-copy small {
+    color: var(--colour-muted);
+  }
+  .app-shell:not(.native-shell-app) .home-meal-slot-add {
+    border-radius: 999px;
+    font-size: var(--font-small);
+    gap: 0.3rem;
+    min-height: 36px;
+    padding: 0.3rem 0.8rem;
+  }
+
+  /* --- Calendar -----------------------------------------------------------
+     The toolbar across the top; the grid (Month, or the Week/Day time grid)
+     beside a 360px side panel that stays in view while the page scrolls:
+     the selected event's details or the selected day, then Who and
+     Calendars. The grid takes focus for Left/Right (page.tsx, DeskGrid). */
+  .app-shell:not(.native-shell-app) .standard-page.calendar-page {
+    align-items: start;
+    column-gap: 1.25rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    max-width: 1680px;
+  }
+  .app-shell:not(.native-shell-app) .standard-page.calendar-page > * {
+    grid-column: 1;
+  }
+  .app-shell:not(.native-shell-app) .standard-page.calendar-page > :is(.calendar-toolbar-compact, .notice) {
+    grid-column: 1 / -1;
+  }
+  .app-shell:not(.native-shell-app) .standard-page.calendar-page > .calendar-desk-side {
+    align-self: start;
+    display: grid;
+    gap: 1.25rem;
+    grid-column: 2;
+    grid-row: 2 / span 30;
+    max-height: calc(100vh - 6.5rem);
+    overflow-y: auto;
+    position: sticky;
+    top: 5.5rem;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-card {
+    display: grid;
+    gap: 0.6rem;
+    padding: 16px 20px 20px;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-card-header {
+    align-items: flex-start;
+    display: flex;
+    gap: 0.75rem;
+    justify-content: space-between;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-card-header h2 {
+    font-size: var(--font-heading);
+    margin: 0;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-card-header .eyebrow {
+    margin: 0 0 0.15rem;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-filter {
+    border: 0;
+    display: grid;
+    gap: 0.15rem;
+    margin: 0 0 0.75rem;
+    min-width: 0;
+    padding: 0;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-filter legend {
+    font-size: var(--font-small);
+    font-weight: 700;
+    margin-bottom: 0.35rem;
+    padding: 0;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-filter-row {
+    align-items: center;
+    border-radius: 0.6rem;
+    cursor: pointer;
+    display: flex;
+    font-size: var(--font-small);
+    font-weight: 600;
+    gap: 0.6rem;
+    min-height: 36px;
+    padding: 0.2rem 0.25rem;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-filter-row:hover {
+    background: var(--colour-cream-light);
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-filter-row input {
+    accent-color: var(--colour-sage-dark);
+    height: 18px;
+    margin: 0;
+    min-height: 0;
+    width: 18px;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-filter-row small {
+    color: var(--colour-muted);
+    font-weight: 500;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-grid {
+    border-radius: var(--radius-card);
+    min-width: 0;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-grid:focus-visible {
+    outline: 3px solid var(--colour-mustard);
+    outline-offset: 4px;
+  }
+  .app-shell:not(.native-shell-app) .calendar-desk-grid .calendar-week {
+    min-height: 132px;
+  }
+  /* Each day's own Add, in its number row at the right: shown while the day
+     or the button is hovered or has keyboard focus. It stays a tab stop after
+     its day, because choosing the day selects it rather than adding. */
+  .app-shell:not(.native-shell-app) .calendar-day-add {
+    align-self: center;
+    height: 28px;
+    justify-self: end;
+    margin-right: 0.3rem;
+    min-height: 28px;
+    min-width: 28px;
+    opacity: 0;
+    padding: 0;
+    pointer-events: none;
+    position: relative;
+    width: 28px;
+    z-index: 2;
+  }
+  .app-shell:not(.native-shell-app) .calendar-day:is(:hover, :focus-visible) + .calendar-day-add,
+  .app-shell:not(.native-shell-app) .calendar-day-add:is(:hover, :focus-visible) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .app-shell:not(.native-shell-app) .time-grid {
+    background: var(--colour-white);
+    border: 1px solid var(--colour-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .app-shell:not(.native-shell-app) :is(.time-grid-head, .time-grid-all-day, .time-grid-body) {
+    display: grid;
+    grid-template-columns: 56px repeat(var(--time-grid-days), minmax(0, 1fr));
+  }
+  .app-shell:not(.native-shell-app) .time-grid-head {
+    background: var(--colour-cream-light);
+    border-bottom: 1px solid var(--colour-line);
+  }
+  .app-shell:not(.native-shell-app) .time-grid-day {
+    align-items: baseline;
+    background: none;
+    border-radius: 0;
+    color: var(--colour-muted);
+    display: flex;
+    font-size: var(--font-small);
+    gap: 0.35rem;
+    justify-content: flex-start;
+    min-height: 44px;
+    padding: 0.55rem 0.6rem;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-day strong {
+    color: var(--colour-slate);
+    font-size: 1.05rem;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-day:hover {
+    background: var(--colour-sage-soft);
+    box-shadow: none;
+    transform: none;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-day.is-today :is(span, strong) {
+    color: var(--colour-terracotta-ink);
+  }
+  .app-shell:not(.native-shell-app) .time-grid-day.is-selected {
+    box-shadow: inset 0 -3px 0 var(--colour-sage);
+  }
+  .app-shell:not(.native-shell-app) .time-grid-all-day {
+    border-bottom: 1px solid var(--colour-line);
+    grid-template-rows: repeat(var(--all-day-rows), 26px);
+    min-height: 34px;
+    padding: 4px 0;
+    row-gap: 3px;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-all-day-label {
+    color: var(--colour-muted);
+    font-size: var(--font-micro);
+    grid-column: 1;
+    grid-row: 1 / -1;
+    padding: 0.35rem 0.5rem;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-all-day-event {
+    border-radius: 0.4rem;
+    display: block;
+    font-size: var(--font-micro);
+    font-weight: 600;
+    margin: 0 3px;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 0.45rem;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-scroll {
+    max-height: max(420px, calc(100vh - 16rem));
+    overflow-y: auto;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-body {
+    position: relative;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-hours {
+    position: relative;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-hours span {
+    color: var(--colour-muted);
+    font-size: var(--font-micro);
+    position: absolute;
+    right: 0.5rem;
+    transform: translateY(-0.5em);
+  }
+  .app-shell:not(.native-shell-app) .time-grid-column {
+    background-image: linear-gradient(var(--colour-line) 1px, transparent 1px);
+    background-size: 100% 48px;
+    border-left: 1px solid var(--colour-line);
+    position: relative;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-column.is-today {
+    background-color: var(--colour-cream-light);
+  }
+  .app-shell:not(.native-shell-app) .time-grid-event {
+    border-radius: 0.55rem;
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0.25rem 0.45rem;
+    position: absolute;
+    text-align: left;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-event:hover {
+    box-shadow: var(--shadow-card);
+    transform: none;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-event :is(strong, small) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-event small {
+    font-weight: 500;
+    opacity: 0.9;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-now {
+    background: var(--colour-terracotta);
+    height: 2px;
+    left: 0;
+    position: absolute;
+    right: 0;
+    z-index: 2;
+  }
+  .app-shell:not(.native-shell-app) .time-grid-now::before {
+    background: var(--colour-terracotta);
+    border-radius: 50%;
+    content: "";
+    height: 10px;
+    left: -5px;
+    position: absolute;
+    top: -4px;
+    width: 10px;
+  }
+}
+/* Add event, with a mouse or trackpad only (a centred dialog there): People
+   in a column beside the fields. A touch screen keeps the released sheet and
+   its layout; the Edit form keeps its layout. CSS only: the form is the same
+   everywhere. */
+@media (min-width: 1280px) and (hover: hover) and (pointer: fine) {
+  .app-shell:not(.native-shell-app) #calendar-new-event-form {
+    align-items: start;
+    column-gap: 1.5rem;
+    grid-auto-flow: row dense;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  .app-shell:not(.native-shell-app) #calendar-new-event-form > * {
+    grid-column: 1;
+  }
+  .app-shell:not(.native-shell-app) #calendar-new-event-form > .form-row-sections {
+    display: contents;
+  }
+  .app-shell:not(.native-shell-app) #calendar-new-event-form > .form-row-sections > :first-child {
+    grid-column: 1;
+  }
+  /* People beside Title and When, so When follows Title directly. Every
+     other field stays in the left column, in its order: focus moves down the
+     left column, through People, then on down the left column. */
+  .app-shell:not(.native-shell-app) #calendar-new-event-form > .form-row-sections > :nth-child(2) {
+    grid-column: 2;
+    grid-row: span 2;
+  }
+  /* In the narrower left column a single day's date has its own row, and the
+     start and end times share the next. Starts and Ends keep sharing theirs. */
+  .app-shell:not(.native-shell-app) #calendar-new-event-form > .form-row-sections > :first-child .form-section-body > .form-row:not(:has(> .form-wide)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* --- Nudges (step 4): the side column at the mockup's 360px. */
+@media (min-width: 1280px) {
+  .app-shell:not(.native-shell-app) .rr-layout {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+}
+/* With a mouse or trackpad, a card's Edit and Delete sit at its right and
+   show while the card is hovered or anything in it has focus; they stay in
+   the tab order, so a keyboard reaches them. A touch screen keeps the
+   released strip along the bottom of the card. */
+@media (min-width: 1280px) and (hover: hover) and (pointer: fine) {
+  .app-shell:not(.native-shell-app) .rr-card {
+    align-items: center;
+    column-gap: 0.75rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .app-shell:not(.native-shell-app) .rr-card-actions {
+    border-top: 0;
+    margin-top: 0;
+    opacity: 0;
+    padding-top: 0;
+  }
+  .app-shell:not(.native-shell-app) .rr-card:is(:hover, :focus-within) .rr-card-actions {
+    opacity: 1;
+  }
+}
+/* --- Meal plans (step 4): the week as a grid of days and meals; the planner
+   is no longer held to 760px. From 1280 to 1439px the side column (Quick
+   add, Shopping list, Family favourites) sits below the week, its cards side
+   by side, so the seven days keep their width; from 1440px it is beside the
+   week at 360px (the block after this one). */
+@media (min-width: 1280px) {
+  .app-shell:not(.native-shell-app) .meal-plans-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-support {
+    align-items: start;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-favourites h2 {
+    font-size: var(--font-body);
+    margin: 0 0 0.6rem;
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-favourites ul {
+    display: grid;
+    gap: 0.4rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-favourite {
+    align-items: center;
+    background: var(--colour-cream-light);
+    border: 1px solid var(--colour-line);
+    border-radius: 0.75rem;
+    box-shadow: none;
+    color: var(--colour-slate);
+    display: flex;
+    gap: 0.5rem;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    text-align: left;
+    width: 100%;
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-favourite:hover {
+    border-color: var(--colour-sage-dark);
+    box-shadow: none;
+    transform: none;
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-favourite-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-main {
+    max-width: none;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid {
+    padding: 1.25rem;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-count {
+    color: var(--colour-muted);
+    font-size: var(--font-small);
+    margin: 0 0 0.75rem;
+    text-align: right;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-table {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-row {
+    align-items: stretch;
+    display: grid;
+    gap: 0.4rem;
+    grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-head > span {
+    color: var(--colour-muted);
+    font-size: var(--font-small);
+    font-weight: 600;
+    text-align: center;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-head > .is-today {
+    color: var(--colour-terracotta-ink);
+  }
+  /* The meal's picture over its name, so the seven days keep the width. */
+  .app-shell:not(.native-shell-app) .meal-week-grid-slot {
+    align-items: center;
+    color: var(--colour-slate);
+    display: flex;
+    flex-direction: column;
+    font-size: var(--font-small);
+    font-weight: 600;
+    gap: 0.25rem;
+    justify-content: center;
+    text-align: center;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-cell {
+    display: grid;
+    gap: 0.35rem;
+    min-height: 88px;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-add {
+    align-items: center;
+    background: var(--colour-cream-light);
+    border: 1px dashed var(--colour-line-strong);
+    border-radius: 0.75rem;
+    box-shadow: none;
+    color: var(--colour-muted);
+    display: flex;
+    flex-direction: column;
+    font-size: var(--font-small);
+    gap: 0.2rem;
+    justify-content: center;
+    min-height: 88px;
+    padding: 0.5rem;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-cell.is-today .meal-week-grid-add {
+    border-color: var(--colour-terracotta);
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-entry {
+    align-content: start;
+    background: var(--colour-white);
+    border: 1px solid var(--colour-line);
+    border-radius: 0.75rem;
+    box-shadow: none;
+    color: var(--colour-slate);
+    display: grid;
+    font-size: var(--font-small);
+    gap: 0.25rem;
+    min-height: 88px;
+    padding: 0.5rem;
+    text-align: left;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-entry > * {
+    min-width: 0;
+  }
+  /* A name wraps only at its spaces; a word too long for the cell ends in an
+     ellipsis (the full name is the button's title and accessible name). */
+  .app-shell:not(.native-shell-app) .meal-week-grid-entry :is(strong, small) {
+    hyphens: manual;
+    overflow: hidden;
+    overflow-wrap: normal;
+    text-overflow: ellipsis;
+    word-break: normal;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-entry strong {
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .app-shell:not(.native-shell-app) .meal-week-grid-entry small {
+    color: var(--colour-muted);
+  }
+  .app-shell:not(.native-shell-app) :is(.meal-week-grid-add, .meal-week-grid-entry):hover {
+    border-color: var(--colour-sage-dark);
+    box-shadow: none;
+    transform: none;
+  }
+}
+/* --- Lists and Wishlists (step 4): master-detail. The index in a 360px
+   column, the open list or wishlist beside it (useDeskSelection). Lists'
+   New list moves into the heading, so the floating Add, the side tools and
+   the hero art make way. */
+@media (min-width: 1280px) {
+  .app-shell:not(.native-shell-app) .standard-page.wishlists-page {
+    max-width: 1320px;
+    padding: 1.5rem clamp(1.25rem, 4vw, 4rem) 3rem;
+  }
+  .app-shell:not(.native-shell-app) .lists-page .module-hero-art,
+  .app-shell:not(.native-shell-app) .lists-page .lists-support {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app):has(.lists-page) > .consumer-action-dock .consumer-primary-action {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app) .lists-desk-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .app-shell:not(.native-shell-app) :is(.lists-layout, .wishlists-layout) {
+    align-items: start;
+    display: grid;
+    gap: 1.5rem;
+    grid-template-columns: 360px minmax(0, 1fr);
+  }
+  .app-shell:not(.native-shell-app) :is(.lists-page .lists-main, .wishlists-index) {
+    background: var(--colour-white);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    display: grid;
+    gap: 0.85rem;
+    padding: 1rem;
+  }
+  .app-shell:not(.native-shell-app) .lists-page .lists-grid,
+  .app-shell:not(.native-shell-app) .wishlists-index .wishlists-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell:not(.native-shell-app) :is(.lists-card, .wishlists-card) {
+    box-shadow: none;
+  }
+  .app-shell:not(.native-shell-app) :is(.lists-card, .wishlists-card).is-selected {
+    background: var(--colour-sage-soft);
+    border-color: var(--colour-sage);
+  }
+  .app-shell:not(.native-shell-app) .desk-detail-pane {
+    display: grid;
+    gap: 0.85rem;
+    min-width: 0;
+    padding: 1.25rem 1.5rem;
+  }
+  .app-shell:not(.native-shell-app) .desk-detail-pane > .page-heading {
+    margin: 0;
+  }
+  .app-shell:not(.native-shell-app) .desk-detail-pane h2 {
+    font-size: var(--font-display);
+    margin: 0;
+  }
+  .app-shell:not(.native-shell-app) .desk-detail-empty {
+    color: var(--colour-muted);
+    min-height: 160px;
+    place-items: center;
+  }
+}
+/* --- Meal plans from 1440px: the side column beside the week again. */
+@media (min-width: 1440px) {
+  .app-shell:not(.native-shell-app) .meal-plans-layout {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+  .app-shell:not(.native-shell-app) .meal-plans-support {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* --- Family (step 5): the member cards lead as a grid with an Invite tile
+   (desktop mockup); Today with the family and Our week sit side by side
+   below; the chat preview spans the width. The member strip, Quick add and
+   the art make way for the cards and the heading's Invite family. */
+@media (min-width: 1280px) {
+  .app-shell:not(.native-shell-app) .family-page :is(.family-module-art, .family-status-row, .family-support, .family-manage-link) {
+    display: none;
+  }
+  .app-shell:not(.native-shell-app) .family-desk-invite {
+    align-items: center;
+    display: inline-flex;
+    gap: 0.5rem;
+  }
+  .app-shell:not(.native-shell-app) .family-page .family-desktop-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell:not(.native-shell-app) .family-page .family-page-stack {
+    align-items: start;
+    gap: 1.25rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .app-shell:not(.native-shell-app) .family-page .family-page-stack > * {
+    grid-column: 1 / -1;
+  }
+  .app-shell:not(.native-shell-app) .family-page .family-page-stack > :is(.family-feed-card, .family-stats-card) {
+    align-self: stretch;
+    grid-column: auto;
+  }
+  .app-shell:not(.native-shell-app) .family-page-stack > section:has(> .family-everyone-grid) {
+    order: -1;
+  }
+  /* Named for assistive technology, but the cards speak for themselves. */
+  .app-shell:not(.native-shell-app) .family-page-stack > section:has(> .family-everyone-grid) > .section-heading {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-grid {
+    gap: 1.25rem;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-card {
+    gap: 0.65rem;
+    justify-items: start;
+    padding: 1.25rem 1.4rem;
+    text-align: left;
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-name {
+    justify-items: start;
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-name strong {
+    font-size: var(--font-title);
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-counts {
+    color: var(--colour-muted);
+    display: flex;
+    font-size: var(--font-small);
+    gap: 1.5rem;
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-counts strong {
+    color: var(--colour-slate);
+    display: block;
+    font-size: var(--font-heading);
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-colour {
+    align-items: center;
+    color: var(--colour-muted);
+    display: flex;
+    font-size: var(--font-small);
+    gap: 0.45rem;
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-swatch {
+    border-radius: 4px;
+    height: 14px;
+    width: 14px;
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-invite {
+    align-content: center;
+    border: 2px dashed var(--colour-line-strong);
+    border-radius: var(--radius-card);
+    color: var(--colour-slate);
+    display: grid;
+    font-weight: 600;
+    gap: 0.5rem;
+    justify-items: center;
+    min-height: 200px;
+  }
+  .app-shell:not(.native-shell-app) .family-everyone-invite:hover {
+    border-color: var(--colour-sage-dark);
+  }
+}
+/* --- Driveway, Budget and More (step 5): the desktop frame only. The same
+   1320px width and side padding as the other module pages, so their
+   headings line up; their content, actions and forms are unchanged.
+   Driveway keeps its own overview columns (from 1024px) and its narrow
+   nudge form; More lays its groups out in two columns. */
+@media (min-width: 1280px) {
+  .app-shell:not(.native-shell-app) .standard-page.drv-page:not(.drv-nudge-page),
+  .app-shell:not(.native-shell-app) .standard-page.budget-page,
+  .app-shell:not(.native-shell-app) .standard-page:has(> .more-groups) {
+    max-width: 1320px;
+    padding-left: clamp(1.25rem, 4vw, 4rem);
+    padding-right: clamp(1.25rem, 4vw, 4rem);
+  }
+  .app-shell:not(.native-shell-app) .more-groups {
+    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* === End of Desktop web (>=1280px, browser only) ======================== */

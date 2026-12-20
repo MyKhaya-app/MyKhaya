@@ -80,7 +80,7 @@ observation at all, the state is `unknown`.
 | DVLA Vehicle Enquiry | `provider.dvla.connectivity` | DNS/TLS to the configured DVLA endpoint | limited |
 | Apple Sign-In / Google Sign-In | `provider.apple.sign_in`, `provider.google.sign_in` | Fetch the public JWKS signing keys | limited (not a full sign-in) |
 | Location Services | `location.lookup` | Policy-aware effective search availability, derived from `location.photon`'s persisted state and the Location Services settings (no network I/O). Stale or unknown provider evidence is a monitor error, so the component goes stale and is shown Unknown, never Operational on old evidence. Severity `warning`: a confirmed outage is Partial Outage. | as the provider's |
-| (PCC only) | `location.photon` | One bounded search for a fixed public place over the existing private NetBird route, checking the returned place (not only HTTP 200). Credential-free, so the scheduler and PCC Run check (API process) use the same path. No customer search, no quota. Not mapped to any public service. | verified |
+| (PCC only) | `location.photon` | One bounded search for a fixed public place over the existing private NetBird route, checking the returned place (not only HTTP 200). Credential-free, so the scheduler and PCC Run check (API process) use the same path. No customer search, no quota. Not mapped to any public service. At most every 6 hours it also reads Photon's `/status` for the dataset date, stored as a PCC diagnostic. This never changes the check's result or the public page. | verified |
 | (internal) | `monitoring.runner` | Runner heartbeat age, observed by the worker | verified |
 
 Checks for integrations not configured or enabled in the environment report

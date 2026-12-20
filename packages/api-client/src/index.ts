@@ -246,6 +246,11 @@ export type PublicSignupState = {
   ios_app_url?: string | null;
   /** PCC "Android app link": any https URL, or null. */
   android_app_url?: string | null;
+  // Present (true) only on APIs that accept the optional registration
+  // country_code (Location Services §21.15); absent on older APIs.
+  country_preference_supported?: boolean;
+  // Present (true) on APIs that require the country at registration (§21.17).
+  country_preference_required?: boolean;
 };
 
 export type BetaInvitationState = {
@@ -621,7 +626,7 @@ export class MyKhayaClient {
     });
   appleRecoveryRegister = (
     transactionId: string,
-    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null },
+    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null; country_code?: string },
   ) =>
     this.request<BrowserAuthResult>("/auth/apple/recovery/register", {
       method: "POST",
@@ -640,7 +645,7 @@ export class MyKhayaClient {
     });
   googleRecoveryRegister = (
     transactionId: string,
-    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null },
+    body: { display_name?: string; legal_acceptances: SignupLegalAcceptanceItem[]; platform: LegalPlatform; beta?: boolean; beta_invitation_token?: string | null; country_code?: string },
   ) =>
     this.request<BrowserAuthResult>("/auth/google/recovery/register", {
       method: "POST",
@@ -761,6 +766,17 @@ export class MyKhayaClient {
       body: JSON.stringify({ code }),
     });
   removeTotp = () => this.request<void>("/auth/mfa/totp", { method: "DELETE" });
+  // Set, change or clear the signed-in person's Country or region preference
+  // (docs/architecture/location-services.md §21.15).
+  updateMyCountry = (
+    body: import("@mykhaya/shared-types").UserCountryPayload,
+  ) =>
+    this.request<User>("/users/me/country", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  dismissCountryReminder = () =>
+    this.request<User>("/users/me/country-reminder/dismiss", { method: "POST", body: "{}" });
   updateMyBirthday = (
     body: import("@mykhaya/shared-types").UserBirthdayPayload,
   ) =>
@@ -1267,11 +1283,47 @@ export class MyKhayaClient {
     this.request<import("@mykhaya/shared-types").LocationAvailability>(
       `/homes/${encodeURIComponent(homeId)}/calendar/locations/availability`,
     );
-  searchLocations = (homeId: string, query: string, init: { signal?: AbortSignal } = {}) =>
+  searchLocations = (
+    homeId: string,
+    query: string,
+    init: {
+      signal?: AbortSignal;
+      // Release B.1: sent only when not the defaults, so an older API that
+      // does not know these fields still accepts the request.
+      scope?: import("@mykhaya/shared-types").LocationSearchScope;
+      countryCode?: string | null;
+      expanded?: boolean;
+    } = {},
+  ) =>
     this.request<import("@mykhaya/shared-types").LocationSearchResponse>(
       `/homes/${encodeURIComponent(homeId)}/calendar/locations/search`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          query,
+          ...(init.scope && init.scope !== "preferred" ? { scope: init.scope } : {}),
+          ...(init.scope === "country" && init.countryCode ? { country_code: init.countryCode } : {}),
+          ...(init.expanded ? { expanded: true } : {}),
+        }),
+        signal: init.signal,
+      },
+    );
+  previousLocations = (homeId: string, query: string, init: { signal?: AbortSignal } = {}) =>
+    this.request<{ items: import("@mykhaya/shared-types").PreviousLocation[] }>(
+      `/homes/${encodeURIComponent(homeId)}/calendar/locations/previous`,
       { method: "POST", body: JSON.stringify({ query }), signal: init.signal },
     );
+  selectPreviousLocation = (
+    homeId: string,
+    body: { source_event_id: string; source_exception_id: string | null },
+  ) =>
+    this.request<{
+      reference: string;
+      place: import("@mykhaya/shared-types").LocationSnapshot;
+    }>(`/homes/${encodeURIComponent(homeId)}/calendar/locations/previous/select`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   createEvent = (
     homeId: string,
     body: import("@mykhaya/shared-types").EventPayload,

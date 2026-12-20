@@ -74,6 +74,20 @@ provider metadata is only an initial value and missing provider names never
 become a generic account name. Native registration repeats the current
 signup-policy check at final redemption before creating the user.
 
+Every new-account path (`/auth/register`, including Home invitations and the
+Founding Beta, Apple and Google web registration, and native provider
+redemption) **requires** a `country_code`: the person's Country or region
+preference, validated against the ISO dataset (D-24 as amended, Location
+Services §21.17). It is checked first, identically for every path, so it is
+never an account-discovery signal. A missing value is refused with a message
+that also tells a stale page to refresh. Nothing is preselected or inferred.
+It is set only when an account is created, never on an existing account.
+Managed children are exempt. `GET
+/public/signup-state` advertises `country_preference_supported: true`; the web
+offers and sends the field only when it does, so a newer frontend never sends
+it to an older API, which would refuse the unknown field. See
+[Location Services §21.15](location-services.md).
+
 Database ownership, provider-subject lookup, metadata refresh, linking,
 concurrency conflict handling and safe unlinking live in the provider-neutral
 `mykhaya.external_identities` service. Provider boundaries supply only a

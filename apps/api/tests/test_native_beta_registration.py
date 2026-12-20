@@ -153,6 +153,7 @@ async def register(client: AsyncClient, transaction_id: str, **extra: Any):
     return await client.post(
         "/api/v1/auth/mobile/external/recovery/register",
         json={
+            "country_code": "GB",
             "transaction_id": transaction_id,
             "display_name": "Native Beta Person",
             "legal_acceptances": [],
@@ -583,6 +584,7 @@ async def test_apple_native_callback_reads_email_verified_in_both_forms(
     registered = await client.post(
         "/api/v1/auth/mobile/external/recovery/register",
         json={
+            "country_code": "GB",
             "transaction_id": transaction_id,
             "display_name": "Native Apple Person",
             "legal_acceptances": [],

@@ -31,7 +31,9 @@ Exceptional future content access requires a separate design: record scope, elev
 
 ## Location Services
 
-**Platform → Location Services** (`/settings/location-services`, API `GET`/`PUT /platform/location-services`) holds the structured `location_services` platform setting (decision D-5): the provider's emergency switch, minimum query length, debounce, result count, provider timeout and rate limits. Every value is bounded and capped by deployment ceilings (`MYKHAYA_LOCATION_MAX_*`); PCC can lower a limit but never raise it. It also holds the private Photon destination (protocol, private IP address, port; decision D-13), bounded by the deployment allowlist `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`, which the page shows read-only. Every role can read; Owner and Administrator can change the operational values, with recent authentication, a reason and confirmation, audited as `location_services.settings_changed`. Only the Owner can change the destination, audited as `location_services.destination_changed`. The page shows the destination, whether it is usable and why not, per-API-process circuit states, the monitoring state of `location.photon`/`location.lookup`, and aggregate daily counters. It shows no searches, places, events, Homes or people. Geoapify is shown locked (decision D-9). The global on/off switch stays in Modules & Features (`location_search`). See [Location Services](location-services.md).
+**Platform → Location Services** (`/settings/location-services`, API `GET`/`PUT /platform/location-services`) holds the structured `location_services` platform setting (decision D-5): the provider's emergency switch, minimum query length, debounce, result count, provider timeout and rate limits. Every value is bounded and capped by deployment ceilings (`MYKHAYA_LOCATION_MAX_*`); PCC can lower a limit but never raise it. It also holds the private Photon destination (protocol, private IP address, port; decision D-13), bounded by the deployment allowlist `MYKHAYA_PRIVATE_SERVICE_ALLOWED_NETWORKS`, which the page shows read-only. Every role can read; Owner and Administrator can change the operational values, with recent authentication, a reason and confirmation, audited as `location_services.settings_changed`. Only the Owner can change the destination, audited as `location_services.destination_changed`. The page shows the destination, whether it is usable and why not, per-API-process circuit states, the monitoring state of `location.photon`/`location.lookup`, and aggregate daily counters. It shows no searches, places, events, Homes or people. Geoapify is shown locked (decision D-9). The global on/off switch stays in Modules & Features (`location_search`).
+
+Release B.1 adds two settings: `max_results_expanded` (5–20, capped by `MYKHAYA_LOCATION_MAX_EXPANDED_RESULTS`) and `previous_locations_enabled`. It also adds a **Dataset** card: Photon's data date, age, last successful check and freshness (Current, Aging, Stale or Unknown). The card is read from a record written by scheduled monitoring at most every 6 hours, so opening the page never contacts Photon; it is an internal diagnostic only. See [Location Services](location-services.md).
 
 ## Personal app themes
 
@@ -269,6 +271,10 @@ session flow is introduced by the PCC. A complete Apple configuration is
 reported as enabled only when the deployment flag is explicitly enabled; the
 PCC has no secret-write or provider-disable control, so shutdown remains an
 infrastructure change subject to the deployment runbook.
+
+## User account details: Country or region
+
+The user detail (`GET /api/v1/platform/users/{id}`, Owner, Administrator and Support) includes the person's own Country or region preference (`country_code`). Account Details shows it by name, or "Not set". This is limited, read-only visibility approved by the Owner (Location Services decision D-29). No PCC route changes it; only the person can, on their Profile. Country filters, registration dashboards and country statistics are out of scope.
 
 ## User Authentication tab
 

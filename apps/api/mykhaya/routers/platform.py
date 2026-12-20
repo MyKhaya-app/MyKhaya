@@ -3193,6 +3193,10 @@ async def user_detail(
         "id": user.id,
         "email": user.email,
         "display_name": user.display_name,
+        # The person's own Country or region preference, read-only here
+        # (Owner-approved limited PCC visibility, §21.17). Code only; the
+        # PCC shows the name from the canonical dataset.
+        "country_code": user.country_code,
         "verified": user.email_verified_at is not None,
         "active": user.is_active,
         "lifecycle": _user_presentation_lifecycle(user),
@@ -3940,6 +3944,8 @@ async def _apply_user_anonymise(db: AsyncSession, user: User) -> tuple[str, int,
     user.birth_month = None
     user.birth_day = None
     user.birth_year = None
+    user.country_code = None
+    user.country_reminder_dismissed_at = None
 
     # Lifecycle: anonymised implies archived implies disabled — never set
     # is_active=True with anonymised_at set.
@@ -4020,6 +4026,7 @@ async def anonymise_user(
                 "birth_month",
                 "birth_day",
                 "birth_year",
+                "country_code",
             ],
             "memberships_removed": removed_membership_count,
         },

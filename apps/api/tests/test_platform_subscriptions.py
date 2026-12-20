@@ -114,7 +114,12 @@ async def make_household(client: AsyncClient, suffix: str) -> uuid.UUID:
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Member", "password": USER_PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Member",
+            "password": USER_PASSWORD,
+        },
     )
     assert register.status_code == 202
     async with SessionFactory() as db:

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -47,6 +47,13 @@ describe("shared form layout CSS", () => {
     expect(rule(".sheet-footer")).toContain("calc(0.75rem + var(--safe-bottom))");
   });
 
+  it("keeps the notifications tray out of the side safe areas too", () => {
+    const start = css.indexOf(".sheet-backdrop:has(.notification-tray) {");
+    expect(css.slice(start, css.indexOf("}", start))).toContain(
+      "padding: calc(var(--app-header-height) + 0.5rem) max(1rem, var(--safe-right)) 1rem max(1rem, var(--safe-left));",
+    );
+  });
+
   it("lets a sheet use a short landscape screen without stacking the footer padding on the home-indicator inset", () => {
     const start = css.indexOf("@media (max-height: 520px) {\n  .bottom-sheet {");
     expect(start).toBeGreaterThan(-1);
@@ -56,6 +63,45 @@ describe("shared form layout CSS", () => {
     expect(block).toMatch(/ {2}\.sheet-footer \{\s*padding-bottom: max\(0\.75rem, var\(--safe-bottom\)\);/);
     // Portrait, the Duo and desktop keep the full allowance.
     expect(rule(".bottom-sheet")).toContain("max-height: min(88dvh, 820px);");
+  });
+
+  it("draws a form sheet at its own text sizes without switching off the person's", () => {
+    const correction = rule(".bottom-sheet:is([data-size], :has(.form-layout))");
+    // Without the comment the build drops the only property iOS knows.
+    expect(correction).toMatch(/\/\* autoprefixer: ignore next \*\/\s*-webkit-text-size-adjust: 100%;\s*text-size-adjust: 100%;/);
+    expect(css.match(/^\s*(-webkit-)?text-size-adjust:/gm)).toHaveLength(2);
+    expect(css).not.toMatch(/text-size-adjust:\s*none/);
+  });
+
+  it("keeps every wide-sheet rule behind a sheet's own size and off a phone in landscape", () => {
+    const guard = "@media (min-height: 521px), (min-device-width: 521px) and (min-device-height: 521px) {";
+    const containers = [...css.matchAll(/@container form-sheet/g)];
+    expect(containers.length).toBeGreaterThan(0);
+    for (const { index } of containers) {
+      const media = css.lastIndexOf("\n@media", index) + 1;
+      expect(css.slice(media, css.indexOf("\n", media))).toBe(guard);
+      expect(css.slice(media, index)).not.toContain("\n}\n");
+    }
+    expect(rule(".bottom-sheet[data-size]")).toContain("container: form-sheet / inline-size;");
+    expect(css.match(/container(-name)?: form-sheet/g)).toHaveLength(1);
+    expect(rule(".form-row-roomy")).toContain("display: contents;");
+    expect(rule(".bottom-sheet")).toContain("max-width: 720px;");
+  });
+
+  it("lets only the notifications tray go without a size", () => {
+    const sources = ["app", "components"].flatMap((dir) =>
+      readdirSync(join(process.cwd(), dir), { recursive: true, encoding: "utf8" })
+        .filter((file) => file.endsWith(".tsx") && !file.includes(".test."))
+        .map((file) => ({ file: `${dir}/${file.replaceAll("\\", "/")}`, text: readFileSync(join(process.cwd(), dir, file), "utf8") })));
+    expect(sources.filter(({ text }) => /size=\{null\}/.test(text)).map(({ file }) => file)).toEqual(["components/notification-tray.tsx"]);
+    // It hangs from its bell, so nothing may centre it.
+    expect(css).toContain(".sheet-backdrop:has(> .bottom-sheet[data-size]) {\n    align-items: center;");
+  });
+
+  it("wraps a long member name instead of cutting it off or widening the row", () => {
+    expect(rule(".member-list")).toContain("grid-template-columns: minmax(0, 1fr);");
+    expect(rule(".member-row-name")).toContain("overflow-wrap: anywhere;");
+    expect(rule(".member-row-name")).not.toMatch(/nowrap|ellipsis/);
   });
 
   it("gives the sheet close button a 44px hit area", () => {

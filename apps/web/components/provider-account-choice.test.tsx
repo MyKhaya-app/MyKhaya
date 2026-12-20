@@ -252,3 +252,21 @@ describe("identity helpers", () => {
     expect(identityInitials(null, null)).toBe("");
   });
 });
+
+describe("ProviderAccountChoice — optional Country or region (§21.15)", () => {
+  it("shows an optional, unselected country field for a new account and reports the choice", async () => {
+    const onCountryChange = vi.fn();
+    const user = userEvent.setup();
+    setup({ country: null, onCountryChange });
+    const picker = screen.getByRole("combobox", { name: "Country or region (optional)" });
+    expect(picker).toHaveValue("");
+    await user.type(picker, "austral");
+    await user.click(screen.getByRole("option", { name: "Australia" }));
+    expect(onCountryChange).toHaveBeenLastCalledWith("AU");
+  });
+
+  it("omits the field when the page does not collect it", () => {
+    setup();
+    expect(screen.queryByRole("combobox", { name: "Country or region (optional)" })).not.toBeInTheDocument();
+  });
+});

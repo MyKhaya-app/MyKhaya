@@ -93,6 +93,7 @@ export function NotificationTray({ onDismiss }: { onDismiss: () => void }) {
 
   return (
     <BottomSheet
+      size={null}
       title="Notifications"
       onDismiss={onDismiss}
       headerAction={

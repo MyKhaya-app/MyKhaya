@@ -7,6 +7,8 @@ import { Apple, Bell, Camera, ChevronRight, Globe, Home, KeyRound, Mail, Palette
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { ColourSwatchPicker } from "@/components/colour-swatch-picker";
+import { CountryPicker } from "@/components/country-picker";
+import { countryByCode } from "@mykhaya/shared-types/countries";
 import { FormActions, FormField, FormLayout, FormRow } from "@/components/form-layout";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { SettingsPage } from "@/components/settings-page";
@@ -100,6 +102,9 @@ export default function Profile() {
   const [colourError, setColourError] = useState("");
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [editingBirthday, setEditingBirthday] = useState(false);
+  const [editingCountry, setEditingCountry] = useState(false);
+  const [countryDraft, setCountryDraft] = useState<string | null>(null);
+  const [countryError, setCountryError] = useState("");
   const [birthdayErrors, setBirthdayErrors] = useState<BirthdayErrors>({});
   const libraryInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -160,6 +165,31 @@ export default function Profile() {
       setEditingBirthday(false);
     } catch (cause) {
       setBirthdayErrors({ form: (cause as Error).message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Personal Country or region preference (docs/architecture/location-services.md
+  // §21.15, §21.17): set or change; once chosen it is changed, not cleared.
+  // It belongs to the person, not to a Home.
+  async function saveCountry(code: string | null) {
+    if (!code) {
+      setCountryError("Choose a country or region.");
+      return;
+    }
+    setMessage("");
+    setCountryError("");
+    setSaving(true);
+    try {
+      const updated = await api.updateMyCountry({ country_code: code });
+      setUser(updated);
+      setMessage("Your country or region was saved.");
+      setEditingCountry(false);
+    } catch (cause) {
+      setCountryError(
+        cause instanceof ApiError ? cause.message : "Could not save your country or region.",
+      );
     } finally {
       setSaving(false);
     }
@@ -489,6 +519,30 @@ export default function Profile() {
             <dt>Home role</dt>
             <dd>{(membership && roleLabel(membership.relationship)) ?? "—"}</dd>
           </div>
+          {/* Only when the API returns the field (an older API omits it, and
+              has no PUT /users/me/country), and never for a managed child. */}
+          {user && "country_code" in user && user.principal_type !== "managed_child" && (
+            <div>
+              <dt>Country or region</dt>
+              <dd className="profile-detail-value">
+                <span>{countryByCode(user.country_code)?.name ?? "Not set"}</span>
+                {!editingCountry && (
+                  <button
+                    type="button"
+                    className="tertiary"
+                    aria-label="Edit country or region"
+                    onClick={() => {
+                      setCountryError("");
+                      setCountryDraft(countryByCode(user.country_code)?.code ?? null);
+                      setEditingCountry(true);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Birthday</dt>
             <dd className="profile-detail-value">
@@ -555,6 +609,41 @@ export default function Profile() {
             </FormActions>
           </FormLayout>
         )}
+        {editingCountry && user && (
+          <FormLayout
+            className="profile-country-edit"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveCountry(countryDraft);
+            }}
+          >
+            <CountryPicker
+              label="Country or region"
+              hint="Helps MyKhaya personalise local information, services and features, such as showing places in this country first. You can still search anywhere."
+              value={countryDraft}
+              error={countryError || undefined}
+              onChange={(code) => {
+                setCountryDraft(code);
+                setCountryError("");
+              }}
+            />
+            <FormActions>
+              <button type="submit" disabled={saving}>
+                {saving ? "Saving…" : "Save"}
+              </button>
+              <button
+                type="button"
+                className="tertiary"
+                onClick={() => {
+                  setEditingCountry(false);
+                  setCountryError("");
+                }}
+              >
+                Cancel
+              </button>
+            </FormActions>
+          </FormLayout>
+        )}
       </section>
 
       <section className="card profile-settings-links" aria-label="Profile settings">
@@ -576,7 +665,7 @@ export default function Profile() {
         </p>
       )}
       {photoSheetOpen && user && (
-        <BottomSheet title="Change your photo" onDismiss={() => setPhotoSheetOpen(false)}>
+        <BottomSheet size="compact" title="Change your photo" onDismiss={() => setPhotoSheetOpen(false)}>
           <div className="profile-photo-sheet">
             <p className="muted">Choose a clear photo for your MyKhaya profile.</p>
             {/* Structured selection logic (ADR 0013): native iOS uses the

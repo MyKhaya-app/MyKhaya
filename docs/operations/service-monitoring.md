@@ -104,9 +104,27 @@ which of these is missing.
 - **Disabling during an automated incident (decision D-3).** Switching
   Location Services off does not resolve an open automated Location Services
   incident; resolve it manually in Status & Incidents with a reason.
-- **Provider outage.** Calendar keeps working with manual entry. Check the
-  private route and the Photon host; the circuit breaker (per API process,
-  three failures in a minute, 60 s open) limits traffic meanwhile.
+- **Provider outage.** Calendar keeps working with manual entry, and
+  previously used locations still work. Check the private route and the
+  Photon host; the circuit breaker (per API process, three failures in a
+  minute, 60 s open) limits traffic meanwhile.
+- **Dataset freshness.** PCC → Settings → Location Services → Dataset shows
+  the data date and age (Current ≤14 days, Aging 15–30, Stale >30, Unknown).
+  It is refreshed by scheduled checks at most every 6 hours and never affects
+  public status. Stale data means the weekly refresh on the Photon host is not
+  running; see [photon-dataset-refresh.md](photon-dataset-refresh.md).
+- **Weekly dataset switch.** The Owner-run refresh restarts Photon. Only the
+  Location Services row can change: core services stay Operational, and the
+  overall banner is capped at "Partial service disruption". A restart shorter
+  than about 6 minutes opens no incident. PCC overrides are one-off (expiry 5
+  minutes to 7 days); no recurring override is required (D-22). See
+  [photon-dataset-refresh.md](photon-dataset-refresh.md#monitoring-during-the-switch).
+- **Rolling back Release B.1.** The Location Services settings are stored in
+  two rows: `location_services` keeps the Release B fields, and
+  `location_services_extensions` holds the B.1 additions. Older APIs read the
+  first row unchanged, so Photon stays configured after a rollback and nothing
+  needs re-saving. The database step follows
+  [Release process](release-process.md) (migration `0144`).
 
 ## Adding a new external dependency
 

@@ -1,0 +1,769 @@
+import { expect, test, type Page } from "@playwright/test";
+import { keyboard, mock, openAdd, openEdit, type Outcome } from "./support/calendar";
+
+// The Calendar location suggestions on the real Calendar page, with every API
+// answer mocked (docs/architecture/location-services.md §21.18): the floating
+// panel stays visible and usable above a simulated on-screen keyboard, opens
+// whichever way there is room, and never sends a search by moving.
+// The keyboard is simulated through the visual viewport; this is not evidence
+// of behaviour on a physical device.
+
+const panelOf = (page: Page) => page.locator(".location-field-search");
+
+/** The panel is whole: inside the sheet's body, above the keyboard, and not over its own input. */
+async function expectPanelUsable(page: Page) {
+  const state = await page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const panel = box(".location-field-search");
+    const input = box(".location-field-input > input");
+    const body = box(".sheet-content");
+    const bottom = Math.min(body.bottom, window.visualViewport!.height);
+    return {
+      whole: panel.top >= body.top - 1 && panel.bottom <= bottom + 1,
+      input: input.top >= body.top - 1 && input.bottom <= bottom + 1,
+      apart: panel.bottom <= input.top || panel.top >= input.bottom,
+      sameWidth: Math.abs(panel.width - input.width) < 1,
+      noSidewaysScroll: document.documentElement.scrollWidth <= window.innerWidth,
+    };
+  });
+  expect(state).toEqual({ whole: true, input: true, apart: true, sameWidth: true, noSidewaysScroll: true });
+}
+
+const DEVICES = [
+  { name: "320x568", width: 320, height: 568, keys: 253 },
+  { name: "375x667", width: 375, height: 667, keys: 260 },
+  { name: "393x852", width: 393, height: 852, keys: 336 },
+  { name: "android-412x915", width: 412, height: 915, keys: 320 },
+  { name: "landscape-667x375", width: 667, height: 375, keys: 206 },
+  { name: "duo-outer-512x740", width: 512, height: 740, keys: 300 },
+  { name: "duo-inner-900x740", width: 900, height: 740, keys: 330 },
+  { name: "tablet-768x1024", width: 768, height: 1024, keys: 0 },
+  { name: "desktop-1440x900", width: 1440, height: 900, keys: 0 },
+];
+
+for (const theme of ["classic", "christmas"]) {
+  test.describe(`Location suggestions, ${theme}`, () => {
+    for (const device of DEVICES) {
+      test(`visible and selectable while adding an event at ${device.name}`, async ({ page }) => {
+        await page.setViewportSize({ width: device.width, height: device.height });
+        const { searches } = await mock(page, { theme });
+        const sheet = await openAdd(page);
+        const input = sheet.getByRole("combobox", { name: "Location" });
+        await input.click();
+        if (device.keys) await keyboard(page, device.keys);
+        await expect(panelOf(page).getByText(/private place search/)).toBeVisible();
+        expect(searches).toHaveLength(0);
+        await input.pressSequentially("river");
+        const option = sheet.getByRole("option", { name: /Leisure Centre 1\b/ });
+        await expect(option).toBeVisible();
+        await expectPanelUsable(page);
+        await page.screenshot({ path: `test-results/location-panel/${theme}-${device.name}-${test.info().project.name}.png` });
+        const sent = searches.length;
+        if (device.keys) {
+          await keyboard(page, 0);
+          await expectPanelUsable(page);
+          await keyboard(page, device.keys);
+          await expectPanelUsable(page);
+        }
+        await option.click();
+        await expect(input).toHaveValue("Riverside Community Leisure Centre 1");
+        await expect(panelOf(page)).toHaveCount(0);
+        await keyboard(page, 0);
+        await expect(sheet.getByRole("button", { name: "Save event" })).toBeVisible();
+        await page.waitForTimeout(400);
+        expect(searches).toHaveLength(sent);
+      });
+    }
+  });
+}
+
+test("editing an event: rotation, then Show more places with results that scroll on their own", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const { bodies } = await mock(page);
+  await page.goto("/calendar");
+  await page.getByText("Swimming lesson").first().click();
+  const open = page.getByRole("dialog").getByRole("button", { name: "Edit" });
+  if (!(await open.isVisible())) await page.getByRole("dialog").getByRole("button", { name: /Swimming lesson/ }).click();
+  await open.click();
+  const sheet = page.getByRole("dialog", { name: "Edit event" });
+  const input = sheet.getByRole("combobox", { name: "Location" });
+  await input.click();
+  await keyboard(page, 260);
+  await input.pressSequentially("river");
+  await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+  await expectPanelUsable(page);
+
+  await page.setViewportSize({ width: 667, height: 375 });
+  await keyboard(page, 206);
+  await expectPanelUsable(page);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await keyboard(page, 260);
+  await expectPanelUsable(page);
+
+  await sheet.getByRole("button", { name: "Show more places" }).click();
+  await expect(panelOf(page).getByRole("option")).toHaveCount(16);
+  await expectPanelUsable(page);
+  expect(bodies.filter((body) => body.expanded)).toHaveLength(1);
+
+  const scrolled = () => page.locator(".sheet-content").evaluate((element) => element.scrollTop);
+  const before = await scrolled();
+  await panelOf(page).evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  expect(await scrolled()).toBe(before);
+  await expect(input).toHaveValue("river");
+  await expect(input).toBeFocused();
+
+  // The arrow keys bring each option into view without moving the sheet.
+  for (let step = 0; step < 9; step += 1) await input.press("ArrowDown");
+  await expect(panelOf(page).getByRole("option").nth(8)).toBeInViewport({ ratio: 0.9 });
+  expect(await scrolled()).toBe(before);
+  await input.press("Escape");
+  await expect(panelOf(page)).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(input).toHaveValue("river");
+});
+
+for (const [outcome, message] of [["none", /No places found in United Kingdom/], ["unavailable", /isn't available right now/]] as const) {
+  test(`says so above the keyboard when the outcome is: ${outcome}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await mock(page, { outcome });
+    const sheet = await openAdd(page);
+    const input = sheet.getByRole("combobox", { name: "Location" });
+    await input.click();
+    await keyboard(page, 253);
+    await input.pressSequentially("river");
+    await expect(panelOf(page).getByText(message)).toBeInViewport();
+    await expectPanelUsable(page);
+    await expect(input).toHaveValue("river");
+  });
+}
+
+test("the search country can be changed inside a short panel", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const { bodies } = await mock(page);
+  const sheet = await openAdd(page);
+  const input = sheet.getByRole("combobox", { name: "Location" });
+  await input.click();
+  await keyboard(page, 260);
+  await input.pressSequentially("river");
+  await expect(sheet.getByText("Searching in United Kingdom")).toBeAttached();
+  await sheet.getByRole("button", { name: "Change", exact: true }).click();
+  const country = sheet.getByRole("combobox", { name: "Search country for this event" });
+  await expect(country).toBeInViewport();
+  // Escape closes the country list, then the suggestions, never the sheet.
+  await country.fill("ger");
+  await country.press("Escape");
+  await expect(sheet).toBeVisible();
+  await expect(country).toBeVisible();
+  await country.fill("franc");
+  await page.screenshot({ path: `test-results/location-panel/country-${test.info().project.name}.png` });
+  await sheet.getByRole("option", { name: "France", exact: true }).click();
+  await expect.poll(() => bodies.at(-1)?.country_code).toBe("FR");
+  await expect(input).toBeFocused();
+  await expectPanelUsable(page);
+});
+
+// ------------------------------------------------------------------------
+// The Owner-approved landscape exception: the header and the Save/Cancel
+// footer give way only while suggestions are open without room, and return.
+
+const LANDSCAPE = { width: 667, height: 375 };
+const LANDSCAPE_KEYS = 206;
+
+async function openLandscape(page: Page, outcome: Outcome = "results") {
+  await page.setViewportSize(LANDSCAPE);
+  const mocked = await mock(page, { outcome });
+  const sheet = await openAdd(page);
+  await sheet.getByRole("combobox", { name: "Title" }).fill("Unsaved draft");
+  const input = sheet.getByRole("combobox", { name: "Location" });
+  const header = page.locator(".bottom-sheet > header");
+  const footer = page.locator(".bottom-sheet > .sheet-footer");
+  await input.click();
+  await expect(panelOf(page)).toBeVisible();
+  // Landscape alone is not enough: with no keyboard there is room.
+  await expect(header).toBeVisible();
+  await expect(footer).toBeVisible();
+  await keyboard(page, LANDSCAPE_KEYS);
+  await input.pressSequentially("river");
+  await expect(panelOf(page).getByRole("option").first().or(panelOf(page).getByRole("status"))).toHaveCount(outcome === "results" ? 2 : 1);
+  await expect(header).toBeHidden();
+  await expect(footer).toBeHidden();
+  const expectRestored = async () => {
+    await expect(header).toBeVisible();
+    await expect(footer).toBeVisible();
+    await expect(page.locator(".bottom-sheet")).not.toHaveAttribute("data-location-panel");
+    await expect(sheet.getByRole("combobox", { name: "Title" })).toHaveValue("Unsaved draft");
+  };
+  return { ...mocked, sheet, input, expectRestored };
+}
+
+test.describe("landscape exception: the header and footer return when", () => {
+  test("a location is selected", async ({ page }) => {
+    const { input, expectRestored } = await openLandscape(page);
+    await panelOf(page).getByRole("option").first().click();
+    await expectRestored();
+    await expect(input).toHaveValue("Grandma's house");
+  });
+
+  test("suggestions are hidden with the Hide button", async ({ page }) => {
+    const { sheet, input, expectRestored } = await openLandscape(page);
+    const hide = sheet.getByRole("button", { name: "Hide suggestions" });
+    await expect(hide).toBeInViewport({ ratio: 1 });
+    const box = (await hide.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    await hide.click();
+    await expectRestored();
+    await expect(input).toHaveValue("river");
+  });
+
+  test("suggestions are dismissed with Escape", async ({ page }) => {
+    const { input, expectRestored } = await openLandscape(page);
+    await input.press("Escape");
+    await expectRestored();
+    await expect(input).toHaveValue("river");
+  });
+
+  test("the keyboard closes", async ({ page }) => {
+    const { input, expectRestored } = await openLandscape(page);
+    await keyboard(page, 0);
+    await expectRestored();
+    await expect(input).toHaveValue("river");
+  });
+
+  test("focus leaves the location field", async ({ page }) => {
+    const { input, expectRestored } = await openLandscape(page);
+    await input.evaluate((element: HTMLElement) => element.blur());
+    await expect(panelOf(page)).toHaveCount(0);
+    await expectRestored();
+    await expect(input).toHaveValue("river");
+  });
+
+  test("the device rotates to portrait with the keyboard still open", async ({ page }) => {
+    const { input, expectRestored } = await openLandscape(page);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await keyboard(page, 260);
+    await expectRestored();
+    await expectPanelUsable(page);
+    await expect(input).toHaveValue("river");
+  });
+
+  test("the area outside the sheet is pressed, which keeps the draft open", async ({ page }) => {
+    const { input, sheet, expectRestored } = await openLandscape(page);
+    await page.mouse.click(LANDSCAPE.width / 2, 5);
+    await expect(panelOf(page)).toHaveCount(0);
+    await expectRestored();
+    await expect(input).toHaveValue("river");
+    // Only that press: the next one closes the sheet, as everywhere else.
+    await keyboard(page, 0);
+    await page.mouse.click(LANDSCAPE.width / 2, 5);
+    await expect(sheet).toHaveCount(0);
+  });
+});
+
+for (const outcome of ["results", "none", "unavailable"] as const) {
+  test(`a typed location saves as typed without choosing (${outcome})`, async ({ page }) => {
+    const { saved, sheet } = await openLandscape(page, outcome);
+    await sheet.getByRole("button", { name: "Hide suggestions" }).click();
+    await sheet.getByRole("button", { name: "Save event" }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ title: "Unsaved draft", location_text: "river" });
+    expect(JSON.stringify(saved[0])).not.toContain("ref-");
+  });
+}
+
+test("Save works in one press in portrait while suggestions are still open", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const { saved } = await mock(page);
+  const sheet = await openAdd(page);
+  await sheet.getByRole("combobox", { name: "Title" }).fill("Swimming");
+  await sheet.getByRole("combobox", { name: "Location" }).click();
+  await keyboard(page, 260);
+  await sheet.getByRole("combobox", { name: "Location" }).pressSequentially("our usual spot");
+  await expect(panelOf(page).getByRole("option").first()).toBeVisible();
+  await sheet.getByRole("button", { name: "Save event" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({ location_text: "our usual spot" });
+});
+
+test("no other sheet gives way in landscape with the keyboard open", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await mock(page);
+  const sheet = await openAdd(page);
+  await sheet.getByRole("combobox", { name: "Title" }).click();
+  await keyboard(page, LANDSCAPE_KEYS);
+  await expect(page.locator(".bottom-sheet > header")).toBeVisible();
+  await expect(page.locator(".bottom-sheet > .sheet-footer")).toBeVisible();
+  await expect(page.locator(".bottom-sheet")).not.toHaveAttribute("data-location-panel");
+});
+
+// ------------------------------------------------------------------------
+// Release B.1.1 failed on a physical iPhone Duo although everything above
+// passed: those tests measure against the same visual viewport the code reads,
+// and their keyboard has no accessory bar. Here the keyboard and its bar are
+// drawn separately from what the page is told, and everything is measured
+// against what is drawn. The ways a WebView might misreport are assumptions,
+// not recordings from a device. "Not at all" with a long form is the case that
+// reproduces what the Owner saw (§21.19).
+
+type Reported = "exactly" | "without the accessory bar" | "not at all" | "panned";
+const BAR = 45;
+
+async function iosKeyboard(page: Page, keys: number, reported: Reported) {
+  await page.evaluate(async ({ keys: height, reported: how, bar }) => {
+    const viewport = window.visualViewport!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const pan = how === "panned" ? 60 : 0;
+    const define = (covered: number, offset: number) => {
+      Object.defineProperty(viewport, "height", { configurable: true, get: () => window.innerHeight - covered });
+      Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => offset });
+    };
+    const top = window.innerHeight - height - bar + pan;
+    const drawn = document.createElement("div");
+    drawn.id = "true-keyboard";
+    drawn.dataset.top = String(top);
+    drawn.dataset.pan = String(pan);
+    drawn.style.cssText = `position:fixed;inset:${top}px 0 0;background:linear-gradient(#8e9bb3 ${bar}px,#c9ccd3 0);z-index:99999;pointer-events:none`;
+    document.body.append(drawn);
+    if (how !== "not at all") {
+      const covered = height + (how === "without the accessory bar" ? 0 : bar);
+      // The keyboard slides up: several reports, the last one final.
+      for (const part of [0.3, 0.7, 1]) {
+        define(covered * part, pan * part);
+        viewport.dispatchEvent(new Event("resize"));
+        if (pan) viewport.dispatchEvent(new Event("scroll"));
+        await frame();
+      }
+    }
+    // iOS scrolls the focused field clear of the keyboard itself.
+    const field = document.activeElement!;
+    const body = field.closest(".sheet-content")!;
+    const hidden = () => Math.max(0, field.getBoundingClientRect().bottom - (top - 12));
+    body.scrollTop += hidden();
+    // Whatever the form cannot scroll, iOS makes up by moving the whole page.
+    const moved = how === "not at all" ? hidden() : 0;
+    drawn.dataset.top = String(top + moved);
+    drawn.dataset.pan = String(pan + moved);
+    drawn.style.top = `${top + moved}px`;
+    await frame();
+    await frame();
+  }, { keys, reported, bar: BAR });
+}
+
+async function expectClearOfKeyboard(page: Page) {
+  const state = await page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const keyboardBox = document.getElementById("true-keyboard")!;
+    const keys = Number(keyboardBox.dataset.top);
+    const panel = box(".location-field-search");
+    const input = box(".location-field-input > input");
+    const header = document.querySelector(".bottom-sheet > header")!.getBoundingClientRect();
+    const footer = document.querySelector(".bottom-sheet > .sheet-footer")!.getBoundingClientRect();
+    const ceiling = Math.max(Number(keyboardBox.dataset.pan), header.bottom);
+    const floor = Math.min(keys, footer.height ? footer.top : keys);
+    return {
+      opensUp: panel.bottom <= input.top,
+      panelClear: panel.top >= ceiling - 1 && panel.bottom <= floor + 1,
+      inputClear: input.top >= ceiling - 1 && input.bottom <= floor + 1,
+      usable: panel.height >= 84,
+      tappable: [...document.querySelectorAll(".location-field-search [role=option]")].some((option) => {
+        const at = option.getBoundingClientRect();
+        const hit = document.elementFromPoint(at.left + at.width / 2, at.top + 22);
+        return at.top + 44 <= floor && Boolean(hit && option.contains(hit));
+      }),
+    };
+  });
+  expect(state).toEqual({ opensUp: true, panelClear: true, inputClear: true, usable: true, tappable: true });
+}
+
+const TOUCH_SCREENS = [
+  { name: "iphone-375x667", width: 375, height: 667, keys: 215 },
+  { name: "iphone-393x852", width: 393, height: 852, keys: 291 },
+  { name: "duo-outer-512x740", width: 512, height: 740, keys: 255 },
+  { name: "duo-inner-900x740", width: 900, height: 740, keys: 290 },
+];
+
+const WRONG = [
+  "no touch screen is detected and the keyboard is not reported",
+  "no touch screen is detected and only a small part of the keyboard is reported",
+  "a wrong page offset is reported, without a keyboard",
+  "the device scrolls the field to the top of the sheet",
+] as const;
+
+/** `matchMedia` denies a touch screen. A screen too wide to count as a phone
+ *  then has only the native app to go by. */
+async function hideTouchScreen(page: Page, native: boolean) {
+  await page.evaluate((isNative) => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (query) => real(query.includes("coarse") ? "not all" : query);
+    if (!isNative) return;
+    const runtime = (window as unknown as { Capacitor: { isNativePlatform: () => boolean } }).Capacitor;
+    runtime.isNativePlatform = () => true;
+  }, native);
+}
+
+test.describe("with an iOS keyboard and accessory bar, suggestions open upwards and stay clear", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const screen of TOUCH_SCREENS) {
+    for (const reported of ["exactly", "without the accessory bar", "not at all", "panned"] as const) {
+      for (const editor of ["Add", "Edit"] as const) {
+        for (const form of ["short form", "long form", "long form, already scrolled"] as const) {
+          test(`${editor} event, ${screen.name}, ${form}, viewport reported ${reported}`, async ({ page }) => {
+            await page.setViewportSize({ width: screen.width, height: screen.height });
+            await mock(page);
+            const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+            const input = sheet.getByRole("combobox", { name: "Location" });
+            const body = page.locator(".sheet-content");
+            if (form !== "short form") {
+              await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+            }
+            if (form === "long form, already scrolled") {
+              await body.evaluate((element) => {
+                const field = element.querySelector(".location-field-input")!.getBoundingClientRect();
+                element.scrollTop += field.top - element.getBoundingClientRect().top - 10;
+              });
+            }
+            const below = () => body.evaluate((element) =>
+              element.querySelector("details")!.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop);
+            const resting = await below();
+            await input.tap();
+            await iosKeyboard(page, screen.keys, reported);
+            await input.pressSequentially("river");
+            await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+            await page.screenshot({ path: `test-results/location-panel/ios-${editor}-${screen.name}-${form}-${reported}-${test.info().project.name}.png`.replaceAll(/[ ,]+/g, "-") });
+            await expectClearOfKeyboard(page);
+            // It floats over the fields before it, and pushes nothing down.
+            expect(Math.abs((await below()) - resting)).toBeLessThanOrEqual(1);
+            await expect(input).toBeFocused();
+            await sheet.getByRole("button", { name: "Hide suggestions" }).tap();
+            await expect(panelOf(page)).toHaveCount(0);
+            await expect(input).toHaveValue("river");
+          });
+        }
+      }
+    }
+  }
+
+  // The second physical failure (§21.20): opening upwards still depended on
+  // one of two detections being right. Here they are wrong or missing, on a
+  // form long enough to open downwards.
+  for (const screen of TOUCH_SCREENS) {
+    for (const editor of ["Add", "Edit"] as const) {
+      for (const wrong of WRONG) {
+        test(`${editor} event, ${screen.name}, opens upwards although ${wrong}`, async ({ page }) => {
+          await page.setViewportSize({ width: screen.width, height: screen.height });
+          await mock(page);
+          const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+          const input = sheet.getByRole("combobox", { name: "Location" });
+          await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+          if (wrong.includes("no touch screen")) await hideTouchScreen(page, screen.width > 800);
+          await input.tap();
+          await iosKeyboard(page, screen.keys, wrong.includes("the device scrolls") ? "exactly" : "not at all");
+          await page.evaluate((how) => {
+            const viewport = window.visualViewport!;
+            const define = (name: string, value: number) => Object.defineProperty(viewport, name, { configurable: true, get: () => value });
+            const field = document.activeElement!;
+            const body = field.closest(".sheet-content")!;
+            if (how.includes("only a small")) define("height", window.innerHeight - 90);
+            if (how.includes("offset")) define("offsetTop", field.getBoundingClientRect().top - 40);
+            viewport.dispatchEvent(new Event("resize"));
+            viewport.dispatchEvent(new Event("scroll"));
+            if (how.includes("the device scrolls")) {
+              body.scrollTop += field.getBoundingClientRect().top - body.getBoundingClientRect().top - 10;
+            }
+          }, wrong);
+          // Before anything is typed, as well as with results.
+          await expect(panelOf(page)).toHaveAttribute("data-placement", "above");
+          await input.pressSequentially("river");
+          await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+          await expectClearOfKeyboard(page);
+          await expect(input).toBeFocused();
+          const scrolled = await panelOf(page).evaluate((element) => {
+            const body = element.closest(".sheet-content")!;
+            const before = body.scrollTop;
+            element.scrollTop = element.scrollHeight;
+            return { results: element.scrollTop > 0, sheet: body.scrollTop - before };
+          });
+          expect(scrolled).toEqual({ results: true, sheet: 0 });
+        });
+      }
+    }
+  }
+
+  // Making room scrolls the form. It must settle at once, never take focus and
+  // never fight the person's own scroll.
+  for (const screen of TOUCH_SCREENS) {
+    for (const reported of ["exactly", "not at all"] as const) {
+      test(`the form settles and leaves a person's scroll alone, ${screen.name}, viewport reported ${reported}`, async ({ page }, info) => {
+        await page.setViewportSize({ width: screen.width, height: screen.height });
+        await mock(page);
+        const sheet = await openAdd(page);
+        const input = sheet.getByRole("combobox", { name: "Location" });
+        const body = page.locator(".sheet-content");
+        await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+        // Room to drag into, however far down the form starts.
+        await body.evaluate((element) => { (element.firstElementChild as HTMLElement).style.marginBottom = "600px"; });
+        await input.tap();
+        await iosKeyboard(page, screen.keys, reported);
+        await input.evaluate((field) => {
+          const content = field.closest(".sheet-content")!;
+          const log = { blurs: 0, positions: [content.scrollTop] };
+          (window as unknown as { scrollLog: typeof log }).scrollLog = log;
+          field.addEventListener("blur", () => { log.blurs += 1; });
+          const watch = () => {
+            if (content.scrollTop !== log.positions.at(-1)) log.positions.push(content.scrollTop);
+            requestAnimationFrame(watch);
+          };
+          watch();
+        });
+        const log = () => page.evaluate(() => (window as unknown as { scrollLog: { blurs: number; positions: number[] } }).scrollLog);
+        const opened = (await log()).positions.length;
+
+        // Typing, searching and results arriving: at most one move, then still.
+        await input.pressSequentially("r");
+        await page.waitForTimeout(100);
+        const first = (await log()).positions.length;
+        expect(first - opened).toBeLessThanOrEqual(1);
+        await input.pressSequentially("iverside", { delay: 60 });
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        await page.waitForTimeout(300);
+        expect((await log()).positions).toHaveLength(first);
+
+        // The person drags the form until the field is near the top.
+        const distance = await body.evaluate((element) =>
+          element.querySelector(".location-field-input")!.getBoundingClientRect().top - element.getBoundingClientRect().top - 20);
+        const before = await body.evaluate((element) => element.scrollTop);
+        if (info.project.name === "chromium") {
+          const at = await body.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            // Beside the panel, in the form's own margin.
+            return { x: box.left + 5, y: box.bottom - 20 };
+          });
+          const session = await page.context().newCDPSession(page);
+          await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+          for (let moved = 10; moved <= distance; moved += 10) {
+            await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - moved }] });
+          }
+          await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } else {
+          await body.evaluate((element, by) => {
+            element.dispatchEvent(new Event("touchmove", { bubbles: true }));
+            element.scrollTop += by;
+          }, distance);
+        }
+        await page.waitForTimeout(400);
+        const dragged = await body.evaluate((element) => element.scrollTop);
+        expect(dragged - before).toBeGreaterThan(40);
+        await page.waitForTimeout(400);
+        expect(await body.evaluate((element) => element.scrollTop)).toBe(dragged);
+
+        // Typing again brings the room back, once.
+        const settled = (await log()).positions.length;
+        await input.pressSequentially(" ce", { delay: 60 });
+        await expect(panelOf(page)).toHaveAttribute("data-placement", "above");
+        await page.waitForTimeout(400);
+        expect((await log()).positions.length - settled).toBeLessThanOrEqual(1);
+        expect((await log()).blurs).toBe(0);
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue("riverside ce");
+      });
+    }
+  }
+
+  // A mobile layout opens upwards with or without a keyboard. These are the
+  // times there is none: a tablet with a physical keyboard, and one put away by itself.
+  for (const tablet of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    for (const editor of ["Add", "Edit"] as const) {
+      test(`${editor} event on a ${tablet.width}x${tablet.height} tablet with a physical keyboard`, async ({ page }) => {
+        await page.setViewportSize(tablet);
+        await mock(page);
+        const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+        const input = sheet.getByRole("combobox", { name: "Location" });
+        await input.tap();
+        await input.pressSequentially("river");
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        await expectPanelUsable(page);
+        expect((await panelOf(page).boundingBox())!.height).toBeGreaterThanOrEqual(200);
+        await expect(page.locator(".bottom-sheet > header")).toBeVisible();
+        await expect(sheet.getByRole("button", { name: /^Save/ })).toBeInViewport({ ratio: 1 });
+        await input.press("ArrowDown");
+        await input.press("Enter");
+        await expect(panelOf(page)).toHaveCount(0);
+        await expect(input).toHaveValue("Grandma's house");
+      });
+    }
+  }
+
+  for (const screen of [...TOUCH_SCREENS, { name: "tablet-768x1024", width: 768, height: 1024, keys: 300 }]) {
+    test(`dismissing the keyboard keeps everything usable, ${screen.name}`, async ({ page }) => {
+      await page.setViewportSize({ width: screen.width, height: screen.height });
+      const { searches } = await mock(page);
+      const sheet = await openAdd(page);
+      await sheet.getByRole("combobox", { name: "Title" }).fill("Unsaved draft");
+      const input = sheet.getByRole("combobox", { name: "Location" });
+      await input.tap();
+      await keyboard(page, screen.keys);
+      await input.pressSequentially("river");
+      await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+      const sent = searches.length;
+      // Put away with the field still focused (Android, a tablet's hide key).
+      await keyboard(page, 0);
+      await expectPanelUsable(page);
+      await expect(sheet.getByRole("button", { name: /^Save/ })).toBeInViewport({ ratio: 1 });
+      // The iOS bar's Done button takes focus away, which closes the panel.
+      await input.evaluate((element: HTMLElement) => element.blur());
+      await expect(panelOf(page)).toHaveCount(0);
+      await expect(input).toHaveValue("river");
+      await expect(sheet.getByRole("combobox", { name: "Title" })).toHaveValue("Unsaved draft");
+      expect(searches).toHaveLength(sent);
+    });
+  }
+
+});
+
+// Compact rows (§21.21): more suggestions in the same room, by spacing alone.
+test.describe("compact suggestion rows", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  const ROOMS = [
+    { name: "iphone-320x568", width: 320, height: 568, keys: 253, whole: 1 },
+    { name: "iphone-375x667", width: 375, height: 667, keys: 260, whole: 3 },
+    { name: "iphone-393x852", width: 393, height: 852, keys: 336, whole: 5 },
+    { name: "android-412x915", width: 412, height: 915, keys: 320, whole: 6 },
+    { name: "iphone-430x932", width: 430, height: 932, keys: 346, whole: 6 },
+    { name: "duo-outer-512x740", width: 512, height: 740, keys: 300, whole: 4 },
+    { name: "duo-inner-900x740", width: 900, height: 740, keys: 330, whole: 4 },
+    { name: "android-tablet-800x1280", width: 800, height: 1280, keys: 400, whole: 6 },
+    { name: "ipad-820x1180", width: 820, height: 1180, keys: 380, whole: 6 },
+    { name: "ipad-1180x820", width: 1180, height: 820, keys: 430, whole: 3 },
+  ];
+  const rows = (page: Page) => panelOf(page).evaluate((panel) => {
+    const view = panel.getBoundingClientRect();
+    const size = (element: Element) => Number.parseFloat(getComputedStyle(element).fontSize);
+    const options = [...panel.querySelectorAll("[role=option]")];
+    const boxes = options.map((option) => option.getBoundingClientRect());
+    return {
+      whole: boxes.filter((box) => box.top >= view.top - 1 && box.bottom <= view.bottom + 1).length,
+      shortest: Math.min(...boxes.map((box) => box.height)),
+      name: size(options[1]!.querySelector("strong")!),
+      detail: size(options[1]!.querySelector("span")!),
+      root: size(document.documentElement),
+      // Nothing is cut short, sideways or downwards.
+      cut: options.some((option) => [option, ...option.querySelectorAll("*:not(svg, svg *)")].some((element) =>
+        element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1)),
+    };
+  });
+
+  for (const room of ROOMS) {
+    for (const enlarged of [false, true]) {
+      test(`${room.name}${enlarged ? ", text enlarged to 150%" : ""}`, async ({ page }) => {
+        await page.setViewportSize({ width: room.width, height: room.height });
+        await mock(page);
+        const sheet = await openAdd(page);
+        if (enlarged) await page.addStyleTag({ content: "html { font-size: 22.5px }" });
+        const input = sheet.getByRole("combobox", { name: "Location" });
+        await input.tap();
+        // Known limit, older than these rows (§21.21): at 320px with text at
+        // 150%, the sheet's header and footer leave the panel no room above a
+        // keyboard. There, only the state without one is checked.
+        await keyboard(page, enlarged && room.width === 320 ? 0 : room.keys);
+        await input.pressSequentially("river");
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        await expect(panelOf(page)).toHaveAttribute("data-placement", "above");
+        const found = await rows(page);
+        expect(found.shortest).toBeGreaterThanOrEqual(44);
+        expect(found.cut).toBe(false);
+        // The shared text sizes, which follow the person's own.
+        expect(found.name).toBeCloseTo(found.root, 1);
+        expect(found.detail).toBeCloseTo(found.root * 0.8125, 1);
+        expect(found.whole).toBeGreaterThanOrEqual(enlarged ? 1 : room.whole);
+        await page.screenshot({ path: `test-results/location-panel/rows-${room.name}${enlarged ? "-enlarged" : ""}-${test.info().project.name}.png` });
+
+        const panel = panelOf(page);
+        await expect(panel.getByRole("group", { name: "Previously used" }).getByRole("option")).toHaveText(/Previously used · Typed location/);
+        await expect(panel.getByRole("group", { name: "Suggested places" }).getByText("Approximate area")).toHaveCount(1);
+        // Everything after the results can be scrolled to and tapped.
+        for (const name of ["Show more places", "Change", "Type without suggestions"]) {
+          const button = panel.getByRole("button", { name, exact: true });
+          await button.evaluate((element) => {
+            const view = element.closest("[data-anchored-panel]")!;
+            view.scrollTop += element.getBoundingClientRect().top - view.getBoundingClientRect().top - 8;
+          });
+          expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          await button.tap({ trial: true });
+        }
+        await panel.getByRole("button", { name: "Show more places" }).tap();
+        await expect(panel.getByRole("option")).toHaveCount(16);
+        await expect(input).toBeFocused();
+      });
+    }
+  }
+});
+
+// CP2 of docs/design/responsive-forms.md. Chromium enlarges text only when
+// told to, so this proves what the sheet refuses, not what an iPhone does.
+test.describe("a form sheet refuses the web view's own enlargement", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  const size = (page: Page, selector: string) =>
+    page.locator(selector).first().evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+
+  for (const screen of [{ width: 393, height: 852 }, { width: 852, height: 393 }, { width: 951, height: 740 }, { width: 1180, height: 820 }]) {
+    for (const editor of ["Add", "Edit"] as const) {
+      test(`${editor} event with its suggestions, ${screen.width}x${screen.height}`, async ({ page }, info) => {
+        test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
+        await page.setViewportSize(screen);
+        // No diagnostics: the correction does not depend on them.
+        await mock(page);
+        const sheet = editor === "Add" ? await openAdd(page) : await openEdit(page);
+        await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 150% }" });
+        await expect(page.locator("[data-form-readings]")).toHaveCount(0);
+        await sheet.getByRole("combobox", { name: "Location" }).tap();
+        await sheet.getByRole("combobox", { name: "Location" }).pressSequentially("river");
+        await expect(panelOf(page).getByRole("option")).toHaveCount(6);
+        expect(await size(page, ".form-field-label")).toBeCloseTo(13.2, 1);
+        expect(await size(page, ".form-section-title")).toBeCloseTo(15, 1);
+        expect(await size(page, ".sheet-footer button")).toBeCloseTo(15, 1);
+        expect(await size(page, "[data-anchored-panel] [role=option]:last-child strong")).toBeCloseTo(15, 1);
+        expect(await size(page, "[data-anchored-panel] [role=option]:last-child span")).toBeCloseTo(12.2, 1);
+        // Only the sheet: the page behind it is still the web view's to adjust.
+        expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("-webkit-text-size-adjust"))).toBe("150%");
+        // The person's own, larger text still reaches the form.
+        await page.addStyleTag({ content: "html { font-size: 22.5px }" });
+        expect(await size(page, ".form-field-label")).toBeCloseTo(19.8, 1);
+      });
+    }
+  }
+
+  test("so does a sheet without a form, but the notifications tray is left alone", async ({ page }, info) => {
+    test.skip(info.project.name !== "chromium", "desktop WebKit does not adjust text");
+    await mock(page);
+    await page.goto("/calendar");
+    await page.addStyleTag({ content: "html { -webkit-text-size-adjust: 150% }" });
+    await page.getByRole("button", { name: "Calendars", exact: true }).first().click();
+    const adjust = () => page.locator(".bottom-sheet").evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-text-size-adjust"));
+    await expect(page.getByRole("dialog", { name: "Calendars" })).toBeVisible();
+    expect(await adjust()).toBe("100%");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(page.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+    expect(await adjust()).toBe("150%");
+  });
+});
+
+// The build once removed this property's -webkit- form, the only one iPhone and
+// iPad know. Chromium knows the other, so nothing else here would notice.
+test("the shipped stylesheet keeps the text correction iOS needs", async ({ page, request }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  const links = await page.locator('link[rel="stylesheet"]').evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).href));
+  const css = (await Promise.all(links.map(async (link) => (await request.get(link)).text()))).join("\n");
+  expect(css).toMatch(/\.bottom-sheet[^{}]*:has\(\.form-layout\)[^{}]*\{[^}]*-webkit-text-size-adjust:\s*100%/);
+});
+
+test("with a mouse and no keyboard, suggestions still open below when there is room", async ({ page }, info) => {
+  test.skip(info.project.name === "mobile", "a touch screen");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mock(page);
+  const sheet = await openAdd(page);
+  await page.locator("details.event-advanced").evaluate((details: HTMLDetailsElement) => { details.open = true; });
+  await page.locator(".sheet-content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await sheet.getByRole("combobox", { name: "Location" }).click();
+  await expect(panelOf(page)).toHaveAttribute("data-placement", "below");
+});

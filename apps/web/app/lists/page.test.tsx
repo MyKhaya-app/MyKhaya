@@ -11,6 +11,7 @@ import ListsPage from "./page";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/lists",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/components/use-active-home", () => ({

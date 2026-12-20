@@ -60,6 +60,7 @@ export function BudgetEditEntrySheet({ homeId, entry, onClose, onSaved }: { home
 
   return <>
     <FormSheet
+      size="standard"
       title="Edit spending entry"
       onDismiss={onClose}
       busy={saving}
@@ -85,7 +86,7 @@ export function BudgetEditEntrySheet({ homeId, entry, onClose, onSaved }: { home
         <button type="button" className="budget-destructive-link" onClick={() => setConfirmDelete(true)} disabled={saving}>Delete spending entry</button>
       </FormLayout>
     </FormSheet>
-    {confirmDelete && <BottomSheet title="Delete spending entry?" onDismiss={() => !saving && setConfirmDelete(false)}>
+    {confirmDelete && <BottomSheet size="compact" title="Delete spending entry?" onDismiss={() => !saving && setConfirmDelete(false)}>
       <div className="budget-destructive-sheet"><p>This will remove “{entry.description}” and update entry-based actuals. Manual actuals are unchanged.</p>{error && <p role="alert">{error}</p>}<button type="button" className="budget-destructive-button" onClick={() => void remove()} disabled={saving}>{saving ? "Deleting…" : "Delete spending entry"}</button><button type="button" className="budget-secondary-button" onClick={() => setConfirmDelete(false)} disabled={saving}>Cancel</button></div>
     </BottomSheet>}
   </>;

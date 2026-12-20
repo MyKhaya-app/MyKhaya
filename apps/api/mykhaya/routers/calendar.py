@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -273,6 +273,88 @@ def _personal_calendar_visibility_filter(
             HomeCalendar.owner_user_id.isnot(None),
             HomeCalendar.owner_user_id != user_id,
         )
+    )
+
+
+def visible_event_filters(
+    home_id: uuid.UUID, user_id: uuid.UUID, capabilities: set[Capability] | frozenset[Capability]
+) -> list[ColumnElement[bool]]:
+    """The established event-visibility rules for one person in one Home:
+    this Home only, not deleted, never another member's Personal Calendar,
+    and (without calendar_view_all) only events they created or attend.
+    Shared by previous-event reuse and previously used locations
+    (docs/architecture/location-services.md §21.5)."""
+    filters: list[ColumnElement[bool]] = [
+        CalendarEvent.group_id == home_id,
+        CalendarEvent.deleted_at.is_(None),
+        _personal_calendar_visibility_filter(home_id, user_id),
+    ]
+    if Capability.calendar_view_all not in capabilities:
+        filters.append(
+            or_(
+                CalendarEvent.created_by == user_id,
+                CalendarEvent.id.in_(
+                    select(CalendarEventMember.event_id).where(
+                        CalendarEventMember.user_id == user_id
+                    )
+                ),
+            )
+        )
+    return filters
+
+
+def visible_exception_calendar_filter(
+    home_id: uuid.UUID, user_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """An occurrence moved onto another member's Personal Calendar stays
+    private too (finding F-11): applied to exception rows alongside
+    visible_event_filters on their series."""
+    return or_(
+        CalendarEventException.calendar_id.is_(None),
+        CalendarEventException.calendar_id.not_in(
+            select(HomeCalendar.id).where(
+                HomeCalendar.group_id == home_id,
+                HomeCalendar.owner_user_id.isnot(None),
+                HomeCalendar.owner_user_id != user_id,
+            )
+        ),
+    )
+
+
+async def location_source_visible(
+    db: AsyncSession, home_id: uuid.UUID, auth: AuthContext, source: dict[str, Any]
+) -> bool:
+    """Whether the stored event (and occurrence) a reused place came from is
+    still visible to this person now. Rechecked whenever such a selection is
+    resolved (§21.17); anything malformed or missing is not visible."""
+    try:
+        event_id = uuid.UUID(str(source.get("event_id")))
+        raw_exception = source.get("exception_id")
+        exception_id = uuid.UUID(str(raw_exception)) if raw_exception else None
+    except (TypeError, ValueError):
+        return False
+    membership = await require_capability(home_id, Capability.calendar_view, auth, db)
+    capabilities = await capabilities_for(db, membership)
+    visible = await db.scalar(
+        select(CalendarEvent.id).where(
+            CalendarEvent.id == event_id,
+            *visible_event_filters(home_id, auth.user.id, capabilities),
+        )
+    )
+    if visible is None:
+        return False
+    if exception_id is None:
+        return True
+    return (
+        await db.scalar(
+            select(CalendarEventException.id).where(
+                CalendarEventException.id == exception_id,
+                CalendarEventException.event_id == event_id,
+                CalendarEventException.is_deleted.is_(False),
+                visible_exception_calendar_filter(home_id, auth.user.id),
+            )
+        )
+        is not None
     )
 
 
@@ -692,7 +774,7 @@ async def _selected_location(
             {"code": "location_search_unavailable", "message": "Location search isn't available."},
         )
     try:
-        selected = await location_service.resolve_selection(
+        resolved = await location_service.resolve_selection_with_source(
             settings, reference, actor_id=str(auth.user.id), home_id=str(home_id)
         )
     except location_service.SelectionUnavailableError:
@@ -703,7 +785,7 @@ async def _selected_location(
                 "message": "We couldn't use that place right now. Save it as text or try again.",
             },
         ) from None
-    if selected is None:
+    if resolved is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             {
@@ -711,7 +793,18 @@ async def _selected_location(
                 "message": "That place selection has expired. Search again.",
             },
         )
-    return selected
+    if resolved.source is not None and not await location_source_visible(
+        db, home_id, auth, resolved.source
+    ):
+        # The event it came from was deleted or is no longer visible.
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            {
+                "code": "location_selection_expired",
+                "message": "That place is no longer available. Choose it again or type it.",
+            },
+        )
+    return resolved.snapshot
 
 
 def _location_change_error(exc: LocationChangeError) -> HTTPException:
@@ -1454,22 +1547,9 @@ async def event_suggestions(
         return EventReuseSuggestionListResponse(items=[])
 
     filters = [
-        CalendarEvent.group_id == home_id,
-        CalendarEvent.deleted_at.is_(None),
+        *visible_event_filters(home_id, auth.user.id, capabilities),
         CalendarEvent.title.ilike(f"%{term}%"),
-        _personal_calendar_visibility_filter(home_id, auth.user.id),
     ]
-    if Capability.calendar_view_all not in capabilities:
-        filters.append(
-            or_(
-                CalendarEvent.created_by == auth.user.id,
-                CalendarEvent.id.in_(
-                    select(CalendarEventMember.event_id).where(
-                        CalendarEventMember.user_id == auth.user.id
-                    )
-                ),
-            )
-        )
     rows = list(
         (
             await db.scalars(
@@ -1531,7 +1611,11 @@ async def event_suggestions(
         place = snapshot_public(event.location_snapshot) if reuse_places else None
         reference = (
             await location_service.reuse_selection(
-                settings, str(auth.user.id), str(home_id), event.location_snapshot
+                settings,
+                str(auth.user.id),
+                str(home_id),
+                event.location_snapshot,
+                source={"event_id": str(event.id), "exception_id": None},
             )
             if place is not None
             else None

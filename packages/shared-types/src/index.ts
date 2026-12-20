@@ -31,6 +31,12 @@ export interface User {
   birth_day: number | null;
   birth_year: number | null;
   avatar_version: string | null;
+  // Personal Country or region preference (ISO 3166-1 alpha-2), or null when
+  // not set. Always null for a managed Child. Optional so a response from an
+  // API that predates it still types correctly.
+  country_code?: string | null;
+  // One-time "add your country or region" reminder is due (§21.17).
+  country_reminder_due?: boolean;
   principal_type: PrincipalType;
 }
 // The user-facing product name for this is "Biometric sign-in" — see
@@ -123,13 +129,34 @@ export interface LocationSnapshot {
 export type LocationIntent = "unchanged" | "manual" | "select" | "clear" | "reset";
 export type LocationMode = "inherit" | "replace" | "clear";
 
+export interface LocationCountry {
+  code: string;
+  name: string;
+}
+
 export interface LocationAvailability {
   available: boolean;
   min_query_length: number;
   debounce_ms: number;
   max_results: number;
+  // Release B.1 (absent on older APIs).
+  max_results_expanded?: number;
+  // The person's own Country or region, or null for Worldwide.
+  preferred_country?: LocationCountry | null;
+  previous_locations?: boolean;
   coverage: string;
   attribution: LocationAttribution[];
+}
+
+export type LocationSearchScope = "preferred" | "country" | "worldwide";
+
+export interface PreviousLocation {
+  kind: "place" | "manual";
+  label: string;
+  name: string | null;
+  address: string | null;
+  source_event_id: string;
+  source_exception_id: string | null;
 }
 
 export interface LocationSearchResult {
@@ -149,6 +176,9 @@ export interface LocationSearchResponse {
   results: LocationSearchResult[];
   attribution: LocationAttribution[];
   retry_after: number | null;
+  // Release B.1 (absent on older APIs).
+  more_available?: boolean;
+  country?: LocationCountry | null;
 }
 
 export interface EventOccurrence {
@@ -1322,6 +1352,11 @@ export interface ListItemUpdatePayload {
   assigned_member_id?: string | null;
   section_id?: string | null;
   is_checked?: boolean;
+}
+
+export interface UserCountryPayload {
+  // A code from @mykhaya/shared-types/countries, or null to clear.
+  country_code: string | null;
 }
 
 export interface UserBirthdayPayload {

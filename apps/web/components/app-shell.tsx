@@ -205,7 +205,7 @@ export function AppShell({
         flush={Boolean(hero) || path === "/home" || path === "/settings"}
       />
       {!isNativeShell() && (
-        <DesktopNav principalType={user?.principal_type} familyAccess={familyAccess} />
+        <DesktopNav principalType={user?.principal_type} familyAccess={familyAccess} user={user} activeHome={activeHome} />
       )}
       <div className="app-content-scroll-region">
         {hero}

@@ -178,7 +178,15 @@ Which devices get which state:
 - Keep one coherent right-hand column for the navigation rail, Calendar tools
   and floating Add buttons, on a consistent centreline, with 44×44 targets, and
   **never covering page content**. Re-measure the dock if entitlements change
-  its destinations. No scattered fixed offsets.
+  its destinations. No scattered fixed offsets. The upper group (the pill or
+  Calendar tools) is capped by `--native-upper-max`, which reserves the rail
+  and the page actions (`--native-action-reserve`: none, Back or Add, or both),
+  each with `--native-rail-gap`; when that leaves too little room the upper
+  group scrolls instead of covering them. The status clearance is in px, not
+  rem, because the indicator does not grow with the app's text size.
+  `e2e/native-right-column.spec.ts` measures the column's real boxes on the Duo,
+  iPad, iPhone, Android and desktop layouts, with enlarged text, the keyboard,
+  rotation and folding.
 - The right safe-area inset is not the drawn status indicator. Physical Duo
   measurements (`4ca114f`): the status column needs about 165pt of top
   clearance folded and about 106pt unfolded, with a right inset of about 93pt

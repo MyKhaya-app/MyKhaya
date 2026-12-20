@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, within } from "@testing-library/react";
+import { fireEvent, render, within, screen } from "@testing-library/react";
 import { useState } from "react";
 import { BottomSheet, syncSheetToVisualViewport } from "./bottom-sheet";
 import { dismissTopmost } from "./dismissal-stack";
@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe("BottomSheet — scroll lock, browser/PWA", () => {
   it("locks document.body (position: fixed) rather than any content region", () => {
-    const { unmount } = render(<BottomSheet title="Sheet" onDismiss={vi.fn()} children="x" />);
+    const { unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={vi.fn()} children="x" />);
 
     expect(document.body.classList.contains("sheet-open")).toBe(true);
     expect(document.body.style.position).toBe("fixed");
@@ -38,7 +38,7 @@ describe("BottomSheet — scroll lock, browser/PWA", () => {
   it("dismisses only from the backdrop, never from an interaction inside the panel", () => {
     const onDismiss = vi.fn();
     const { container } = render(
-      <BottomSheet title="Sheet" onDismiss={onDismiss}>
+      <BottomSheet size="compact" title="Sheet" onDismiss={onDismiss}>
         <button type="button">Inside</button>
       </BottomSheet>,
     );
@@ -62,7 +62,7 @@ describe("BottomSheet — scroll lock, native shell", () => {
     region.className = "app-content-scroll-region";
     document.body.appendChild(region);
 
-    const { unmount } = render(<BottomSheet title="Sheet" onDismiss={vi.fn()} children="x" />);
+    const { unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={vi.fn()} children="x" />);
 
     // body/html never scroll in the native shell (see styles.css), so the
     // browser-only position:fixed body-lock trick must not apply here.
@@ -79,7 +79,7 @@ describe("BottomSheet — scroll lock, native shell", () => {
     // No .app-content-scroll-region in the DOM (e.g. a transient auth
     // loading/offline screen that renders no AppShell content) — never
     // crash, just fall back to locking body.
-    const { unmount } = render(<BottomSheet title="Sheet" onDismiss={vi.fn()} children="x" />);
+    const { unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={vi.fn()} children="x" />);
 
     expect(document.body.style.position).toBe("fixed");
 
@@ -96,7 +96,7 @@ describe("BottomSheet — scroll lock, native shell", () => {
     function ToggleSheet() {
       const [open, setOpen] = useState(true);
       return open ? (
-        <BottomSheet title="Sheet" onDismiss={() => setOpen(false)} children="x" />
+        <BottomSheet size="compact" title="Sheet" onDismiss={() => setOpen(false)} children="x" />
       ) : (
         <button type="button" onClick={() => setOpen(true)}>Reopen</button>
       );
@@ -127,7 +127,7 @@ describe("BottomSheet — scroll lock, native shell", () => {
 describe("BottomSheet — dismissal-stack registration (Android Back integration)", () => {
   it("registers itself as dismissible while mounted, and dismissTopmost() calls the latest onDismiss", () => {
     const onDismiss = vi.fn();
-    const { unmount } = render(<BottomSheet title="Sheet" onDismiss={onDismiss} children="x" />);
+    const { unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={onDismiss} children="x" />);
 
     expect(dismissTopmost()).toBe(true);
     expect(onDismiss).toHaveBeenCalledTimes(1);
@@ -137,7 +137,7 @@ describe("BottomSheet — dismissal-stack registration (Android Back integration
 
   it("unregisters on unmount — dismissTopmost() finds nothing once closed", () => {
     const onDismiss = vi.fn();
-    const { unmount } = render(<BottomSheet title="Sheet" onDismiss={onDismiss} children="x" />);
+    const { unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={onDismiss} children="x" />);
 
     unmount();
 
@@ -148,8 +148,8 @@ describe("BottomSheet — dismissal-stack registration (Android Back integration
   it("dismisses the topmost of two stacked sheets first, leaving the other registered", () => {
     const outer = vi.fn();
     const inner = vi.fn();
-    const { unmount: unmountOuter } = render(<BottomSheet title="Outer" onDismiss={outer} children="x" />);
-    const { unmount: unmountInner } = render(<BottomSheet title="Inner" onDismiss={inner} children="x" />);
+    const { unmount: unmountOuter } = render(<BottomSheet size="compact" title="Outer" onDismiss={outer} children="x" />);
+    const { unmount: unmountInner } = render(<BottomSheet size="compact" title="Inner" onDismiss={inner} children="x" />);
 
     expect(dismissTopmost()).toBe(true);
     expect(inner).toHaveBeenCalledTimes(1);
@@ -165,9 +165,9 @@ describe("BottomSheet — dismissal-stack registration (Android Back integration
   it("always calls the latest onDismiss even after a parent re-render passes a new callback", () => {
     const first = vi.fn();
     const second = vi.fn();
-    const { rerender, unmount } = render(<BottomSheet title="Sheet" onDismiss={first} children="x" />);
+    const { rerender, unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={first} children="x" />);
 
-    rerender(<BottomSheet title="Sheet" onDismiss={second} children="x" />);
+    rerender(<BottomSheet size="compact" title="Sheet" onDismiss={second} children="x" />);
     expect(dismissTopmost()).toBe(true);
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
@@ -183,7 +183,7 @@ describe("BottomSheet — focus handling on close (calendar-save zoom/jump regre
     trigger.focus();
 
     const { unmount, getByLabelText } = render(
-      <BottomSheet title="Add event" onDismiss={vi.fn()}>
+      <BottomSheet size="compact" title="Add event" onDismiss={vi.fn()}>
         <input aria-label="Title" />
       </BottomSheet>,
     );
@@ -204,7 +204,7 @@ describe("BottomSheet — focus handling on close (calendar-save zoom/jump regre
     document.body.appendChild(trigger);
     trigger.focus();
 
-    const { unmount } = render(<BottomSheet title="Sheet" onDismiss={vi.fn()} children="x" />);
+    const { unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={vi.fn()} children="x" />);
 
     const focusSpy = vi.spyOn(trigger, "focus");
     unmount();
@@ -220,7 +220,7 @@ describe("BottomSheet — focus handling on close (calendar-save zoom/jump regre
 
     // Nothing under the dialog is ever explicitly focused here — must not
     // throw or blur an unrelated element.
-    const { unmount } = render(<BottomSheet title="Sheet" onDismiss={vi.fn()} children="x" />);
+    const { unmount } = render(<BottomSheet size="compact" title="Sheet" onDismiss={vi.fn()} children="x" />);
     expect(() => unmount()).not.toThrow();
     trigger.remove();
   });
@@ -251,10 +251,16 @@ describe("BottomSheet — software keyboard and footer", () => {
     expect(backdrop).not.toHaveClass("sheet-follows-visual-viewport");
   });
 
+  it("names each of two open sheets by its own title", () => {
+    render(<><BottomSheet size="wide" title="Swimming lesson" onDismiss={vi.fn()}>a</BottomSheet><BottomSheet size="standard" title="Copy event" onDismiss={vi.fn()}>b</BottomSheet></>);
+    expect(screen.getAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label"))).toEqual(["Swimming lesson", "Copy event"]);
+    expect(screen.getByRole("dialog", { name: "Copy event" })).toHaveTextContent("b");
+  });
+
   it("marks sheets with a footer so the body does not repeat the home-indicator inset", () => {
-    const { container, rerender } = render(<BottomSheet title="Sheet" onDismiss={vi.fn()}>x</BottomSheet>);
+    const { container, rerender } = render(<BottomSheet size="compact" title="Sheet" onDismiss={vi.fn()}>x</BottomSheet>);
     expect(container.querySelector(".bottom-sheet")).not.toHaveClass("has-footer");
-    rerender(<BottomSheet title="Sheet" onDismiss={vi.fn()} footer={<button type="button">Save</button>}>x</BottomSheet>);
+    rerender(<BottomSheet size="compact" title="Sheet" onDismiss={vi.fn()} footer={<button type="button">Save</button>}>x</BottomSheet>);
     expect(container.querySelector(".bottom-sheet")).toHaveClass("has-footer");
   });
 });

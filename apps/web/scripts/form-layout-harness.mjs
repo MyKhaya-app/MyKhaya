@@ -36,6 +36,10 @@ const outputDir = path.resolve(
 const iphoneHome = { top: 20, bottom: 0 };
 const iphoneNotch = { top: 59, bottom: 34 };
 const notchLandscape = { left: 59, right: 59, bottom: 21 };
+// `only` limits a profile to one fixture. A phone in landscape with its
+// keyboard open leaves the shared sheet no usable body, for every form: a
+// known limitation of BottomSheet, recorded in location-services.md §21.18.
+// The location panel handles that case itself, so it is measured there.
 export const PROFILES = [
   { name: "320x568", width: 320, height: 568, insets: iphoneHome },
   { name: "375x667", width: 375, height: 667, insets: iphoneHome },
@@ -52,6 +56,9 @@ export const PROFILES = [
   { name: "1440x900", width: 1440, height: 900, insets: {} },
   { name: "393x852-keyboard", width: 393, height: 852, insets: iphoneNotch, keyboard: 336 },
   { name: "320x568-keyboard", width: 320, height: 568, insets: iphoneHome, keyboard: 253 },
+  { name: "667x375-landscape-keyboard", width: 667, height: 375, insets: {}, keyboard: 206, only: "event-editor-location" },
+  { name: "852x393-landscape-notch-keyboard", width: 852, height: 393, insets: notchLandscape, keyboard: 220, only: "event-editor-location" },
+  { name: "duo-inner-900x740-keyboard", width: 900, height: 740, insets: { top: 20, right: 93 }, overlay: { right: 93, top: 106 }, keyboard: 330 },
   { name: "duo-outer-512x740-keyboard", width: 512, height: 740, insets: { top: 20, right: 93 }, overlay: { right: 93, top: 165 }, keyboard: 300 },
 ];
 
@@ -65,7 +72,8 @@ async function bundle() {
     jsx: "automatic",
     outfile: path.join(outputDir, "fixtures.js"),
     alias: { "@": webDir },
-    define: { "process.env.NODE_ENV": '"production"' },
+    // No web commit, as in a stable build: development-only readings stay off.
+    define: { "process.env.NODE_ENV": '"production"', "process.env.MYKHAYA_WEB_COMMIT": '""', "process.env.MYKHAYA_WEB_BUILD_TIME": '""' },
     logLevel: "warning",
   });
   const tokens = await fs.readFile(path.resolve(webDir, "..", "..", "packages", "design-tokens", "src", "tokens.css"), "utf8");
@@ -96,6 +104,126 @@ async function inspect(page, profile, extra = {}) {
 // Each scenario returns the states to measure; `checks` are functional
 // assertions about the interactive state itself.
 const SCENARIOS = [
+  {
+    // Location Services (§21.18): the suggestion panel part-way down the
+    // event editor, with the on-screen keyboard opening before anything is
+    // typed, as on a phone. Opens upwards or downwards by the room there is.
+    fixture: "event-editor-location",
+    async run(page, measure, profile) {
+      const sheet = page.locator(".bottom-sheet");
+      const input = sheet.getByRole("combobox", { name: "Location" });
+      const panel = sheet.locator(".location-field-search");
+      const body = sheet.locator(".sheet-content");
+      const seen = () => page.evaluate(() => [...document.querySelectorAll(".location-field-search [role=option]")].filter((option) => {
+        const box = option.getBoundingClientRect();
+        const bottom = Math.min(box.bottom, window.visualViewport.height);
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 22);
+        return bottom - box.top >= 44 && hit && option.contains(hit);
+      }).length);
+      const summaryTop = () => body.evaluate((element) => element.querySelector("details").getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop);
+      const restingTop = await summaryTop();
+      await input.click();
+      if (profile.keyboard) await page.evaluate((height) => window.simulateKeyboard(height), profile.keyboard);
+      const checks = [];
+      await panel.getByText(/private place search/).waitFor({ timeout: 5000 }).catch(() => checks.push("Privacy note not shown before typing"));
+      if (await page.evaluate(() => window.locationSearches)) checks.push("Searched before anything was typed");
+      await measure("focused", checks);
+
+      const openChecks = [];
+      await input.fill("rive");
+      await panel.getByRole("group", { name: "Suggested places" }).waitFor({ state: "attached", timeout: 5000 }).catch(() => openChecks.push("Suggested places not shown"));
+      if ((await seen()) < 1) openChecks.push("No suggestion can be seen and tapped");
+      if (profile.keyboard && (await panel.getAttribute("data-placement")) !== "above") openChecks.push("Did not open upwards with the keyboard open");
+      if (Math.abs((await summaryTop()) - restingTop) > 1) openChecks.push("The panel moved the rest of the form");
+      const searches = await page.evaluate(() => window.locationSearches);
+      await measure("typed", openChecks);
+
+      // Both directions, by scrolling the real sheet: input at the bottom of
+      // the body, then (with space added after the form) at the top.
+      const moveChecks = [];
+      const inputTo = (edge) => body.evaluate((element, where) => {
+        const field = element.querySelector(".location-field-input").getBoundingClientRect();
+        const view = element.getBoundingClientRect();
+        element.scrollTop += where === "bottom" ? field.bottom - view.bottom + 8 : field.top - view.top - 8;
+      }, edge);
+      await body.evaluate((element) => { element.firstElementChild.style.marginBottom = "900px"; });
+      await inputTo("bottom");
+      await page.waitForTimeout(60);
+      if ((await panel.getAttribute("data-placement")) !== "above") moveChecks.push("Did not open upwards with the input at the bottom");
+      await measure("opens-up", moveChecks);
+      // As the person's own scroll: otherwise a mobile layout makes room above again.
+      await body.dispatchEvent("wheel");
+      await inputTo("top");
+      await page.waitForTimeout(60);
+      const downChecks = [];
+      if ((await panel.getAttribute("data-placement")) !== "below") downChecks.push("Did not open downwards with the input at the top");
+      // The results scroll on their own: neither the sheet nor the choice moves.
+      const before = await body.evaluate((element) => element.scrollTop);
+      await panel.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      if (!(await panel.evaluate((element) => element.scrollTop > 0))) downChecks.push("Results do not scroll");
+      if ((await body.evaluate((element) => element.scrollTop)) !== before) downChecks.push("Scrolling the results scrolled the sheet");
+      if ((await input.inputValue()) !== "rive") downChecks.push("Scrolling the results chose a location");
+      if ((await page.evaluate(() => window.locationSearches)) !== searches) downChecks.push("Moving the panel sent another search");
+      await measure("opens-down", downChecks);
+
+      const closeChecks = [];
+      await panel.evaluate((element) => { element.scrollTop = 0; });
+      await panel.getByRole("option").first().click();
+      if (await panel.count()) closeChecks.push("Choosing did not close the panel");
+      if (!(await input.inputValue()).startsWith("Grandma")) closeChecks.push("Choosing did not fill the field");
+      if (await sheet.getAttribute("data-location-panel")) closeChecks.push("The sheet's header and footer did not come back");
+      if (profile.keyboard) await page.evaluate(() => window.simulateKeyboard(0));
+      if (!(await sheet.getByRole("button", { name: "Save event" }).isVisible())) closeChecks.push("Save is not visible after choosing");
+      if (closeChecks.length) await measure("chosen", closeChecks);
+    },
+  },
+  {
+    // Location Services B.1 (§21.7): the open list with long previous
+    // locations and places, the search-country line and the actions.
+    fixture: "location-suggestions",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const input = sheet.getByRole("combobox", { name: "Location" });
+      await input.click();
+      await input.fill("rive");
+      const checks = [];
+      await sheet.getByRole("group", { name: "Suggested places" }).waitFor({ timeout: 5000 }).catch(() => checks.push("Suggested places not shown"));
+      if (!(await sheet.getByText(/^Previously used/).first().isVisible())) checks.push("Previously used group not shown");
+      const options = sheet.getByRole("option");
+      for (let index = 0; index < (await options.count()); index += 1) {
+        const box = await options.nth(index).boundingBox();
+        if (!box || box.height < 44) checks.push(`Option ${index + 1} is not a 44px target`);
+      }
+      for (const name of ["Show more places", "Change", "Type without suggestions"]) {
+        const box = await sheet.getByRole("button", { name, exact: true }).boundingBox();
+        if (!box || box.height < 44) checks.push(`${name} is not a 44px target`);
+      }
+      if (!(await sheet.getByText(/Searching in Saint Helena/).isVisible())) checks.push("Search country not shown");
+      await measure("suggestions-open", checks, { scrollToEnd: true });
+    },
+  },
+  {
+    // Personal Country or region (Location Services §21.15): the longest
+    // country name chosen, then the searchable list open.
+    fixture: "country-picker",
+    async run(page, measure) {
+      const sheet = page.locator(".bottom-sheet");
+      const input = sheet.getByRole("combobox", { name: "Country or region" });
+      const checks = [];
+      if ((await input.inputValue()) !== "Saint Helena, Ascension and Tristan da Cunha") checks.push("Chosen country not shown");
+      await measure("chosen-long-name", checks);
+      await input.click();
+      await input.fill("sa");
+      const listChecks = [];
+      const options = sheet.getByRole("option");
+      if ((await options.count()) < 3) listChecks.push("Expected several matching options");
+      for (let index = 0; index < Math.min(await options.count(), 4); index += 1) {
+        const box = await options.nth(index).boundingBox();
+        if (!box || box.height < 44) listChecks.push(`Option ${index + 1} is not a 44px target`);
+      }
+      await measure("list-open", listChecks);
+    },
+  },
   {
     // Location Services Release B: the location field with a chosen place,
     // then in search mode (no server here, so the "unavailable" state).
@@ -191,6 +319,16 @@ const SCENARIOS = [
   },
   { fixture: "copy-event-error", async run(page, measure) { await measure("error", []); } },
   { fixture: "primitives", async run(page, measure) { await measure("primitives", [], { scrollToEnd: true }); } },
+  ...[["compact", 450], ["standard", 660]].map(([size, most]) => ({
+    fixture: `sheet-${size}`,
+    async run(page, measure, profile) {
+      const width = (await page.locator(".bottom-sheet").boundingBox()).width;
+      const room = profile.width - (profile.insets.left ?? 0) - (profile.insets.right ?? 0);
+      // A phone on its side keeps the released 720px sheet.
+      const expected = Math.min(room, profile.height <= 520 ? 720 : most);
+      await measure(size, Math.abs(width - expected) < 1 ? [] : [`The sheet is ${width}px wide, not ${expected}px`]);
+    },
+  })),
   { fixture: "legacy-sheet", async run(page, measure) { await measure("no-footer", []); } },
 ];
 
@@ -199,6 +337,7 @@ const browser = await chromium.launch();
 const results = [];
 for (const profile of PROFILES) {
   for (const scenario of SCENARIOS) {
+    if (profile.only && profile.only !== scenario.fixture) continue;
     const page = await browser.newPage({ viewport: { width: profile.width, height: profile.height } });
     await page.goto(`${url}#${scenario.fixture}`);
     await page.locator("#insets").evaluate((style, css) => { style.textContent = css; }, insetCss(profile.insets));
@@ -215,7 +354,7 @@ for (const profile of PROFILES) {
       await page.screenshot({ path: path.join(outputDir, screenshot) });
       results.push({ fixture: scenario.fixture, state, profile: profile.name, checks, issues: layout.issues, advisories: layout.advisories, metrics: layout.metrics, screenshot });
     };
-    await scenario.run(page, measure);
+    await scenario.run(page, measure, profile);
     await page.close();
   }
 }
@@ -228,6 +367,11 @@ const field = (inputAttributes, buttonAttributes, { padding = 52, buttonStyle = 
     <input ${inputAttributes} style="box-sizing:border-box;width:300px;height:50px;padding:0 ${padding}px 0 12px;border:1px solid #999;font:16px sans-serif">
     <button type="button" ${buttonAttributes} style="position:absolute;right:3px;top:3px;width:44px;height:44px;padding:0;border:0;${buttonStyle}">·</button>
   </div>`;
+const anchored = (panelStyle, outerStyle = "") => `
+  <div style="width:300px;${outerStyle}"><div style="position:relative;height:40px">
+    <input role="combobox" style="box-sizing:border-box;display:block;width:300px;height:40px">
+    <div data-anchored-panel style="position:absolute;left:0;right:0;height:80px;background:#fff;${panelStyle}"><button type="button" style="width:200px;height:60px">Option</button></div>
+  </div><input style="box-sizing:border-box;margin-top:20px;width:300px;height:40px"></div>`;
 const ADORNED = 'data-input-adornment="password-visibility" aria-controls="pw"';
 const INSPECTOR_SELF_TESTS = [
   { name: "marked password toggle over its own padded input passes", html: field('id="pw" type="password"', `${ADORNED} aria-label="Show password"`), expect: [] },
@@ -240,6 +384,13 @@ const INSPECTOR_SELF_TESTS = [
   { name: "a toggle removed from the keyboard order fails", html: field('id="pw" type="password"', `${ADORNED} tabindex="-1" aria-label="Show password"`), expect: ["input-adornment"] },
   { name: "a toggle whose name does not match the field's state fails", html: field('id="pw" type="password"', `${ADORNED} aria-label="Hide password"`), expect: ["input-adornment"] },
   { name: "two plain overlapping inputs still fail", html: '<div style="position:relative"><input style="position:absolute;left:0;top:0;width:200px;height:40px"><input style="position:absolute;left:100px;top:10px;width:200px;height:40px"></div>', expect: ["control-overlap"] },
+  // Anchored panels may cover neighbouring fields, never their own input, and
+  // must be attached, as wide as the input and uncut.
+  { name: "an attached anchored panel over the next field passes", html: anchored("top:46px"), expect: [] },
+  { name: "the same panel without the marker still fails", html: anchored("top:46px").replace("data-anchored-panel", ""), expect: ["control-overlap"] },
+  { name: "an anchored panel over its own input fails", html: anchored("top:20px"), expect: ["anchored-panel"] },
+  { name: "an anchored panel away from its input fails", html: anchored("top:90px"), expect: ["anchored-panel"] },
+  { name: "an anchored panel cut off by its scroller fails", html: anchored("top:46px", "height:90px;overflow:auto"), expect: ["anchored-panel"] },
   // Focus zoom: on for touch profiles only, and only for text controls.
   { name: "a 15px select fails the focus-zoom check on a touch profile", html: '<select style="font-size:15px"><option>All meals</option></select>', options: { minimumControlFontSize: 16 }, expect: ["focus-zoom"] },
   { name: "16px text controls and small checkboxes pass the focus-zoom check", html: '<input style="font-size:16px"><textarea style="font-size:16px"></textarea><input type="checkbox" style="font-size:10px">', options: { minimumControlFontSize: 16 }, expect: [] },

@@ -47,7 +47,12 @@ async def create_verified_user(client: AsyncClient, email: str) -> None:
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Nudges Owner", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Nudges Owner",
+            "password": PASSWORD,
+        },
     )
     assert registered.status_code == 202, registered.text
     async with SessionFactory() as db:

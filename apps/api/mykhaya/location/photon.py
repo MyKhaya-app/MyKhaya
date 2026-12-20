@@ -30,6 +30,10 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 MAX_RESPONSE_BYTES = 128 * 1024
 API_PATH = "/api"
+# Result language (D-18): the app's language. MyKhaya has no per-person
+# language preference yet, so English; Photon falls back to the local name
+# where no English name exists.
+RESULT_LANGUAGE = "en"
 
 FailureCategory = Literal["timeout", "connectivity", "http_status", "malformed", "oversized"]
 
@@ -114,11 +118,18 @@ def normalise_feature(feature: Any) -> PhotonResult | None:
     street = _text(props.get("street"), 120)
     housenumber = _text(props.get("housenumber"), 20)
     street_line = " ".join(part for part in (housenumber, street) if part) or None
+    # Fall back through progressively broader parts, so a result identified
+    # only by a postcode or locality is shown instead of silently dropped
+    # (finding F-3, §21.6).
     name = (
         _text(props.get("name"), 200)
         or street_line
         or _text(props.get("city"), 120)
+        or _text(props.get("postcode"), 20)
+        or _text(props.get("locality"), 120)
+        or _text(props.get("district"), 120)
         or _text(props.get("county"), 120)
+        or _text(props.get("state"), 120)
     )
     if not name:
         return None
@@ -159,8 +170,19 @@ async def search(
     *,
     limit: int,
     timeout_seconds: float,
+    country_code: str | None = None,
+    lang: str | None = None,
 ) -> PhotonOutcome:
-    """Search Photon once. Never raises for provider failures; never retries."""
+    """Search Photon once. Never raises for provider failures; never retries.
+
+    ``country_code`` (an ISO 3166-1 alpha-2 code already validated against
+    mykhaya.countries) restricts results to that country with Photon's
+    ``countrycode`` filter (Photon 1.1+); None searches worldwide."""
+    params = {"q": query, "limit": str(limit)}
+    if lang:
+        params["lang"] = lang
+    if country_code:
+        params["countrycode"] = country_code
     started = time.monotonic()
 
     def done(results: list[PhotonResult], failure: FailureCategory | None) -> PhotonOutcome:
@@ -170,7 +192,7 @@ async def search(
         async with client.stream(
             "GET",
             f"{base_url}{API_PATH}",
-            params={"q": query, "limit": str(limit)},
+            params=params,
             timeout=timeout_seconds,
             follow_redirects=False,
         ) as response:

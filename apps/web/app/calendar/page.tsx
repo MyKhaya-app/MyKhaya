@@ -41,7 +41,9 @@ import { participantsForEvent } from "@/components/avatar-stack-logic";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { FormActions, FormField, FormLayout, FormRow, FormSection, FormSheet } from "@/components/form-layout";
 import { isNativeShell } from "@/components/native-runtime";
-import { desktopShellViewport } from "@/components/use-desktop-shell";
+import { desktopShellViewport, useFinePointer, useWideDesktopShellActive } from "@/components/use-desktop-shell";
+import { useMinuteClock } from "../home/home-desktop";
+import { TimeGrid } from "./time-grid";
 import { NATIVE_COMPACT_RAIL_QUERY, NATIVE_WIDE_QUERY } from "@/components/native-layout";
 import { useActiveHome } from "@/components/use-active-home";
 import { useConsumerPrimaryAction } from "@/components/consumer-action-dock";
@@ -73,6 +75,7 @@ import {
   filterVisibleEvents,
   groupEventsByDay,
   initialCalendarView,
+  linkedCalendarView,
   isCalendarLockedForSelection,
   monthCells,
   monthRange,
@@ -88,6 +91,7 @@ import {
   zonedTimeToUtc,
   zonedToday,
 } from "./calendar-utils";
+import { useCreateIntent } from "@/components/use-create-intent";
 
 type ViewMode = "month" | "week" | "day" | "agenda";
 const VIEW_STORAGE = "mykhaya.calendar.view";
@@ -821,133 +825,139 @@ function EventForm({
           })}
         </div>
       )}
-      <FormSection title="When">
-        <label className="calendar-event-all-day">
-          All day
-          <input
-            className="switch"
-            type="checkbox"
-            role="switch"
-            aria-checked={allDay}
-            checked={allDay}
-            onChange={(event) => onToggleAllDay(event.target.checked)}
-          />
-        </label>
-        <FormField label={multiDay ? "Starts" : "Date"}>
-          {(control) => (
+      <FormRow whenRoomy minColumnWidth="28rem" className="form-row-sections">
+        <FormSection title="When">
+          <label className="calendar-event-all-day">
+            All day
             <input
-              {...control}
-              type="date"
-              value={startDate}
-              onChange={(event) => onStartDateChange(event.target.value)}
-              required
+              className="switch"
+              type="checkbox"
+              role="switch"
+              aria-checked={allDay}
+              checked={allDay}
+              onChange={(event) => onToggleAllDay(event.target.checked)}
             />
-          )}
-        </FormField>
-        {multiDay && (
-          <FormField label="Ends" hint={endNotice}>
-            {(control) => (
-              <input
-                {...control}
-                type="date"
-                value={endDate}
-                onChange={(event) => onEndDateChange(event.target.value)}
-                required
-              />
-            )}
-          </FormField>
-        )}
-        {!allDay && (
-          <FormRow>
-            <FormField label="Start time">
+          </label>
+          {/* With room: the date beside its times, or Starts beside Ends with
+              the times underneath. */}
+          <FormRow whenRoomy minColumnWidth={multiDay ? "10rem" : "17rem"}>
+            <FormField label={multiDay ? "Starts" : "Date"}>
               {(control) => (
                 <input
                   {...control}
-                  type="time"
-                  value={startTime}
-                  onChange={(event) => onStartTimeChange(event.target.value)}
+                  type="date"
+                  value={startDate}
+                  onChange={(event) => onStartDateChange(event.target.value)}
                   required
                 />
               )}
             </FormField>
-            <FormField label="End time" hint={multiDay ? undefined : endNotice}>
-              {(control) => (
-                <input
-                  {...control}
-                  type="time"
-                  value={endTime}
-                  onChange={(event) => onEndTimeChange(event.target.value)}
-                  required
-                />
-              )}
-            </FormField>
-          </FormRow>
-        )}
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => onToggleMultiDay(!multiDay)}
-        >
-          {multiDay ? "Same day event" : "Ends on another day"}
-        </button>
-      </FormSection>
-      {/* A Personal Calendar event is never shared — see create_event's
-          Personal-Calendar member check — so there is nothing for the
-          People section to offer while it's selected. Same reasoning for an
-          externally shared event: the recipient isn't a Home member, so
-          there's no household roster to assign it to. */}
-      {members.length > 0 &&
-        !isSharedEvent &&
-        calendarTarget !== PERSONAL_CALENDAR_VALUE &&
-        !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
-        <FormSection title="People">
-          <div className="member-list">
-            {members.map((member) => {
-              // Assigning a *new* member is the Family-only "shared event"
-              // capability (events.shared.enabled) — a member already on this
-              // event stays freely toggleable (so removing one, or simply
-              // re-saving other fields, always works) even on Free; only
-              // checking a box for someone not already assigned is locked.
-              // Disabling (rather than hiding) an already-checked box would
-              // drop it from the submitted form data entirely, so this only
-              // ever disables boxes that are unchecked to begin with.
-              const alreadyIncluded = initial?.member_ids.includes(member.user_id) ?? false;
-              const locked = !sharedEventsEnabled && !alreadyIncluded;
-              return (
-                <label
-                  className={`member-row${locked ? " member-row-locked" : ""}`}
-                  key={member.user_id}
-                >
-                  <Avatar
-                    id={member.user_id}
-                    name={member.display_name}
-                    colour={member.colour}
-                    avatarVersion={member.avatar_version}
-                    size="sm"
-                  />
-                  <span className="member-row-name">
-                    {member.display_name}
-                    {locked && <span className="quiet-state"> · Family</span>}
-                  </span>
+            {multiDay && (
+              <FormField label="Ends" hint={endNotice}>
+                {(control) => (
                   <input
-                    name="members"
-                    type="checkbox"
-                    value={member.user_id}
-                    defaultChecked={alreadyIncluded}
-                    disabled={locked}
-                    aria-label={`Include ${member.display_name}`}
+                    {...control}
+                    type="date"
+                    value={endDate}
+                    onChange={(event) => onEndDateChange(event.target.value)}
+                    required
                   />
-                </label>
-              );
-            })}
-          </div>
-          {!sharedEventsEnabled && (
-            <p className="form-field-hint">
-              Assigning this event to other household members is available with MyKhaya Family.
-            </p>
-          )}
+                )}
+              </FormField>
+            )}
+            {!allDay && (
+              <FormRow className={multiDay ? "form-wide" : undefined}>
+                <FormField label="Start time">
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="time"
+                      value={startTime}
+                      onChange={(event) => onStartTimeChange(event.target.value)}
+                      required
+                    />
+                  )}
+                </FormField>
+                <FormField label="End time" hint={multiDay ? undefined : endNotice}>
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="time"
+                      value={endTime}
+                      onChange={(event) => onEndTimeChange(event.target.value)}
+                      required
+                    />
+                  )}
+                </FormField>
+              </FormRow>
+            )}
+          </FormRow>
+          <button
+            type="button"
+            className="secondary calendar-event-multi-day"
+            onClick={() => onToggleMultiDay(!multiDay)}
+          >
+            {multiDay ? "Same day event" : "Ends on another day"}
+          </button>
         </FormSection>
-      )}
+        {/* A Personal Calendar event is never shared — see create_event's
+            Personal-Calendar member check — so there is nothing for the
+            People section to offer while it's selected. Same reasoning for an
+            externally shared event: the recipient isn't a Home member, so
+            there's no household roster to assign it to. */}
+        {members.length > 0 &&
+          !isSharedEvent &&
+          calendarTarget !== PERSONAL_CALENDAR_VALUE &&
+          !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
+          <FormSection title="People">
+            <div className="member-list">
+              {members.map((member) => {
+                // Assigning a *new* member is the Family-only "shared event"
+                // capability (events.shared.enabled) — a member already on this
+                // event stays freely toggleable (so removing one, or simply
+                // re-saving other fields, always works) even on Free; only
+                // checking a box for someone not already assigned is locked.
+                // Disabling (rather than hiding) an already-checked box would
+                // drop it from the submitted form data entirely, so this only
+                // ever disables boxes that are unchecked to begin with.
+                const alreadyIncluded = initial?.member_ids.includes(member.user_id) ?? false;
+                const locked = !sharedEventsEnabled && !alreadyIncluded;
+                return (
+                  <label
+                    className={`member-row${locked ? " member-row-locked" : ""}`}
+                    key={member.user_id}
+                  >
+                    <Avatar
+                      id={member.user_id}
+                      name={member.display_name}
+                      colour={member.colour}
+                      avatarVersion={member.avatar_version}
+                      size="sm"
+                    />
+                    <span className="member-row-name">
+                      {member.display_name}
+                      {locked && <span className="quiet-state"> · Family</span>}
+                    </span>
+                    <input
+                      name="members"
+                      type="checkbox"
+                      value={member.user_id}
+                      defaultChecked={alreadyIncluded}
+                      disabled={locked}
+                      aria-label={`Include ${member.display_name}`}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+            {!sharedEventsEnabled && (
+              <p className="form-field-hint">
+                Assigning this event to other household members is available with MyKhaya Family.
+              </p>
+            )}
+          </FormSection>
+        )}
+      </FormRow>
       {isSharedEvent && (
         <p className="form-field-hint">
           {initial?.shared_by_home_name
@@ -955,108 +965,110 @@ function EventForm({
             : "Shared calendar — no Calendar Tag to choose here."}
         </p>
       )}
-      {!isSharedEvent && (
-        <FormField
-          label="Calendar"
-          hint={
-            calendarTarget === PERSONAL_CALENDAR_VALUE
-              ? "Only you can see events in this calendar."
-              : calendarTarget.startsWith(SHARE_VALUE_PREFIX)
-                ? "This event will be created on a calendar shared with you — everyone it's shared with can see it."
-              : undefined
-          }
-          error={calendarTargetError || undefined}
-        >
-          {(control) => (
-            <select
-              {...control}
-              name="calendar"
-              value={calendarTarget}
-              onChange={(event) => {
-                setCalendarTarget(event.target.value);
-                setCalendarTargetError("");
-              }}
-              // Where an event lives is fixed at creation — matching the
-              // backend's EventUpdate schema, which has no calendar_id field at
-              // all (moving an existing event between calendars isn't
-              // supported). Shown (not hidden) on edit so it's still clear
-              // which calendar the event belongs to.
-              disabled={Boolean(initial)}
-              required={!initial && hasCalendarOptions}
-            >
-              <optgroup label="Home calendars">
-                {homeCalendars.map((calendar) => {
-                  const locked = isCalendarLockedForSelection(calendar, initial?.calendar_id);
+      <FormRow whenRoomy minColumnWidth="14rem">
+        {!isSharedEvent && (
+          <FormField
+            label="Calendar"
+            hint={
+              calendarTarget === PERSONAL_CALENDAR_VALUE
+                ? "Only you can see events in this calendar."
+                : calendarTarget.startsWith(SHARE_VALUE_PREFIX)
+                  ? "This event will be created on a calendar shared with you — everyone it's shared with can see it."
+                : undefined
+            }
+            error={calendarTargetError || undefined}
+          >
+            {(control) => (
+              <select
+                {...control}
+                name="calendar"
+                value={calendarTarget}
+                onChange={(event) => {
+                  setCalendarTarget(event.target.value);
+                  setCalendarTargetError("");
+                }}
+                // Where an event lives is fixed at creation — matching the
+                // backend's EventUpdate schema, which has no calendar_id field at
+                // all (moving an existing event between calendars isn't
+                // supported). Shown (not hidden) on edit so it's still clear
+                // which calendar the event belongs to.
+                disabled={Boolean(initial)}
+                required={!initial && hasCalendarOptions}
+              >
+                <optgroup label="Home calendars">
+                  {homeCalendars.map((calendar) => {
+                    const locked = isCalendarLockedForSelection(calendar, initial?.calendar_id);
+                    return (
+                      <option key={calendar.id} value={calendar.id} disabled={locked}>
+                        {calendar.is_primary ? "Home calendar" : calendar.name}
+                        {locked ? " (Family)" : ""}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+                {personalCalendar && (() => {
+                  const locked = isCalendarLockedForSelection(personalCalendar, initial?.calendar_id);
                   return (
-                    <option key={calendar.id} value={calendar.id} disabled={locked}>
-                      {calendar.is_primary ? "Home calendar" : calendar.name}
+                    <option value={PERSONAL_CALENDAR_VALUE} disabled={locked}>
+                      Personal calendar
+                      {locked ? " (Family)" : ""}
+                    </option>
+                  );
+                })()}
+                {/* Only ever offered when creating a brand-new event — an
+                    existing event's calendar assignment never changes via edit
+                    (initial is undefined here whenever writableShares is
+                    non-empty, since the parent only passes shares for the create
+                    flow). */}
+                {writableShares.length > 0 && (
+                  <optgroup label="Shared calendars">
+                    {writableShares.map((share) => (
+                      <option key={share.id} value={`${SHARE_VALUE_PREFIX}${share.id}`}>
+                        {share.calendar_name} · {share.source_group_name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            )}
+          </FormField>
+        )}
+        {/* Calendar Tag: a colour/category tag, entirely separate from which
+            calendar contains the event (see PERSONAL_CALENDAR_VALUE's
+            docstring above) — never offered for a shared-calendar event or
+            target, since a CalendarEventLabel is Home-owned structure an
+            external recipient isn't authorised to use (same reasoning as the
+            People section above). */}
+        {!isSharedEvent && !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
+          <FormField label="Calendar Tag">
+            {(control) => (
+              <select
+                {...control}
+                name="tag"
+                value={tagSelection}
+                onChange={(event) => setTagSelection(event.target.value)}
+              >
+                <option value="">No tag</option>
+                {labels.map((label) => {
+                  // Transition-safe, matching update_event's own check: a tag
+                  // already assigned to this event stays selectable (so
+                  // resaving never breaks), but a different, over-the-plan-limit
+                  // tag preserved past a downgrade can't be newly assigned.
+                  const locked =
+                    label.commercial_access === "read_only_due_to_plan" &&
+                    initial?.label?.id !== label.id;
+                  return (
+                    <option key={label.id} value={label.id} disabled={locked}>
+                      {label.name}
                       {locked ? " (Family)" : ""}
                     </option>
                   );
                 })}
-              </optgroup>
-              {personalCalendar && (() => {
-                const locked = isCalendarLockedForSelection(personalCalendar, initial?.calendar_id);
-                return (
-                  <option value={PERSONAL_CALENDAR_VALUE} disabled={locked}>
-                    Personal calendar
-                    {locked ? " (Family)" : ""}
-                  </option>
-                );
-              })()}
-              {/* Only ever offered when creating a brand-new event — an
-                  existing event's calendar assignment never changes via edit
-                  (initial is undefined here whenever writableShares is
-                  non-empty, since the parent only passes shares for the create
-                  flow). */}
-              {writableShares.length > 0 && (
-                <optgroup label="Shared calendars">
-                  {writableShares.map((share) => (
-                    <option key={share.id} value={`${SHARE_VALUE_PREFIX}${share.id}`}>
-                      {share.calendar_name} · {share.source_group_name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          )}
-        </FormField>
-      )}
-      {/* Calendar Tag: a colour/category tag, entirely separate from which
-          calendar contains the event (see PERSONAL_CALENDAR_VALUE's
-          docstring above) — never offered for a shared-calendar event or
-          target, since a CalendarEventLabel is Home-owned structure an
-          external recipient isn't authorised to use (same reasoning as the
-          People section above). */}
-      {!isSharedEvent && !calendarTarget.startsWith(SHARE_VALUE_PREFIX) && (
-        <FormField label="Calendar Tag">
-          {(control) => (
-            <select
-              {...control}
-              name="tag"
-              value={tagSelection}
-              onChange={(event) => setTagSelection(event.target.value)}
-            >
-              <option value="">No tag</option>
-              {labels.map((label) => {
-                // Transition-safe, matching update_event's own check: a tag
-                // already assigned to this event stays selectable (so
-                // resaving never breaks), but a different, over-the-plan-limit
-                // tag preserved past a downgrade can't be newly assigned.
-                const locked =
-                  label.commercial_access === "read_only_due_to_plan" &&
-                  initial?.label?.id !== label.id;
-                return (
-                  <option key={label.id} value={label.id} disabled={locked}>
-                    {label.name}
-                    {locked ? " (Family)" : ""}
-                  </option>
-                );
-              })}
-            </select>
-          )}
-        </FormField>
-      )}
+              </select>
+            )}
+          </FormField>
+        )}
+      </FormRow>
       <FormField label="Location">
         {(control) => (
           <LocationField
@@ -1256,7 +1268,7 @@ function EventDetails({
       </div>
 
       {event.location_text && (
-        <div className="event-view-section">
+        <div className="event-view-section event-view-full">
           <span className="eyebrow">Location</span>
           <div className="event-view-value">
             <MapPin size={16} aria-hidden="true" />
@@ -1267,7 +1279,7 @@ function EventDetails({
       )}
 
       {people.length > 0 && (
-        <div className="event-view-section">
+        <div className="event-view-section event-view-full">
           <span className="eyebrow">People</span>
           <div className="event-view-people">
             {people.map((member) => (
@@ -1346,7 +1358,7 @@ function EventDetails({
       )}
 
       {event.description && (
-        <div className="event-view-section">
+        <div className="event-view-section event-view-full">
           <span className="eyebrow">Notes</span>
           <p className="event-view-notes">{event.description}</p>
         </div>
@@ -1434,6 +1446,7 @@ function RecurrenceScopeSheet({
         ];
   return (
     <BottomSheet
+      size="compact"
       title={mode === "edit" ? "Apply changes to" : "Delete recurring event"}
       onDismiss={busy ? () => {} : onCancel}
     >
@@ -1464,6 +1477,38 @@ function RecurrenceScopeSheet({
         </button>
       </nav>
     </BottomSheet>
+  );
+}
+
+const CALENDAR_CREATE_INTENTS = ["event"] as const;
+
+// The desktop layer's month shows up to four events a day before "+N more".
+const DESKTOP_MONTH_VISIBLE_ROW_CAP = 4;
+
+/**
+ * The Month, Week or Day grid in the desktop layer: focusable, and while it
+ * (or anything in it) has focus, Left and Right move to the previous or next
+ * period. No other keys, and nothing while typing in a field.
+ */
+function DeskGrid({ label, onMove, children }: { label: string; onMove: (direction: -1 | 1) => void; children: React.ReactNode }) {
+  return (
+    <div
+      className="calendar-desk-grid"
+      role="group"
+      tabIndex={0}
+      aria-label={`${label} grid. Left and right arrow keys change the ${label.toLowerCase()}.`}
+      aria-keyshortcuts="ArrowLeft ArrowRight"
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const target = event.target as HTMLElement;
+        if (target.closest("input, textarea, select, [contenteditable='true']")) return;
+        event.preventDefault();
+        onMove(event.key === "ArrowLeft" ? -1 : 1);
+      }}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -1502,6 +1547,9 @@ export default function CalendarPage() {
     enabled: featureEnabled && viewReady,
     onActivate: () => setEditorDay(focusDate),
   }), [featureEnabled, focusDate, viewReady]));
+  // The desktop header's Add menu (?create=event): the same Add event sheet
+  // as this page's own Add control, once the Calendar is ready.
+  useCreateIntent(CALENDAR_CREATE_INTENTS, featureEnabled && viewReady, () => setEditorDay(focusDate));
   const [selectedEvent, setSelectedEvent] = useState<EventOccurrence | null>(
     null,
   );
@@ -1513,6 +1561,34 @@ export default function CalendarPage() {
   // is an explicit, separate action. Reset by openEvent/closeEventSheet so
   // an event's draft state can never leak into the next event opened.
   const [editingSelected, setEditingSelected] = useState(false);
+  // Browser, 1280px and wider: Week and Day are a time grid, and a side
+  // panel holds the selected event's details (instead of its sheet), the
+  // selected day and the Who and Calendars filters. An event opened there
+  // shows in the panel; one opened below 1280px keeps its sheet, and a panel
+  // event shows as its sheet if the window narrows, so nothing open is lost.
+  const desktopLayer = useWideDesktopShellActive();
+  // Only a mouse or trackpad gets the panel's details and the two-column Add
+  // dialog; a touch screen in the desktop layer keeps the released sheets.
+  const finePointer = useFinePointer();
+  const [detailsInPanel, setDetailsInPanel] = useState(false);
+  const now = useMinuteClock(desktopLayer);
+  const addEventOpen = editorDay !== null;
+  // Ctrl+Enter (Cmd+Enter on a Mac) saves the Add event form, from any of
+  // its fields, in the desktop layer. The form's own validation still runs.
+  useEffect(() => {
+    if (!desktopLayer || !addEventOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const form = document.getElementById("calendar-new-event-form");
+      if (!(form instanceof HTMLFormElement) || !form.contains(event.target as Node)) return;
+      event.preventDefault();
+      // Not while a save is under way (its Save button is disabled then).
+      if (document.querySelector('button[type="submit"][form="calendar-new-event-form"]:disabled')) return;
+      form.requestSubmit();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [desktopLayer, addEventOpen]);
   // Set the instant Save/Delete is pressed on a recurring event's own
   // occurrence (never a shared-calendar one — see isRecurringOwnEvent), and
   // cleared on Cancel/success/failure-that-should-restart. Holding the
@@ -1722,7 +1798,16 @@ export default function CalendarPage() {
       desktopShellViewport() ||
       (isNativeShell() &&
         (window.matchMedia(NATIVE_WIDE_QUERY).matches || window.matchMedia(NATIVE_COMPACT_RAIL_QUERY).matches));
-    setView(initialCalendarView(window.localStorage.getItem(VIEW_STORAGE), wideLayout));
+    // A link may ask for a view and a day (Home's This week opens Week view
+    // on the chosen day). It applies to this visit only: the saved view is
+    // left as the person chose it.
+    const params = new URLSearchParams(window.location.search);
+    const linked = linkedCalendarView(params.get("view"), params.get("date"));
+    setView(linked.view ?? initialCalendarView(window.localStorage.getItem(VIEW_STORAGE), wideLayout));
+    if (linked.date) {
+      hasNavigated.current = true;
+      setFocusDate(linked.date);
+    }
     setViewReady(true);
   }, []);
 
@@ -1889,6 +1974,7 @@ export default function CalendarPage() {
   function openEvent(event: EventOccurrence, history?: EventHistory) {
     setSelectedEvent(event);
     setEditingSelected(false);
+    setDetailsInPanel(desktopLayer && finePointer);
     setEventHistory(history ?? null);
     setEventHistoryLoading(!event.share_id && !history);
     const requestKey = `${event.event_id}:${event.occurrence_start}`;
@@ -1909,6 +1995,7 @@ export default function CalendarPage() {
   }
   function closeEventSheet() {
     setSelectedEvent(null);
+    setDetailsInPanel(false);
     eventHistoryRequest.current = null;
     setEventHistory(null);
     setEventHistoryLoading(false);
@@ -2221,6 +2308,11 @@ export default function CalendarPage() {
   function openDay(day: Date) {
     hasNavigated.current = true;
     setFocusDate(day);
+    // The browser's desktop layer shows the day in its side panel, not a sheet.
+    if (desktopLayer) {
+      setSelectedDay(null);
+      return;
+    }
     setSelectedDay(nativeWideViewport ? null : day);
   }
 
@@ -2459,6 +2551,22 @@ export default function CalendarPage() {
                 </section>
               </aside>
             </div>
+          ) : desktopLayer ? (
+            <DeskGrid label="Month" onMove={move}>
+              <MonthSwipeView
+                cells={cells}
+                events={visibleEvents}
+                focusDate={focusDate}
+                timeZone={calendarTimezone}
+                weekStartsOn={weekStartsOn}
+                onDay={openDay}
+                onNavigate={move}
+                highlights={calendarHighlights}
+                selectedKey={focusedDateKey}
+                visibleRowCap={DESKTOP_MONTH_VISIBLE_ROW_CAP}
+                onAddDay={setEditorDay}
+              />
+            </DeskGrid>
           ) : (
             <MonthSwipeView
               cells={cells}
@@ -2473,7 +2581,30 @@ export default function CalendarPage() {
           )
         )}
 
-        {viewReady && view === "week" && (
+        {viewReady && desktopLayer && (view === "week" || view === "day") && (
+          <DeskGrid label={view === "week" ? "Week" : "Day"} onMove={move}>
+            <TimeGrid
+              days={
+                view === "week"
+                  ? Array.from({ length: 7 }, (_, index) => {
+                      const day = new Date(range.start);
+                      day.setUTCDate(day.getUTCDate() + index);
+                      return day;
+                    })
+                  : [focusDate]
+              }
+              events={visibleEvents}
+              timeZone={calendarTimezone}
+              today={zonedDateKey(now, calendarTimezone)}
+              now={now}
+              onSelect={openEvent}
+              onDay={openDay}
+              selectedKey={focusedDateKey}
+            />
+          </DeskGrid>
+        )}
+
+        {viewReady && view === "week" && !desktopLayer && (
           <section className="week-grid" aria-label="Week view">
             {Array.from({ length: 7 }, (_, index) => {
               const day = new Date(range.start);
@@ -2511,7 +2642,7 @@ export default function CalendarPage() {
           </section>
         )}
 
-        {viewReady && view === "day" && (
+        {viewReady && view === "day" && !desktopLayer && (
           <section className="day-view card" aria-label="Day view">
             <CalendarHighlightSummary items={calendarHighlights.filter((item) => item.date === dateKey(focusDate))} />
             <EventList
@@ -2552,8 +2683,124 @@ export default function CalendarPage() {
           </section>
         )}
 
+        {desktopLayer && viewReady && (() => {
+          const panelEvent = selectedEvent && detailsInPanel && !editingSelected ? selectedEvent : null;
+          const panelCanEdit = panelEvent
+            ? panelEvent.share_id
+              ? canEditSharedEvent(panelEvent)
+              : canEditEvent(activeHome?.capabilities ?? [], panelEvent, currentUserId)
+            : false;
+          const panelCanDelete = panelEvent
+            ? panelEvent.share_id
+              ? canDeleteSharedEvent(panelEvent)
+              : canDeleteEvent(activeHome?.capabilities ?? [])
+            : false;
+          const isToday = focusedDateKey === zonedDateKey(now, calendarTimezone);
+          const dayTitle = displayDate(focusDate, { weekday: "long", day: "numeric", month: "long" }, "UTC");
+          return (
+            <aside className="calendar-desk-side" aria-label="Calendar details and filters">
+              {panelEvent && (
+                <section className="card calendar-desk-card calendar-desk-event" aria-labelledby="calendar-desk-event-title">
+                  <header className="calendar-desk-card-header">
+                    <h2 id="calendar-desk-event-title">{panelEvent.title}</h2>
+                    <div className="calendar-desk-actions">
+                      <button type="button" disabled={!panelCanEdit} onClick={() => setEditingSelected(true)}>
+                        Edit
+                      </button>
+                      <button type="button" className="icon-button secondary" onClick={closeEventSheet} aria-label="Close event details">
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </header>
+                  <EventDetails
+                    event={panelEvent}
+                    history={eventHistory}
+                    historyLoading={eventHistoryLoading}
+                    members={members}
+                    timeZone={calendarTimezone}
+                    personalCalendarId={personalCalendarId}
+                    homeName={activeHome?.name ?? "Home calendar"}
+                    canDelete={panelCanDelete}
+                    onDelete={remove}
+                    onCopy={() => setCopyingEvent(true)}
+                    canCopy={!panelEvent.share_id && panelEvent.recurrence === "none" && panelCanEdit}
+                    busy={busy}
+                  />
+                </section>
+              )}
+              <section className="card calendar-desk-card" aria-labelledby="calendar-desk-day-title">
+                <header className="calendar-desk-card-header">
+                  <div>
+                    <p className="eyebrow">{isToday ? "Today" : "Selected day"}</p>
+                    <h2 id="calendar-desk-day-title">{dayTitle}</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button secondary"
+                    onClick={() => setEditorDay(focusDate)}
+                    aria-label={`Add event on ${dayTitle}`}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                  </button>
+                </header>
+                <CalendarHighlightSummary items={calendarHighlights.filter((item) => item.date === focusedDateKey)} />
+                {focusedEvents.length > 0 ? (
+                  <EventList
+                    events={focusedEvents}
+                    members={members}
+                    memberNames={memberNames}
+                    timeZone={calendarTimezone}
+                    onSelect={openEvent}
+                  />
+                ) : (
+                  <p className="hint">Nothing planned for this day.</p>
+                )}
+              </section>
+              <section className="card calendar-desk-card" aria-label="Filters">
+                <fieldset className="calendar-desk-filter">
+                  <legend>Who</legend>
+                  {[{ user_id: "", display_name: "Everyone" }, ...members].map((member) => (
+                    <label key={member.user_id || "everyone"} className="calendar-desk-filter-row">
+                      <input
+                        type="radio"
+                        name="calendar-desk-who"
+                        checked={memberFilter === member.user_id}
+                        onChange={() => chooseMember(member.user_id)}
+                      />
+                      <span>{member.display_name}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                <fieldset className="calendar-desk-filter">
+                  <legend>Calendars</legend>
+                  {[...homeCalendars, ...(personalCalendar ? [personalCalendar] : [])].map((calendar) => {
+                    const name = calendar.owner_user_id ? "Personal calendar" : calendar.name;
+                    return (
+                      <label key={calendar.id} className="calendar-desk-filter-row">
+                        <input type="checkbox" checked={!hiddenCalendarIds.has(calendar.id)} onChange={() => toggleCalendarVisibility(calendar.id)} />
+                        <span className="colour-dot" style={{ "--swatch-colour": resolveColour(calendar.color) } as React.CSSProperties} aria-hidden="true" />
+                        <span>{name}</span>
+                      </label>
+                    );
+                  })}
+                  {sharedCalendars.map((share) => (
+                    <label key={share.id} className="calendar-desk-filter-row">
+                      <input type="checkbox" checked={!hiddenCalendarIds.has(share.id)} onChange={() => toggleCalendarVisibility(share.id)} />
+                      <span className="colour-dot" style={{ "--swatch-colour": resolveColour(share.calendar_color ?? "teal") } as React.CSSProperties} aria-hidden="true" />
+                      <span>
+                        {share.calendar_name} <small>{share.source_group_name}</small>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              </section>
+            </aside>
+          );
+        })()}
+
         {selectedDay && (
           <BottomSheet
+            size="standard"
             title={displayDate(
               selectedDay,
               { weekday: "long", day: "numeric", month: "long" },
@@ -2608,7 +2855,7 @@ export default function CalendarPage() {
         )}
 
         {calendarSelectorOpen && (
-          <BottomSheet title="Calendars" onDismiss={() => setCalendarSelectorOpen(false)}>
+          <BottomSheet size="standard" title="Calendars" onDismiss={() => setCalendarSelectorOpen(false)}>
             <div className="calendar-visibility-list">
               <div className="calendar-visibility-group">
                 <span className="eyebrow calendar-visibility-heading">My calendars</span>
@@ -2692,7 +2939,7 @@ export default function CalendarPage() {
         )}
 
         {tagSelectorOpen && (
-          <BottomSheet title="Tags" onDismiss={() => setTagSelectorOpen(false)}>
+          <BottomSheet size="standard" title="Tags" onDismiss={() => setTagSelectorOpen(false)}>
             <div className="calendar-visibility-list">
               <div className="calendar-visibility-group">
                 {labels.length === 0 && (
@@ -2743,6 +2990,7 @@ export default function CalendarPage() {
             onDismiss={() => setEditorDay(null)}
             busy={busy}
             fullHeight
+            size="wide"
             primaryAction={
               <button type="submit" form="calendar-new-event-form" disabled={busy}>
                 {busy ? "Saving…" : "Save event"}
@@ -2769,7 +3017,7 @@ export default function CalendarPage() {
           </FormSheet>
         )}
 
-        {selectedEvent && !pendingEditPayload && !pendingDelete && (() => {
+        {selectedEvent && !pendingEditPayload && !pendingDelete && (editingSelected || !(detailsInPanel && desktopLayer)) && (() => {
           // An occurrence merged in from an externally shared calendar has
           // its own authority (CalendarShare.permission), independent of —
           // and usually entirely absent from — the viewer's Home
@@ -2788,6 +3036,9 @@ export default function CalendarPage() {
               onDismiss={closeEventSheet}
               showCloseButton={false}
               fullHeight
+              // The same for the details and the form, so that Edit neither
+              // moves nor resizes the sheet.
+              size="wide"
               footer={
                 <FormActions>
                   {editingSelected ? (

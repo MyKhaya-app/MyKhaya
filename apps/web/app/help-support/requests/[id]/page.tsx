@@ -196,7 +196,7 @@ export default function SupportRequestDetail({ params }: { params: Promise<{ id:
         </section>
       </div>
       {confirmingClose && (
-        <BottomSheet title="Close this support ticket?" onDismiss={() => !closing && setConfirmingClose(false)}>
+        <BottomSheet size="compact" title="Close this support ticket?" onDismiss={() => !closing && setConfirmingClose(false)}>
           <div className="support-close-confirmation">
             <p>Are you sure you want to close this ticket? You can still view the conversation afterwards.</p>
             {closeError && (

@@ -229,6 +229,7 @@ function AddReminderSheet({
 
   return (
     <FormSheet
+      size="standard"
       title="Add reminder"
       onDismiss={onClose}
       busy={busy}

@@ -454,7 +454,7 @@ async def create_verified_user(client: AsyncClient, email: str, name: str) -> uu
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": name, "password": PASSWORD},
+        json={"country_code": "GB", "email": email, "display_name": name, "password": PASSWORD},
     )
     assert response.status_code == 202
     async with SessionFactory() as db:

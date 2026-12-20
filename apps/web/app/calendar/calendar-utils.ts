@@ -1000,3 +1000,19 @@ export function initialCalendarView(stored: string | null, desktopShell: boolean
   }
   return desktopShell ? "month" : "agenda";
 }
+
+/**
+ * A view and day asked for in Calendar's URL (`?view=week&date=2026-12-17`),
+ * as Home's This week links: the view if it is one Calendar has, the day if it
+ * is a real calendar date. Either may be null; neither is saved as the
+ * person's preferred view.
+ */
+export function linkedCalendarView(view: string | null, date: string | null): { view: CalendarViewMode | null; date: Date | null } {
+  const linkedView = view && (CALENDAR_VIEW_MODES as readonly string[]).includes(view) ? (view as CalendarViewMode) : null;
+  let linkedDate: Date | null = null;
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const parsed = new Date(`${date}T00:00:00.000Z`);
+    if (!Number.isNaN(parsed.getTime()) && dateKey(parsed) === date) linkedDate = parsed;
+  }
+  return { view: linkedView, date: linkedDate };
+}

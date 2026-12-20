@@ -564,6 +564,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ vehicl
 
         {confirmingDelete && (
           <BottomSheet
+            size="compact"
             title="Remove vehicle?"
             onDismiss={() => {
               if (!deleteBusy) setConfirmingDelete(false);
@@ -587,6 +588,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ vehicl
         )}
         {photoSheetOpen && (
           <BottomSheet
+            size="compact"
             title={vehicle.photo_version ? "Change vehicle photo" : "Add vehicle photo"}
             onDismiss={() => {
               if (!photoBusy) setPhotoSheetOpen(false);

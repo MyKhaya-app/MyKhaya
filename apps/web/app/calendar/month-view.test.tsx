@@ -527,3 +527,38 @@ describe("MonthView — Christmas First Snow", () => {
     expect(container.querySelector(".christmas-tree-mini")).toBeNull();
   });
 });
+
+describe("MonthView — each day's Add (browser desktop layer)", () => {
+  const focusDate = new Date(Date.UTC(2026, 0, 15));
+  const cells = monthCells(focusDate);
+
+  it("is absent unless the page asks for it, so every other presentation is as released", () => {
+    const { container } = render(
+      <MonthView cells={cells} events={[]} focusDate={focusDate} timeZone="UTC" onDay={noop} />,
+    );
+    expect(container.querySelectorAll(".calendar-day-add")).toHaveLength(0);
+  });
+
+  it("gives every day an Add named with its date, straight after the day, that adds on that day", () => {
+    const onAddDay = vi.fn();
+    const onDay = vi.fn();
+    const { container, getByRole } = render(
+      <MonthView cells={cells} events={[]} focusDate={focusDate} timeZone="UTC" onDay={onDay} onAddDay={onAddDay} />,
+    );
+    const adds = container.querySelectorAll<HTMLButtonElement>(".calendar-day-add");
+    expect(adds).toHaveLength(container.querySelectorAll(".calendar-day").length);
+    expect(adds.length).toBeGreaterThanOrEqual(28);
+    const add = getByRole("button", { name: "Add event on Friday, 16 January 2026" });
+    // Its own tab stop, straight after its day: choosing the day selects it
+    // rather than adding, so the Add cannot be left out of the tab order.
+    expect(add.tabIndex).toBe(0);
+    expect(add.getAttribute("tabindex")).toBeNull();
+    expect(add.previousElementSibling?.getAttribute("aria-label")).toMatch(/^Friday, 16 January 2026/);
+    // A sibling of the day, never inside it (the day is itself a button).
+    expect(add.closest(".calendar-day")).toBeNull();
+    add.click();
+    expect(onAddDay).toHaveBeenCalledTimes(1);
+    expect((onAddDay.mock.calls[0]![0] as Date).toISOString().slice(0, 10)).toBe("2026-01-16");
+    expect(onDay).not.toHaveBeenCalled();
+  });
+});

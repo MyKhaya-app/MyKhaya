@@ -31,6 +31,7 @@ async def test_duplicate_email_registration_does_not_create_or_overwrite_account
     first = await client.post(
         "/api/v1/auth/register",
         json={
+            "country_code": "GB",
             "email": email,
             "display_name": "Original Name",
             "password": "Correct horse battery staple!",
@@ -41,6 +42,7 @@ async def test_duplicate_email_registration_does_not_create_or_overwrite_account
     second = await client.post(
         "/api/v1/auth/register",
         json={
+            "country_code": "GB",
             "email": email.upper(),
             "display_name": "Replacement Name",
             "password": "Another correct battery staple!",
@@ -63,6 +65,7 @@ async def test_forgot_password_response_does_not_disclose_account_existence(
     created = await client.post(
         "/api/v1/auth/register",
         json={
+            "country_code": "GB",
             "email": existing_email,
             "display_name": "Recovery User",
             "password": "Correct horse battery staple!",

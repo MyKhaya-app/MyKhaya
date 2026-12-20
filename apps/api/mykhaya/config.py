@@ -482,6 +482,8 @@ class Settings(BaseSettings):
     location_max_home_per_minute: int = Field(default=120, ge=1, le=2000)
     location_max_photon_per_second: int = Field(default=30, ge=1, le=200)
     location_max_photon_timeout_ms: int = Field(default=3000, ge=500, le=5000)
+    # Ceiling for the one explicit "Show more places" request (D-17, §21.17).
+    location_max_expanded_results: int = Field(default=15, ge=5, le=20)
     # BookStack documentation sync (mykhaya.docs_sync). The docs are bundled
     # into the image at build time (apps/api/Dockerfile); the branch label
     # defaults from the environment (production -> main, otherwise dev) and

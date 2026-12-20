@@ -56,6 +56,7 @@ async def create_verified_user(
         "POST",
         "/api/v1/auth/register",
         json={
+            "country_code": "GB",
             "email": email,
             "display_name": name,
             "password": PASSWORD,
@@ -85,7 +86,12 @@ async def test_disabled_email_verification_allows_unverified_login(
         client,
         "POST",
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "Local User", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "Local User",
+            "password": PASSWORD,
+        },
     )
     assert registered.status_code == 202
     assert registered.json()["verification_required"] is True
@@ -108,6 +114,7 @@ async def test_disabled_email_verification_allows_unverified_login(
             "POST",
             "/api/v1/auth/register",
             json={
+                "country_code": "GB",
                 "email": second_email,
                 "display_name": "Auto Verified",
                 "password": PASSWORD,

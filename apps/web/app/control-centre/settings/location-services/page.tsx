@@ -14,6 +14,7 @@ import { CcNotice, CcLoadingState } from "@/components/control-centre/status-mes
 import { CcTable, type CcTableColumn } from "@/components/control-centre/table";
 import { CcConfirmDialog } from "@/components/control-centre/dialog";
 import { CcField } from "@/components/control-centre/form-field";
+import { CcToggle } from "@/components/control-centre/toggle";
 import type { PlatformActor } from "@/components/platform-types";
 
 /**
@@ -35,6 +36,9 @@ type LocationSettings = {
   min_query_length: number;
   debounce_ms: number;
   max_results: number;
+  // Release B.1 (D-17, D-21). Optional so a response from an older API still types.
+  max_results_expanded?: number;
+  previous_locations_enabled?: boolean;
   photon_timeout_ms: number;
   per_actor_per_minute: number;
   per_home_per_minute: number;
@@ -69,13 +73,35 @@ type Overview = {
   feature_enabled: boolean;
   settings: LocationSettings;
   effective: LocationSettings;
-  ceilings: Record<"photon_timeout_ms" | "per_actor_per_minute" | "per_home_per_minute" | "photon_per_second", number>;
+  ceilings: Record<
+    "photon_timeout_ms" | "per_actor_per_minute" | "per_home_per_minute" | "photon_per_second" | "max_results_expanded",
+    number
+  >;
   endpoint_problem: string | null;
   allowed_networks: { status: "missing" | "invalid" | "configured"; networks: string[] };
   providers: Provider[];
   monitoring: Record<"location.photon" | "location.lookup", MonitorState>;
   usage: UsageDay[];
   updated_at: string | null;
+  // Photon dataset freshness (D-20), read from the stored record only.
+  dataset?: DatasetFreshness;
+};
+
+type DatasetFreshness = {
+  data_date: string | null;
+  age_days: number | null;
+  status: "current" | "aging" | "stale" | "unknown";
+  last_success_at: string | null;
+  last_attempt_at: string | null;
+  last_failure_category: string | null;
+  unconfirmed: boolean;
+};
+
+const FRESHNESS: Record<DatasetFreshness["status"], { label: string; tone: CcBadgeTone }> = {
+  current: { label: "Current", tone: "success" },
+  aging: { label: "Aging", tone: "warning" },
+  stale: { label: "Stale", tone: "danger" },
+  unknown: { label: "Unknown", tone: "neutral" },
 };
 
 const DESTINATION_FIELDS = ["photon_scheme", "photon_host", "photon_port"] as const;
@@ -93,7 +119,10 @@ function allowlistSummary(value: Overview["allowed_networks"]): string {
 }
 
 const NUMERIC_FIELDS: {
-  key: Exclude<keyof LocationSettings, "photon_enabled" | (typeof DESTINATION_FIELDS)[number]>;
+  key: Exclude<
+    keyof LocationSettings,
+    "photon_enabled" | "previous_locations_enabled" | (typeof DESTINATION_FIELDS)[number]
+  >;
   label: string;
   hint: string;
   min: number;
@@ -103,6 +132,14 @@ const NUMERIC_FIELDS: {
   { key: "min_query_length", label: "Minimum characters before searching", hint: "3–10. Enforced by the API.", min: 3, max: 10 },
   { key: "debounce_ms", label: "Typing pause before searching (ms)", hint: "250–1500. Applied by the app, not a security control: the rate limits below are.", min: 250, max: 1500 },
   { key: "max_results", label: "Results shown", hint: "1–5.", min: 1, max: 5 },
+  {
+    key: "max_results_expanded",
+    label: "Results after “Show more places”",
+    hint: "5–20; one explicit request, never automatic.",
+    min: 5,
+    max: 20,
+    ceiling: "max_results_expanded",
+  },
   { key: "photon_timeout_ms", label: "Provider timeout (ms)", hint: "Per search; no retries.", min: 500, max: 5000, ceiling: "photon_timeout_ms" },
   { key: "per_actor_per_minute", label: "Searches per person per minute", hint: "", min: 1, max: 600, ceiling: "per_actor_per_minute" },
   { key: "per_home_per_minute", label: "Searches per Home per minute", hint: "", min: 1, max: 2000, ceiling: "per_home_per_minute" },
@@ -298,19 +335,57 @@ export default function LocationServicesPage() {
                   <Link href="/health">Health</Link>.
                 </p>
               </CcCard>
+              <CcCard>
+                <h3>Dataset</h3>
+                {overview.dataset ? (
+                  <>
+                    <p>
+                      <CcBadge tone={FRESHNESS[overview.dataset.status].tone}>
+                        {FRESHNESS[overview.dataset.status].label}
+                      </CcBadge>{" "}
+                      {overview.dataset.data_date
+                        ? `Data from ${overview.dataset.data_date} (${overview.dataset.age_days} day${
+                            overview.dataset.age_days === 1 ? "" : "s"
+                          } old)`
+                        : "No reliable dataset date reported"}
+                      {overview.dataset.unconfirmed && " · not confirmed in the last day"}
+                    </p>
+                    <p>
+                      Last successful check {readable(overview.dataset.last_success_at)}
+                      {overview.dataset.last_failure_category &&
+                        ` · last attempt failed (${overview.dataset.last_failure_category.replace("_", " ")})`}
+                    </p>
+                  </>
+                ) : (
+                  <p>Unknown: this API does not report dataset freshness.</p>
+                )}
+                <p>
+                  Checked by scheduled monitoring at most every 6 hours; opening this page does not contact
+                  the provider. Current up to 14 days, Aging 15–30, Stale after 30. An internal diagnostic only:
+                  it never changes the public status page.
+                </p>
+              </CcCard>
             </CcSection>
 
             <CcSection title="Settings">
               <CcCard>
                 <form onSubmit={onSubmit} className="cc-form">
-                  <label className="cc-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={draft.photon_enabled}
-                      onChange={(event) => setDraft({ ...draft, photon_enabled: event.target.checked })}
-                    />
-                    Use the private provider (emergency switch: off stops every search immediately)
-                  </label>
+                  <CcToggle
+                    label="Use the private provider"
+                    name="photon_enabled"
+                    checked={draft.photon_enabled}
+                    onChange={(event) => setDraft({ ...draft, photon_enabled: event.target.checked })}
+                  />
+                  <p className="cc-field-help">Emergency switch: off stops every search immediately.</p>
+                  <CcToggle
+                    label="Offer previously used locations"
+                    name="previous_locations_enabled"
+                    checked={draft.previous_locations_enabled ?? true}
+                    onChange={(event) => setDraft({ ...draft, previous_locations_enabled: event.target.checked })}
+                  />
+                  <p className="cc-field-help">
+                    From Calendar events each person can see. Works without the provider.
+                  </p>
                   <fieldset>
                     <legend>Private Photon server</legend>
                     <p>

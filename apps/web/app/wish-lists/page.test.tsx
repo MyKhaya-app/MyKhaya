@@ -10,6 +10,7 @@ import WishListsPage from "./page";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/wish-lists",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/components/use-active-home", () => ({

@@ -49,7 +49,12 @@ async def _verified_user(client: AsyncClient, prefix: str) -> str:
     email = f"{prefix}-{datetime.now(UTC).strftime('%H%M%S%f')}@example.com"
     response = await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "display_name": "MFA User", "password": PASSWORD},
+        json={
+            "country_code": "GB",
+            "email": email,
+            "display_name": "MFA User",
+            "password": PASSWORD,
+        },
     )
     assert response.status_code == 202
     async with SessionFactory() as db:

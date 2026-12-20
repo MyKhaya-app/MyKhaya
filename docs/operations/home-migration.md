@@ -89,6 +89,9 @@ receive no DEV credential. They have a randomly generated unusable password
 hash, receive the normal PROD email-verification message when verification is
 required, and then establish their own password through the normal password
 reset flow. Existing users matched by normalized email are not overwritten.
+The safe profile includes the personal Country or region preference
+(`country_code`): a newly created account receives it, and a matched existing
+account keeps its own.
 
 The utility copies Home content, memberships, safe profiles, calendars,
 household activity, meals, lists, wishlists, budgets, vehicles, child records,

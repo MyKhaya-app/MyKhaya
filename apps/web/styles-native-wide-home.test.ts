@@ -126,11 +126,13 @@ describe("native right-hand column system (Duo outer and unfolded, iPad)", () =>
     expect(vars).toContain("--native-rail-inset: calc(var(--native-rail-centre) - var(--native-rail-width) / 2);");
     expect(vars).toContain("--native-rail-gap: 12px;");
     expect(vars).toMatch(/--native-rail-column: max\(4\.75rem, calc\(var\(--native-rail-centre\) \+ var\(--native-rail-width\) \/ 2 \+ var\(--native-rail-gap\)\)\);/);
-    expect(vars).toMatch(/--native-upper-max: calc\(100dvh - var\(--native-rail-top\) - var\(--native-dock-top\) - var\(--native-rail-gap\)\);/);
+    expect(vars).toMatch(/--native-upper-max: calc\(100dvh - var\(--native-rail-top\) - var\(--native-dock-top\) - var\(--native-rail-gap\) - var\(--native-action-reserve\)\);/);
     // The compact rail no longer carries its own offsets.
     expect(css).not.toMatch(/native-compact-rail \.app-header-actions \{\s*[^}]*top:/);
     expect(rule(`.app-shell.native-shell-app.native-compact-rail .calendar-page .calendar-month-row-actions`)).not.toContain("top:");
-    expect(rule(C)).toContain("--native-status-clearance: 12.25rem;");
+    // The status indicator does not grow with the text size: px, not rem.
+    expect(vars).toContain("--native-status-clearance: 120px;");
+    expect(rule(C)).toContain("--native-status-clearance: 184px;");
   });
 
   it("keeps the upper group, Calendar tools included, a gap above the rail", () => {
@@ -140,6 +142,36 @@ describe("native right-hand column system (Duo outer and unfolded, iPad)", () =>
     expect(tools).toContain("max-height: var(--native-upper-max);");
     expect(tools).toContain("right: var(--native-rail-inset);");
     expect(rule(C)).toContain("--native-tool-size: clamp(36px,");
+    // Calendar's four tools fill the room left; at least one stays in view.
+    expect(rule(C)).toContain("/ 4), 40px);");
+    expect(tools).toContain("min-height: calc(var(--native-tool-size) + 0.75rem + 2px);");
+    expect(tools).toContain("overflow-y: auto;");
+  });
+
+  it("reserves the page actions' room above the rail, so the upper group never covers them", () => {
+    const vars = rule(S);
+    expect(vars).toContain("--native-action-size: 44px;");
+    expect(vars).toContain("--native-action-gap: 0.5rem;");
+    expect(vars).toContain("--native-action-reserve: 0px;");
+    // One action, then two (Back and Add): each with the column's gap.
+    expect(rule(`${S}:has(> .consumer-action-dock > .consumer-action)`)).toContain(
+      "--native-action-reserve: calc(var(--native-action-size) + var(--native-rail-gap));",
+    );
+    expect(rule(`${S}:has(> .consumer-action-dock > .consumer-action + .consumer-action)`)).toContain(
+      "--native-action-reserve: calc(2 * var(--native-action-size) + var(--native-action-gap) + var(--native-rail-gap));",
+    );
+    // The actions are that size and spacing, on the rail's centre line.
+    const dock = rule(".app-shell.native-right-column .consumer-action-dock");
+    expect(dock).toContain("bottom: calc(var(--native-dock-top) + var(--native-rail-gap));");
+    expect(dock).toContain("gap: var(--native-action-gap);");
+    expect(dock).toContain("right: var(--native-rail-inset);");
+    expect(dock).toContain("width: var(--native-rail-width);");
+    const action = rule(".app-shell.native-right-column .consumer-action");
+    for (const property of ["height", "min-height", "min-width", "width"]) {
+      expect(action).toContain(`${property}: var(--native-action-size);`);
+    }
+    // Never sized from the upper group's room, which is sized from theirs.
+    expect(action).not.toContain("--native-tool-size");
   });
 
   it("puts floating Add buttons in the column, the gap above the rail", () => {

@@ -952,3 +952,83 @@ describe("Login — card by signup mode", () => {
     expectNoCard();
   });
 });
+
+describe("Login — optional Country or region for a new provider account (§21.15)", () => {
+  it("is not offered, and not sent, when the API does not advertise support (older API)", async () => {
+    searchParams = new URLSearchParams("google=choose&transaction=google-tx-old&beta=1");
+    (api.googleRecoveryOptions as ReturnType<typeof vi.fn>).mockResolvedValue({
+      can_register: true,
+      provider_email: "person@gmail.com",
+      display_name: "Google User",
+    });
+    (api.publicLegalDocuments as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (api.googleRecoveryRegister as ReturnType<typeof vi.fn>).mockResolvedValue(user);
+    const typist = userEvent.setup();
+    render(<Login />);
+    await typist.click(await screen.findByRole("button", { name: "Create account" }));
+    expect(screen.queryByRole("combobox", { name: "Country or region (optional)" })).not.toBeInTheDocument();
+    const [, body] = (api.googleRecoveryRegister as ReturnType<typeof vi.fn>).mock.calls[0] as [string, Record<string, unknown>];
+    expect(body).not.toHaveProperty("country_code");
+  });
+
+  it("sends the chosen country with a Google registration and keeps the Beta intent", async () => {
+    (api.publicSignupState as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...signupState(false),
+      country_preference_supported: true,
+    });
+    searchParams = new URLSearchParams("google=choose&transaction=google-tx-country&beta=1");
+    (api.googleRecoveryOptions as ReturnType<typeof vi.fn>).mockResolvedValue({
+      can_register: true,
+      provider_email: "person@gmail.com",
+      display_name: "Google User",
+    });
+    (api.publicLegalDocuments as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (api.googleRecoveryRegister as ReturnType<typeof vi.fn>).mockResolvedValue(user);
+    const typist = userEvent.setup();
+    render(<Login />);
+    const picker = await screen.findByRole("combobox", { name: "Country or region (optional)" });
+    expect(picker).toHaveValue("");
+    await typist.type(picker, "canad");
+    await typist.click(screen.getByRole("option", { name: "Canada" }));
+    await typist.click(screen.getByRole("button", { name: "Create account" }));
+    expect(api.googleRecoveryRegister).toHaveBeenCalledWith("google-tx-country", {
+      display_name: "Google User",
+      legal_acceptances: [],
+      platform: "web",
+      beta: true,
+      beta_invitation_token: null,
+      country_code: "CA",
+    });
+  });
+});
+
+describe("Login — mandatory country for a new provider account (§21.17)", () => {
+  it("does not create the account until a country is chosen", async () => {
+    (api.publicSignupState as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...signupState(false),
+      country_preference_supported: true,
+      country_preference_required: true,
+    });
+    searchParams = new URLSearchParams("google=choose&transaction=google-tx-required");
+    (api.googleRecoveryOptions as ReturnType<typeof vi.fn>).mockResolvedValue({
+      can_register: true,
+      provider_email: "person@gmail.com",
+      display_name: "Google User",
+    });
+    (api.publicLegalDocuments as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (api.googleRecoveryRegister as ReturnType<typeof vi.fn>).mockResolvedValue(user);
+    const typist = userEvent.setup();
+    render(<Login />);
+    const picker = await screen.findByRole("combobox", { name: "Country or region" });
+    await typist.click(screen.getByRole("button", { name: "Create account" }));
+    expect(api.googleRecoveryRegister).not.toHaveBeenCalled();
+    expect((await screen.findAllByText("Choose your country or region.")).length).toBeGreaterThan(0);
+    await typist.type(picker, "kenya");
+    await typist.click(screen.getByRole("option", { name: "Kenya" }));
+    await typist.click(screen.getByRole("button", { name: "Create account" }));
+    expect(api.googleRecoveryRegister).toHaveBeenCalledWith(
+      "google-tx-required",
+      expect.objectContaining({ country_code: "KE" }),
+    );
+  });
+});

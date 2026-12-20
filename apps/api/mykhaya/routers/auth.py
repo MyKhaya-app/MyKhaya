@@ -1047,6 +1047,7 @@ async def apple_recovery_register(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> UserResponse | AuthContinuationResponse:
+    require_registration_country(body.country_code)
     pending = await load_pending_identity(settings, body.transaction_id)
     if pending is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This Apple sign-in attempt has expired.")
@@ -1096,6 +1097,7 @@ async def apple_recovery_register(
         email=normalise_email(provider_email),
         display_name=body.display_name,
         email_verified_at=datetime.now(UTC) if pending.email_verified else None,
+        country_code=body.country_code,
     )
     db.add(user)
     await db.flush()
@@ -1593,6 +1595,7 @@ async def google_recovery_register(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> UserResponse | AuthContinuationResponse:
+    require_registration_country(body.country_code)
     pending = await load_google_pending_identity(settings, body.transaction_id)
     if pending is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This Google sign-in attempt has expired.")
@@ -1639,6 +1642,7 @@ async def google_recovery_register(
         email=normalise_email(provider_email),
         display_name=body.display_name,
         email_verified_at=datetime.now(UTC),
+        country_code=body.country_code,
     )
     db.add(user)
     await db.flush()
@@ -2000,8 +2004,33 @@ def user_response(user: User, session: Session | None = None) -> UserResponse:
         birth_day=user.birth_day,
         birth_year=user.birth_year,
         avatar_version=user.avatar_key,
+        # The personal Country or region preference is an adult-account
+        # setting; a managed Child session never carries one (D-26).
+        country_code=user.country_code if principal == SessionKind.adult else None,
+        country_reminder_due=(
+            principal == SessionKind.adult
+            and user.country_code is None
+            and user.country_reminder_dismissed_at is None
+        ),
         principal_type=principal.value,
     )
+
+
+# Country or region is mandatory for every self-registered account (decision
+# D-24 as amended, docs/architecture/location-services.md §21.17). Checked
+# first in each account-creation handler, for every path alike, so it can
+# never become an account-discovery signal. The wording also helps a page
+# opened before the field existed: refreshing shows the field.
+REGISTRATION_COUNTRY_REQUIRED = (
+    "Choose your country or region to create your account. "
+    "If you can't see that option, refresh this page."
+)
+
+
+def require_registration_country(country_code: str | None) -> str:
+    if country_code is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, REGISTRATION_COUNTRY_REQUIRED)
+    return country_code
 
 
 async def issue_session(
@@ -2302,6 +2331,7 @@ async def register(
     settings: Settings = Depends(get_settings),
 ) -> RegistrationResponse:
     await enforce_rate_limit(request, settings, "register", settings.rate_limit_register, 300)
+    require_registration_country(body.country_code)
     email = normalise_email(str(body.email))
     # Every gate below is decided by the one resolver in mykhaya.platform_runtime
     # (see SignupPolicy for the documented precedence) and runs before the
@@ -2388,6 +2418,9 @@ async def register(
             email=email,
             display_name=body.display_name,
             email_verified_at=None if verification_required else datetime.now(UTC),
+            # Optional personal Country or region (§21.15); set only on a new
+            # account, never on an existing one (no account-discovery signal).
+            country_code=body.country_code,
         )
         db.add(user)
         await db.flush()
@@ -3646,6 +3679,7 @@ async def mobile_external_recovery_register(
     settings: Settings = Depends(get_settings),
 ) -> MobileSessionResponse | NativeMfaContinuationResponse:
     require_secure_transport(request, settings)
+    require_registration_country(body.country_code)
     pending = await load_native_external_pending(settings, body.transaction_id)
     if pending is not None and _is_native_link(pending):
         raise HTTPException(
@@ -3709,6 +3743,7 @@ async def mobile_external_recovery_register(
         email=normalise_email(pending.provider_email),
         display_name=body.display_name,
         email_verified_at=datetime.now(UTC) if pending.email_verified else None,
+        country_code=body.country_code,
     )
     db.add(user)
     await db.flush()
